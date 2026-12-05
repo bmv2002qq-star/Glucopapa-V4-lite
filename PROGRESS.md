@@ -252,3 +252,5 @@
 - G0-093–096 merged v5 regression PASS 47581183891/47581183957/47581183888/47581183999/47581183852 and four JVM proofs. G0-097/098 PASS 47581325654; G0-099 PASS 47581357365. Merge independently verified changes; compatibility proof now passes exact inspected legacy stamp to mandatory confirmation API. Integrated CI required. G0-100 UI branch still independent.
 
 - G0-101 STAGED while integrated restore/model UI CI runs: private TEST-only backup Activity, explicit create/inspect, actual SHA/revision/epoch displayed, confirmation bound to selected stamp and live CAS; cancellation, lifecycle stale callbacks and errors fail closed. No external import or clinical use. Fixed-epoch clients remain fail closed after restore; rebinding not yet supported. UI proof pending.
+
+- G0-102 STAGED actual backup Activity instrumentation: create, displayed SHA, cancel with no mutation, stale live confirmation denied, re-inspect and explicit restore, exact resulting epoch/revision/fact, cleanup. Dedicated Android CI requested.
