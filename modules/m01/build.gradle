@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+def moduleVersion = providers.gradleProperty('moduleVersion').orElse('1').get().toInteger()
+if (!(moduleVersion in [1,2])) throw new GradleException('G0 moduleVersion must be 1 or 2')
+android {
+    namespace 'org.glukopapa.v4.lite.g0.m01'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.glukopapa.v4.lite.g0.m01'
+        minSdk 31
+        targetSdk 35
+        versionCode moduleVersion
+        versionName '0.0.' + moduleVersion + '-g0'
+        testInstrumentationRunner 'org.glukopapa.v4.lite.g0.m01.ProbeRunner'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies { implementation project(':contracts') }

@@ -1,0 +1,115 @@
+package org.glukopapa.v4.lite.g0.core;
+
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageInfo;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import org.glukopapa.v4.lite.contract.Probe;
+
+public final class MainActivity extends Activity {
+    private static final int PICK = 42;
+    private static final long MAX_APK = 32L * 1024 * 1024;
+    private TextView status;
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(32, 32, 32, 32);
+        status = new TextView(this);
+        root.addView(status);
+        button(root, "Открыть М01", () -> {
+            if (!enabled()) { show("Модуль отключён"); return; }
+            Intent intent = getPackageManager().getLaunchIntentForPackage(Probe.M01);
+            if (intent == null) show("М01 не установлен"); else startActivity(intent);
+        });
+        button(root, "Включить / отключить М01", () -> {
+            getSharedPreferences("registry", 0).edit().putBoolean("m01Enabled", !enabled()).apply();
+            refresh();
+        });
+        button(root, "Установить / обновить М01 из APK", () -> {
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                show("Разрешите установку из этого источника, затем повторите выбор файла");
+                return;
+            }
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.setType("application/vnd.android.package-archive");
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(intent, PICK);
+        });
+        setContentView(root);
+        refresh();
+    }
+    private void button(LinearLayout root, String label, Runnable action) {
+        Button button = new Button(this); button.setText(label);
+        button.setOnClickListener(v -> action.run()); root.addView(button);
+    }
+    private boolean enabled() { return getSharedPreferences("registry", 0).getBoolean("m01Enabled", true); }
+    private void show(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
+    private void refresh() {
+        if (status == null) return;
+        String version = "не установлен";
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(Probe.M01, 0);
+            version = info.versionName + " (" + info.getLongVersionCode() + ")";
+        } catch (Exception ignored) {}
+        try (MarkerDb db = new MarkerDb(this)) {
+            status.setText("G0: только тестовый маркер\nCORE: " + db.marker() + "\nМ01: " + version + "\n" + (enabled() ? "Включён" : "Отключён"));
+        }
+    }
+    @Override protected void onResume() { super.onResume(); refresh(); }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri source = data.getData();
+        new Thread(() -> {
+            File staged = null;
+            int sessionId = -1;
+            PackageInstaller installer = getPackageManager().getPackageInstaller();
+            try {
+                staged = File.createTempFile("module-", ".apk", getCacheDir());
+                try (InputStream in = getContentResolver().openInputStream(source); OutputStream out = new FileOutputStream(staged)) {
+                    if (in == null) throw new IllegalArgumentException("Empty input");
+                    byte[] buffer = new byte[32768]; long count = 0; int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        count += n; if (count > MAX_APK) throw new SecurityException("APK too large");
+                        out.write(buffer, 0, n);
+                    }
+                }
+                ArchiveGate.verify(this, staged);
+                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(Probe.M01);
+                params.setSize(staged.length());
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+                sessionId = installer.createSession(params);
+                try (PackageInstaller.Session session = installer.openSession(sessionId)) {
+                    try (InputStream in = new FileInputStream(staged); OutputStream out = session.openWrite("base.apk", 0, staged.length())) {
+                        byte[] buffer = new byte[32768]; int n;
+                        while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                        session.fsync(out);
+                    }
+                    Intent callback = new Intent(this, InstallResultReceiver.class);
+                    PendingIntent pending = PendingIntent.getBroadcast(this, sessionId, callback, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                    session.commit(pending.getIntentSender());
+                }
+                runOnUiThread(() -> show("Передано системному установщику Android"));
+            } catch (Exception e) {
+                if (sessionId >= 0) try { installer.abandonSession(sessionId); } catch (Exception ignored) {}
+                runOnUiThread(() -> show("Установка отклонена: " + e.getMessage()));
+            } finally { if (staged != null) staged.delete(); }
+        }).start();
+    }
+}
