@@ -2,7 +2,7 @@ name: G0 isolated research APK proof
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/g0-079-research-apks]
+    branches: [main, work/g0-079-research-apks, work/g0-088-model-ipc]
     paths:
       - 'modules/m04/**'
       - 'modules/m05/**'
@@ -10,6 +10,8 @@ on:
       - 'tests/g0-research-apps.sh'
       - 'settings.gradle'
       - 'core/src/**'
+      - 'core/domain/**'
+      - 'tests/g0-model-ipc.sh'
       - '.github/workflows/g0-research-apps.yml'
 permissions:
   contents: read
@@ -78,7 +80,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash tests/g0-research-apps.sh
+          script: bash tests/g0-research-apps.sh && bash tests/g0-model-ipc.sh
       - name: Evidence and test APKs
         if: always()
         uses: actions/upload-artifact@v4

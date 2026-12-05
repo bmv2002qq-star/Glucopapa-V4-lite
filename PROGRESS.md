@@ -230,3 +230,5 @@
 - G0-084/085 reconciled on corrected settings branch; explicit model input proof covers empty UNKNOWN, half-open period, basal exclusion, atomic shared revision and settings version, corrected digest, void exclusion, profile isolation and final cleanup. Private CORE input inventory only, not model IPC or numerical computation. Dedicated branch CI requested.
 
 - G0-082–085 PASS 47572857922/47572937402 (API36), published main. G0-086/087 reconciled settings editor and actual Activity proof: blank numeric defaults, invalid input rejection, stored null, external concurrent change CAS, reloaded version, no-op and reload, fixture cleanup. No therapeutic consumption. Branch CI pending.
+
+- G0-086/087 PASS 47573524854; G0-088/089 PASS 47573666422; main v4 regression PASS 47573460772/47573460784/47573460855/47573460794. Combined settings Activity and model metadata IPC; all 6 API36 CI completed successfully on prior branches. Integrated regression pending. No numeric model output or production data. New foreign-signer test remains open.

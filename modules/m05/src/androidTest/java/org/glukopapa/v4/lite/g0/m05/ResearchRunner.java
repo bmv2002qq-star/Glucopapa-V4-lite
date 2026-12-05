@@ -10,7 +10,8 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 public final class ResearchRunner extends Instrumentation{
-    @Override public void onCreate(Bundle b){super.onCreate(b);start();}
+    private Bundle args;
+    @Override public void onCreate(Bundle b){super.onCreate(b);args=b;start();}
     static void texts(View v,List<String> result){
         if(v instanceof TextView t)result.add(t.getText().toString());
         if(v instanceof ViewGroup g)for(int j=0;j<g.getChildCount();j++)texts(g.getChildAt(j),result);
@@ -19,6 +20,29 @@ public final class ResearchRunner extends Instrumentation{
         var result=new Bundle();Activity a=null;
         try{
             var c=getTargetContext();
+            String mode=args.getString("modelInput");
+            if(mode!=null){
+                var request=new Bundle();request.putLong("epoch",0);request.putString("start","2026-01-01T00:00:00Z");request.putString("end","2026-01-01T00:01:00Z");
+                var resolver=c.getContentResolver();var uri=android.net.Uri.parse("content://org.glukopapa.v4.lite.g0.core.modelinput");
+                var b=resolver.call(uri,"inventory-v1",null,request);
+                if(b==null)throw new IllegalStateException("Missing response");
+                if(mode.equals("enabled")){
+                    if(!b.keySet().equals(java.util.Set.of("status","scope","model","profile","epoch","revision","settingsVersion","start","end","reasons","availableCount"))||
+                        !"UNKNOWN".equals(b.getString("status"))||!"TEST".equals(b.getString("scope"))||!"IOB".equals(b.getString("model"))||
+                        !"synthetic-p1".equals(b.getString("profile"))||b.getLong("epoch")!=0||b.getLong("revision")!=3||b.getLong("settingsVersion")!=1||b.getInt("availableCount")!=1||
+                        !java.util.Arrays.asList(b.getStringArray("reasons")).containsAll(java.util.List.of("HISTORY_NOT_PROVEN","MODEL_NOT_PROVEN")))throw new IllegalStateException("Bad scoped inventory "+b);
+                    request.putString("model","CALC");
+                    if(!"INVALID_INPUT".equals(resolver.call(uri,"inventory-v1",null,request).getString("status")))throw new IllegalStateException("Model spoof accepted");
+                    request.remove("model");request.putLong("epoch",1);
+                    if(!"UNKNOWN_OUTCOME".equals(resolver.call(uri,"inventory-v1",null,request).getString("status")))throw new IllegalStateException("Wrong epoch accepted");
+                    result.putString("detail","IOB scoped metadata UNKNOWN");
+                }else{
+                    String expected=mode.equals("disabled")?"DISABLED":"NOT_AVAILABLE";
+                    if(b.size()!=1||!expected.equals(b.getString("status")))throw new IllegalStateException("Expected "+expected+" got "+b);
+                    result.putString("detail",expected);
+                }
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             if(!"org.glukopapa.v4.lite.g0.m05".equals(c.getPackageName()))throw new IllegalStateException("Wrong package");
             if(c.getPackageManager().checkPermission("org.glukopapa.v4.lite.g0.core.READ_PROBE",c.getPackageName())!=PackageManager.PERMISSION_DENIED)
                 throw new IllegalStateException("Unexpected permission");
