@@ -24,6 +24,7 @@ final class FixtureRestorePreparation {
             try(var candidate=backup.extract(live);
                 var db=SQLiteDatabase.openDatabase(candidate.path().toString(),null,SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)){
                 var stamp=candidate.stamp();
+                RestoreReceiptAudit.verify(db,stamp.revision(),stamp.epoch());
                 long[] current=TypedFixtureStore.state(live.getReadableDatabase());
                 int meals=0,injections=0,voided=0,cgm=0,settings=0;
                 for(String p:java.util.List.of("synthetic-p1","synthetic-p2")){

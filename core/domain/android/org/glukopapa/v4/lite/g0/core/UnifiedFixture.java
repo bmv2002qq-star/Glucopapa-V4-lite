@@ -54,7 +54,7 @@ final class UnifiedFixture {
             db.setTransactionSuccessful();return List.copyOf(decisions);
         }finally{db.endTransaction();}
     }
-    private static FactCodec.Meal meal(SQLiteDatabase db,String p,String id){
+    static FactCodec.Meal meal(SQLiteDatabase db,String p,String id){
         String plan;
         try(Cursor c=db.rawQuery("SELECT plan_id FROM meal WHERE profile=? AND id=?",new String[]{p,id})){
             if(!c.moveToFirst())throw new IllegalStateException("Missing meal");plan=c.getString(0);
@@ -66,7 +66,7 @@ final class UnifiedFixture {
         }
         return new FactCodec.Meal(lines,plan);
     }
-    private static FactCodec.Injection injection(SQLiteDatabase db,String p,String id){
+    static FactCodec.Injection injection(SQLiteDatabase db,String p,String id){
         try(Cursor c=db.rawQuery("SELECT medication,insulin_class,recorded_units,meal_id FROM injection WHERE profile=? AND id=?",new String[]{p,id})){
             if(!c.moveToFirst())throw new IllegalStateException("Missing injection");
             return new FactCodec.Injection(c.getString(0),FactCodec.InsulinClass.valueOf(c.getString(1)),decimal(c,2),c.getString(3));
