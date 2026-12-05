@@ -21,7 +21,7 @@ adb install artifacts/core-test.apk
 gate() {
   local apk="$1" expected="$2" label="$3"
   adb push "$apk" /data/local/tmp/g0-candidate.apk
-  adb shell am instrument -w -e expected "$expected" "$CORE.test/$CORE.ArchiveGateRunner" | tee "artifacts/evidence/gate-$label.txt"
+  adb shell "am instrument -w -e expected '$expected' $CORE.test/$CORE.ArchiveGateRunner" | tee "artifacts/evidence/gate-$label.txt"
   grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/gate-$label.txt"
 }
 gate artifacts/m01-b.apk ACCEPT forward
