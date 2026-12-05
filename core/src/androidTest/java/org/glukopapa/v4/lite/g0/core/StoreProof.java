@@ -23,6 +23,42 @@ final class StoreProof {
         }
     }
     static String run(Context c,String mode) {
+        if("read".equals(mode)) return ReadProof.run(c);
+        if("crash_prepare".equals(mode)) {
+            c.deleteDatabase(G0Store.DB);
+            try(G0Store s=new G0Store(c)) {
+                return s.write(A,"baseline",0,one("base",0,"base"),G0Store.Fault.NONE).digest();
+            }
+        }
+        if("crash_before".equals(mode)) {
+            try(G0Store s=new G0Store(c)) {
+                s.write(A,"pending",0,one("pending",0,"pending"),G0Store.Fault.KILL_AFTER_RECEIPT);
+                throw new IllegalStateException("Crash not triggered");
+            }
+        }
+        if("crash_after".equals(mode)) {
+            try(G0Store s=new G0Store(c)) {
+                check(s.lookup(A,"pending",0)==null,"uncommitted receipt leaked");
+                check(scalar(s,"SELECT count(*) FROM fact")==1,"uncommitted fact leaked");
+                check(scalar(s,"SELECT count(*) FROM changes")==1,"uncommitted change leaked");
+                check(scalar(s,"SELECT revision FROM state")==1,"uncommitted revision leaked");
+                var r=s.write(A,"pending",0,one("pending",0,"pending"),G0Store.Fault.NONE);
+                check(r.revision()==2,"committed revision");
+                android.util.Log.i("G0CrashProof","after_commit pid="+android.os.Process.myPid()+" digest="+r.digest());
+                android.os.Process.killProcess(android.os.Process.myPid());
+                throw new IllegalStateException("Crash not triggered");
+            }
+        }
+        if("crash_verify".equals(mode)) {
+            try(G0Store s=new G0Store(c)) {
+                var r=s.lookup(A,"pending",0);
+                check(r!=null && r.revision()==2,"committed receipt missing");
+                check(s.write(A,"pending",0,one("pending",0,"pending"),G0Store.Fault.NONE).equals(r),"retry differs");
+                check(scalar(s,"SELECT count(*) FROM fact")==2 && scalar(s,"SELECT count(*) FROM receipt")==2 &&
+                      scalar(s,"SELECT count(*) FROM changes")==2 && scalar(s,"SELECT revision FROM state")==2,"duplicate after crash");
+                return r.digest();
+            } finally { c.deleteDatabase(G0Store.DB); }
+        }
         if("seed".equals(mode)) {
             c.deleteDatabase(G0Store.DB);
             try(G0Store s=new G0Store(c)) {

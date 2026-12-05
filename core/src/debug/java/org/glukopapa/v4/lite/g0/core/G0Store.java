@@ -24,7 +24,7 @@ final class G0Store extends SQLiteOpenHelper {
     }
     record Op(String id, long expected, String payload) {}
     record Receipt(long revision, long epoch, String digest) {}
-    enum Fault { NONE, AFTER_FACT, AFTER_RECEIPT }
+    enum Fault { NONE, AFTER_FACT, AFTER_RECEIPT, KILL_AFTER_RECEIPT }
     static final class Conflict extends RuntimeException {}
     static final class Unknown extends RuntimeException {}
     static final class Injected extends RuntimeException {}
@@ -67,6 +67,33 @@ final class G0Store extends SQLiteOpenHelper {
                 new String[]{Long.toString(epoch),s.profile(),s.owner(),request})) {
             return c.moveToFirst()?new Receipt(c.getLong(0),epoch,c.getString(1)):null;
         }
+    }
+    record Stamp(long revision,long epoch) {}
+    record Change(long revision,int ordinal,String id,long version,String payload) {}
+    record Slice(List<Change> rows,boolean complete) {}
+    Stamp snapshot() {
+        long[] v=state(getReadableDatabase());
+        return new Stamp(v[0],v[1]);
+    }
+    Slice changes(Scope scope,Stamp stamp,long after,long lastRevision,int lastOrdinal,int limit) {
+        if(scope==null || stamp==null || after<0 || after>stamp.revision() || lastRevision<after ||
+           lastRevision>stamp.revision() || lastOrdinal< -1 || limit<1 || limit>500)
+            throw new IllegalArgumentException("Invalid page");
+        SQLiteDatabase db=getReadableDatabase();
+        db.beginTransaction();
+        try {
+            long[] current=state(db);
+            if(current[0]!=stamp.revision() || current[1]!=stamp.epoch()) throw new Unknown();
+            java.util.ArrayList<Change> rows=new java.util.ArrayList<>();
+            try(Cursor row=db.rawQuery("SELECT c.revision,c.ordinal,c.id,c.version,c.payload FROM changes c JOIN fact f ON c.profile=f.profile AND c.id=f.id WHERE c.profile=? AND f.owner=? AND c.revision>? AND c.revision<=? AND (c.revision>? OR (c.revision=? AND c.ordinal>?)) ORDER BY c.revision,c.ordinal LIMIT ?",
+                new String[]{scope.profile(),scope.owner(),Long.toString(after),Long.toString(stamp.revision()),Long.toString(lastRevision),Long.toString(lastRevision),Integer.toString(lastOrdinal),Integer.toString(limit+1)})) {
+                while(row.moveToNext()) rows.add(new Change(row.getLong(0),row.getInt(1),row.getString(2),row.getLong(3),row.getString(4)));
+            }
+            boolean complete=rows.size()<=limit;
+            if(!complete) rows.remove(rows.size()-1);
+            db.setTransactionSuccessful();
+            return new Slice(List.copyOf(rows),complete);
+        } finally { db.endTransaction(); }
     }
     Receipt lookup(Scope s,String request,long epoch) {
         SQLiteDatabase db=getReadableDatabase();
@@ -119,6 +146,11 @@ final class G0Store extends SQLiteOpenHelper {
             db.execSQL("UPDATE state SET revision=? WHERE id=1",new Object[]{revision});
             db.execSQL("INSERT INTO receipt VALUES(?,?,?,?,?,?)",new Object[]{epoch,s.profile(),s.owner(),request,digest,revision});
             if(fault==Fault.AFTER_RECEIPT) throw new Injected();
+            if(fault==Fault.KILL_AFTER_RECEIPT) {
+                android.util.Log.i("G0CrashProof","before_commit pid="+android.os.Process.myPid());
+                android.os.Process.killProcess(android.os.Process.myPid());
+                throw new IllegalStateException("Process kill returned");
+            }
             db.setTransactionSuccessful();
             return new Receipt(revision,epoch,digest);
         } finally { db.endTransaction(); }
