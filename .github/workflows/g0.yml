@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'core/src/**'
+      - 'core/logic/**'
       - 'core/build.gradle'
       - 'modules/m01/src/**'
       - 'modules/m01/build.gradle'
       - 'contracts/**'
       - 'tests/g0-update.sh'
       - 'tests/g0-store.sh'
+      - 'tests/g0-ipc-reuse.sh'
       - 'tests/g0-file-ui.py'
       - '*.gradle'
       - 'gradle.properties'
@@ -73,6 +75,8 @@ jobs:
           keytool -genkeypair -keystore "$KEYDIR/foreign.p12" -storetype PKCS12 -storepass testonly -keypass testonly -alias foreign -keyalg RSA -keysize 2048 -validity 30 -dname "CN=G0 synthetic foreign signer"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KEYDIR/foreign.p12" --ks-pass pass:testonly --key-pass pass:testonly --out artifacts/m01-foreign-signer.apk artifacts/m01-b.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify artifacts/m01-foreign-signer.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KEYDIR/foreign.p12" --ks-pass pass:testonly --key-pass pass:testonly --out artifacts/m01-foreign-signer-test.apk artifacts/m01-test.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify artifacts/m01-foreign-signer-test.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -85,7 +89,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash tests/g0-update.sh && bash tests/g0-store.sh
+          script: bash tests/g0-update.sh && bash tests/g0-store.sh && bash tests/g0-ipc-reuse.sh
       - name: Evidence and test APKs
         if: always()
         uses: actions/upload-artifact@v4

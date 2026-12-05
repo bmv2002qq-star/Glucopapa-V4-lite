@@ -216,3 +216,5 @@
 
 ### G0-021 — подключение проверенной политики к реальному Android IPC G0
 - IN_PROGRESS; исходный SHA `1cf863369074fad13b503cdfe658a7de3df241ea`. Подключить core/logic к Gradle, Android adapter проверяет реальный Binder UID, один package, установленный uid/сертификат/API и передаёт доверенную identity/registry в AccessPolicy. Сохранить signature permission, запрет по умолчанию и прежние сообщения тестов. Только synthetic marker, без медицинского IPC. Повтор отрицательного foreign signer IPC на уже построенной паре APK в том же G0 CI; доказательство очистки синтетической SQLite. Файлы core/build.gradle, ProbeProvider.java, .github/workflows/g0.yml, tests/g0-ipc-reuse.sh, WORKLOG.md. Не повторять отдельную сборку без необходимости. 
+
+- 05.12.2026, G0-021: AccessPolicy включён в CORE и используется ProbeProvider при реальном IPC; доверенная identity строится по Binder UID, PackageManager, текущему сертификату и meta API. Проверяемый домен TEST, только marker. В существующий CI добавлены foreign signer с той же сборкой и контроль удаления тестовой базы/sidecar. CI ожидается; 17/80 = 21,25%.
