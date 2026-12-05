@@ -62,7 +62,7 @@ final class CorrectionFixtureProof{
             }
             try(var store=new TypedFixtureStore(c)){
                 var svc=new FactService(store);
-                check(store.getWritableDatabase().getVersion()==4,"v2 to v4 migration");
+                check(store.getWritableDatabase().getVersion()==5,"v2 to v5 migration");
                 var old=(FactService.Committed)svc.lookup(TypedFixtureProof.caller(Module.M02,P),new Lookup("synthetic-meal",P,0));
                 check(old.receipt().version()==1&&old.revision()==1,"Migration original receipt");
                 var req=voidMeal(old.receipt().factId());

@@ -82,6 +82,9 @@ final class FixtureRestore {
                     if(r>=MAX||e>=MAX)throw new IllegalStateException("Restore stamp exhausted");
                     long revision=r+1,epoch=e+1;
                     var data=readRows(source,candidate.stamp().epoch(),epoch);
+                    // Preserve identities from the live DB even when their facts are absent from the candidate.
+                    RestoreRequestGuard.remember(db,db);
+                    RestoreRequestGuard.remember(db,source);
                     var schema=triggers(db);
                     // Transactional DDL only on private fixture; original triggers restored before commit.
                     for(var trigger:schema)db.execSQL("DROP TRIGGER "+trigger.name());

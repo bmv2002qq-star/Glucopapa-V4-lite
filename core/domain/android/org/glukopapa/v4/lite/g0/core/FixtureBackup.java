@@ -9,7 +9,7 @@ import java.util.*;
 
 /** Private, synthetic-only consistent backup. Not a user file import or a restore operation. */
 final class FixtureBackup {
-    private static final int MAGIC=0x47503442, FORMAT=1, SCHEMA=4, MAX=16*1024*1024;
+    private static final int MAGIC=0x47503442, FORMAT=1, SCHEMA=5, MAX=16*1024*1024;
     private static final String NAME="g0-snapshot.gpb";
     record Stamp(long revision,long epoch,String sha256,int bytes){}
     private final Context context;

@@ -43,6 +43,7 @@ final class UnifiedFixtureProof{
             if(!name.matches("[A-Za-z0-9_]+"))throw new IllegalStateException("Unexpected trigger name");
             db.execSQL("DROP TRIGGER "+name);
         }
+        db.execSQL("DROP TABLE restore_request_guard");
         db.execSQL("DROP TABLE settings_history");
         db.execSQL("DROP TABLE correction_receipt");
         db.execSQL("DROP TABLE correction_history");
@@ -58,7 +59,7 @@ final class UnifiedFixtureProof{
             }
             try(var store=new TypedFixtureStore(c)){
                 var svc=new FactService(store);var u=new UnifiedFixture(store);
-                check(store.getWritableDatabase().getVersion()==4&&u.snapshot(P,0).revision()==1,"Migration");
+                check(store.getWritableDatabase().getVersion()==5&&u.snapshot(P,0).revision()==1,"Migration");
                 check(svc.lookup(TypedFixtureProof.caller(Module.M02,P),new Lookup("synthetic-meal",P,0)).equals(old),"Migration receipt");
                 try{u.append(SRC,0,List.of(raw("one","180")),T,true);throw new AssertionError("No rollback");}
                 catch(IllegalStateException e){check("Injected unified rollback".equals(e.getMessage()),"Wrong failure");}

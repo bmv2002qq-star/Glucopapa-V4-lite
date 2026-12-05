@@ -27,11 +27,11 @@ final class SettingsFixtureProof{
                 old=(FactService.Committed)new FactService(store).submit(TypedFixtureProof.caller(Module.M02,P),TypedFixtureProof.meal(P));
                 // Reconstruct v3 without settings, preserving all facts and receipt tables.
                 var db=store.getWritableDatabase();
-                db.execSQL("DROP TABLE settings_history");db.setVersion(3);
+                db.execSQL("DROP TABLE restore_request_guard");db.execSQL("DROP TABLE settings_history");db.setVersion(3);
             }
             try(var store=new TypedFixtureStore(c)){
                 var settings=new SettingsFixtureStore(store);var db=store.getWritableDatabase();
-                check(db.getVersion()==4,"v3 to v4");
+                check(db.getVersion()==5,"v3 to v5");
                 check(settings.snapshot(P,0).effective()==null&&settings.snapshot(P,0).revision()==1,"No implicit defaults");
                 check(new FactService(store).lookup(TypedFixtureProof.caller(Module.M02,P),new FactService.Lookup(old.receipt().key().requestId(),P,0)).equals(old),"Original receipt");
                 for(var fault:new Fault[]{Fault.AFTER_HISTORY,Fault.AFTER_REVISION}){

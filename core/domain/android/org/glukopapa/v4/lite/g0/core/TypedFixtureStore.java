@@ -17,7 +17,7 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
     enum Fault { NONE, AFTER_FACT, AFTER_RECEIPT }
     private final Fault fault;
     TypedFixtureStore(Context c){this(c,Fault.NONE);}
-    TypedFixtureStore(Context c,Fault fault){super(c,DB,null,4);this.fault=fault;}
+    TypedFixtureStore(Context c,Fault fault){super(c,DB,null,5);this.fault=fault;}
     @Override public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL CHECK(revision>=0),epoch INTEGER NOT NULL CHECK(epoch>=0))");
@@ -30,11 +30,13 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
         UnifiedFixture.createCgmTable(db);
         CorrectionFixtureStore.createTables(db);
         SettingsFixtureStore.createTables(db);
+        RestoreRequestGuard.create(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db,int old,int next){
         if(old==1&&next>=2){UnifiedFixture.createCgmTable(db);old=2;}
         if(old==2&&next>=3){CorrectionFixtureStore.createTables(db);old=3;}
-        if(old==3&&next==4){SettingsFixtureStore.createTables(db);return;}
+        if(old==3&&next>=4){SettingsFixtureStore.createTables(db);old=4;}
+        if(old==4&&next==5){RestoreRequestGuard.create(db);return;}
         throw new IllegalStateException("Unsupported fixture migration");
     }
     private static FactService.Error error(FactService.Code c){return new FactService.Error(c);}
@@ -72,6 +74,7 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
         return FactCodec.confirmedDigest(v.key(),v.kind(),draft,v.occurred(),v.confirmed()).equals(v.digest());
     }
     static boolean historicalRequest(SQLiteDatabase db,String profile,String actor,long epoch,String id){
+        if(RestoreRequestGuard.contains(db,profile,actor,id))return true;
         try(var c=db.rawQuery("SELECT 1 FROM receipt WHERE profile=? AND owner=? AND epoch<>? AND request_id=? UNION ALL SELECT 1 FROM correction_receipt WHERE profile=? AND actor=? AND epoch<>? AND request_id=? LIMIT 1",
             new String[]{profile,actor,Long.toString(epoch),id,profile,actor,Long.toString(epoch),id})){return c.moveToFirst();}
     }
