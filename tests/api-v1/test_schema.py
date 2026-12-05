@@ -58,6 +58,12 @@ def valid(name, value):
         return True
     if name in ("FactEnvelope","Correction") and value["kind"]=="MEAL":
         return valid("MealPayload",value["payload"])
+    if name == "SubmitFact":
+        if utc_key(value["confirmedAtUtc"]) < utc_key(value["occurredAtUtc"]):
+            return False
+        if value["kind"]=="MEAL":
+            return valid("MealPayload",value["payload"])
+        return True
     if name == "Coverage":
         return utc_key(value["windowStartUtc"]) <= utc_key(value["windowEndUtc"])
     if name == "JournalQuery":
@@ -234,14 +240,32 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(valid("Correction",dict(corr,ownerModuleId="M02")))
 
     def test_receipt_outcomes(self):
-        base=dict(requestId="r",revision=1,restoreEpoch=0)
-        self.assertTrue(valid("Receipt",dict(base,outcome="COMMITTED",factId="f",recordVersion=1)))
-        self.assertFalse(valid("Receipt",dict(base,outcome="COMMITTED",factId="f")))
-        for outcome in ("UNKNOWN_OUTCOME","CONFLICT","DENIED"):
-            self.assertTrue(valid("Receipt",dict(base,outcome=outcome)))
-            self.assertFalse(valid("Receipt",dict(base,outcome=outcome,factId="f",recordVersion=1)))
-        self.assertFalse(valid("Receipt",dict(base,outcome="SUCCESS")))
-
+        base=dict(requestId="r",profileId="synthetic",ownerModuleId="M02",payloadDigest="a"*64,
+                  revision=1,restoreEpoch=0,outcome="COMMITTED",factId="f",recordVersion=1)
+        self.assertTrue(valid("Receipt",base))
+        for key in base:
+            self.assertFalse(valid("Receipt",{k:v for k,v in base.items() if k!=key}))
+        for changes in (dict(payloadDigest="bad"),dict(ownerModuleId="M01"),dict(outcome="UNKNOWN_OUTCOME"),
+                        dict(recordVersion=0),dict(profileId=""),dict(restoreEpoch=-1)):
+            self.assertFalse(valid("Receipt",dict(base,**changes)))
+        for outcome in ("UNKNOWN_OUTCOME","CONFLICT","DENIED","DISABLED","NOT_AVAILABLE"):
+            self.assertTrue(valid("OperationError",dict(outcome=outcome)))
+            self.assertFalse(valid("OperationError",dict(outcome=outcome,factId="f")))
+            self.assertFalse(valid("OperationError",dict(outcome=outcome,profileId="synthetic")))
+        self.assertFalse(valid("OperationError",dict(outcome="COMMITTED")))
+    
+    def test_submit_fact(self):
+        t=STAMP["asOfUtc"]
+        base=dict(requestId="r",profileId="synthetic",restoreEpoch=0,kind="MEAL",
+                  occurredAtUtc=t,confirmedAtUtc=t,payload=meal_fixture())
+        self.assertTrue(valid("SubmitFact",base))
+        for field in ("ownerModuleId","factId","recordVersion","recordedAtUtc","payloadDigest","calculated"):
+            self.assertFalse(valid("SubmitFact",dict(base,**{field:"untrusted"})))
+        self.assertFalse(valid("SubmitFact",dict(base,kind="CGM")))
+        self.assertFalse(valid("SubmitFact",dict(base,confirmedAtUtc=None)))
+        self.assertFalse(valid("SubmitFact",dict(base,confirmedAtUtc="2025-12-31T23:59:59Z")))
+        self.assertFalse(valid("SubmitFact",dict(base,payload=dict(meal_fixture(),carbsG=0))))
+        self.assertTrue(valid("SubmitFact",dict(base,kind="INJECTION",payload=dict(amountUnits=1,insulinClass="RAPID",medicationId="synthetic"))))
 
     def model_fixture(self):
         return dict(modelId="COB",modelVersion="synthetic-v1",scope="TEST",

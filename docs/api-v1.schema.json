@@ -916,20 +916,24 @@
           "pattern": "\\S",
           "maxLength": 256
         },
-        "outcome": {
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "ownerModuleId": {
           "enum": [
-            "COMMITTED",
-            "DENIED",
-            "DISABLED",
-            "INCOMPATIBLE_API",
-            "INVALID_INPUT",
-            "UNKNOWN_SOURCE",
-            "STALE_SNAPSHOT",
-            "CONFLICT",
-            "UNKNOWN_OUTCOME",
-            "NOT_PROVEN",
-            "NOT_AVAILABLE"
+            "M02",
+            "M03"
           ]
+        },
+        "payloadDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "outcome": {
+          "const": "COMMITTED"
         },
         "factId": {
           "type": "string",
@@ -955,44 +959,16 @@
       },
       "required": [
         "requestId",
+        "profileId",
+        "ownerModuleId",
+        "payloadDigest",
         "outcome",
+        "factId",
+        "recordVersion",
         "revision",
         "restoreEpoch"
       ],
-      "additionalProperties": false,
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "outcome": {
-                "const": "COMMITTED"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "factId",
-              "recordVersion"
-            ]
-          },
-          "else": {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "factId"
-                  ]
-                },
-                {
-                  "required": [
-                    "recordVersion"
-                  ]
-                }
-              ]
-            }
-          }
-        }
-      ]
+      "additionalProperties": false
     },
     "ModelRange": {
       "type": "object",
@@ -1608,6 +1584,114 @@
         "proteinG",
         "fatG",
         "kcal"
+      ],
+      "additionalProperties": false
+    },
+    "SubmitFact": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "restoreEpoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "kind": {
+          "enum": [
+            "MEAL",
+            "INJECTION"
+          ]
+        },
+        "occurredAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "confirmedAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "payload": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "requestId",
+        "profileId",
+        "restoreEpoch",
+        "kind",
+        "occurredAtUtc",
+        "confirmedAtUtc",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "MEAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/MealPayload"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "INJECTION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/InjectionPayload"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "OperationError": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "enum": [
+            "DENIED",
+            "DISABLED",
+            "INCOMPATIBLE_API",
+            "INVALID_INPUT",
+            "UNKNOWN_SOURCE",
+            "STALE_SNAPSHOT",
+            "CONFLICT",
+            "UNKNOWN_OUTCOME",
+            "NOT_PROVEN",
+            "NOT_AVAILABLE"
+          ]
+        }
+      },
+      "required": [
+        "outcome"
       ],
       "additionalProperties": false
     }
