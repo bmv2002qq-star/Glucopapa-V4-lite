@@ -150,6 +150,18 @@ test "$(field detail artifacts/evidence/replacement-intent-prepare.txt)" = "$(fi
 adb shell am instrument -w -e historicalEditor yes -e meal "${replacement%%:*}" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/historical-editor.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/historical-editor.txt
 grep -q 'actual editor cancel; explicit recorded value; unknown preserved; receipt and refresh' artifacts/evidence/historical-editor.txt
+recordUi(){
+  local m="$1";shift
+  local p="org.glukopapa.v4.lite.g0.$m"
+  adb shell am instrument -w -e recordUi yes "$@" "$p.test/$p.SmokeRunner" | tee "artifacts/evidence/record-ui-$m.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/record-ui-$m.txt"
+}
+recordUi m02
+uiMeal=$(field detail artifacts/evidence/record-ui-m02.txt)
+test -n "$uiMeal"
+recordUi m03 -e link "$uiMeal"
+uiInjection=$(field detail artifacts/evidence/record-ui-m03.txt)
+test -n "$uiInjection"
 admin cleanup
 adb shell rm -f /data/local/tmp/g0-candidate.apk
 adb shell pm clear "$journal"

@@ -11,6 +11,10 @@ public final class SmokeRunner extends Instrumentation {
         Bundle result=new Bundle();
         try{
             var context=getTargetContext();
+            if("yes".equals(args.getString("recordUi"))){
+                result.putString("detail",org.glukopapa.v4.lite.recording.RecordingUiProof.run(this,context,"M02",args.getString("link")));
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             String mode=args.getString("typed");
             if(mode!=null){
                 result.putString("detail",org.glukopapa.v4.lite.recording.FixtureClientProof.run(context,"M02",mode,args.getString("link")));

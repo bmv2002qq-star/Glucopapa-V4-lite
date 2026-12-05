@@ -8,6 +8,13 @@ public final class MainActivity extends Activity {
         TextView text=new TextView(this);
         text.setPadding(32,32,32,32);
         text.setText("М03 — Инсулин\nТехнический стенд G0.\nРабочий учёт и лечебные расчёты недоступны.");
-        setContentView(text);
+        var layout=new android.widget.LinearLayout(this);layout.setOrientation(android.widget.LinearLayout.VERTICAL);layout.addView(text);
+        var component=new android.content.ComponentName(this,getPackageName()+".RecordActivity");
+        try{
+            getPackageManager().getActivityInfo(component,0);
+            var b=new android.widget.Button(this);b.setText("Испытательный учёт");layout.addView(b);
+            b.setOnClickListener(v->startActivity(new android.content.Intent().setComponent(component)));
+        }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+        setContentView(layout);
     }
 }
