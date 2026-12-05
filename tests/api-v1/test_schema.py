@@ -1,5 +1,6 @@
 """Synthetic draft contract tests. No Android or patient data."""
 import json
+from decimal import Decimal
 import math
 import re
 import unittest
@@ -29,10 +30,34 @@ def check_datetime(value):
     utc_key(value)
     return True
 
+def meal_fixture(carbs=None):
+    row=dict(rowId="row-a",productId="synthetic-a",nutrientSource="synthetic-source",
+             productVersion="v1",portion=1,portionUnit="g",carbsG=carbs,
+             proteinG=None,fatG=None,kcal=None)
+    return dict(items=[row],carbsG=carbs,proteinG=None,fatG=None,kcal=None)
+
 def valid(name, value):
     validator = Draft202012Validator(dict(SCHEMA, **{"$ref": "#/$defs/" + name}), format_checker=CHECKER)
     if not validator.is_valid(value):
         return False
+    if name in ("MealPayload","MealPlan"):
+        rows=value["items"]
+        if len({x["rowId"] for x in rows})!=len(rows):
+            return False
+        for key in ("carbsG","proteinG","fatG","kcal"):
+            numbers=[r[key] for r in rows]
+            if any(v is not None and not math.isfinite(v) for v in numbers):
+                return False
+            total=value[key]
+            if total is not None and not math.isfinite(total):
+                return False
+            if any(v is None for v in numbers):
+                if total is not None: return False
+            elif total is None or Decimal(str(total))!=sum((Decimal(str(v)) for v in numbers),Decimal(0)):
+                return False
+        return True
+    if name in ("FactEnvelope","Correction") and value["kind"]=="MEAL":
+        return valid("MealPayload",value["payload"])
     if name == "Coverage":
         return utc_key(value["windowStartUtc"]) <= utc_key(value["windowEndUtc"])
     if name == "JournalQuery":
@@ -43,6 +68,7 @@ def valid(name, value):
             return False
         keys = []
         for item in items:
+            if not valid("FactEnvelope",item): return False
             t = utc_key(item["occurredAtUtc"])
             if item["profileId"] != stamp["profileId"] or not utc_key(cover["windowStartUtc"]) <= t < utc_key(cover["windowEndUtc"]):
                 return False
@@ -56,7 +82,7 @@ def valid(name, value):
         if keys != sorted(set(keys)):
             return False
         return all(value["afterRevision"] < x["revision"] <= stamp["revision"] and
-                   x["fact"]["profileId"] == stamp["profileId"] for x in changes)
+                   x["fact"]["profileId"] == stamp["profileId"] and valid("FactEnvelope",x["fact"]) for x in changes)
     if name == "RegistryEntry":
         return value["apiMin"] <= value["apiMax"]
     if name == "ModelResult":
@@ -148,21 +174,43 @@ class ContractTests(unittest.TestCase):
             self.assertFalse(valid("RegistryEntry",dict(entry,**change)))
 
     def test_meal_plan_fact_separation(self):
-        plan=dict(planId="p",profileId="synthetic",createdAtUtc=STAMP["asOfUtc"],portion=1,portionUnit="g",carbsG=None)
+        plan=dict(planId="p",profileId="synthetic",createdAtUtc=STAMP["asOfUtc"],**meal_fixture())
         self.assertTrue(valid("MealPlan",plan))
         self.assertFalse(valid("FactEnvelope",plan))
         for carbs in (None,0,1):
-            self.assertTrue(valid("MealPayload",dict(portion=1,portionUnit="ml",carbsG=carbs)))
+            self.assertTrue(valid("MealPayload",meal_fixture(carbs)))
         for payload in (dict(portion=1,portionUnit="g"),dict(portion=0,portionUnit="g",carbsG=0),dict(portion=1,portionUnit="kg",carbsG=0),dict(portion=1,portionUnit="g",carbsG=-1)):
             self.assertFalse(valid("MealPayload",payload))
 
     def test_fact_kind_owner(self):
         t=STAMP["asOfUtc"]
-        fact=dict(factId="f",profileId="synthetic",ownerModuleId="M02",kind="MEAL",recordVersion=1,source="synthetic",state="CONFIRMED",occurredAtUtc=t,confirmedAtUtc=t,recordedAtUtc=t,idempotencyKey="k",payload=dict(portion=1,portionUnit="g",carbsG=None))
+        fact=dict(factId="f",profileId="synthetic",ownerModuleId="M02",kind="MEAL",recordVersion=1,source="synthetic",state="CONFIRMED",occurredAtUtc=t,confirmedAtUtc=t,recordedAtUtc=t,idempotencyKey="k",payload=meal_fixture())
         self.assertTrue(valid("FactEnvelope",fact))
         for change in (dict(ownerModuleId="M03"),dict(kind="INJECTION"),dict(state="CALCULATED"),dict(recordVersion=0),dict(confirmedAtUtc=None)):
             self.assertFalse(valid("FactEnvelope",dict(fact,**change)))
         self.assertTrue(valid("FactEnvelope",dict(fact,state="VOIDED")))
+
+    def test_meal_multiple_items(self):
+        m=meal_fixture(0.1)
+        b=dict(m["items"][0],rowId="row-b",productId="synthetic-b",portionUnit="ml",carbsG=0.2)
+        both=dict(m,items=m["items"]+[b],carbsG=0.3)
+        self.assertTrue(valid("MealPayload",both))
+        self.assertFalse(valid("MealPayload",dict(both,carbsG=0.30000000000000004)))
+        self.assertFalse(valid("MealPayload",dict(both,items=m["items"]+[dict(b,rowId="row-a")])))
+        unknown=dict(both,items=m["items"]+[dict(b,carbsG=None)],carbsG=None)
+        self.assertTrue(valid("MealPayload",unknown))
+        self.assertFalse(valid("MealPayload",dict(unknown,carbsG=0.1)))
+        for changes in (dict(portionUnit="kg"),dict(portion=0),dict(productVersion=""),dict(carbsG=-1)):
+            self.assertFalse(valid("MealPayload",dict(m,items=[dict(m["items"][0],**changes)])))
+        self.assertFalse(valid("MealPayload",dict(m,items=[])))
+        self.assertFalse(valid("MealPayload",dict(m,items=[dict(m["items"][0],rowId=str(i)) for i in range(501)])))
+        t=STAMP["asOfUtc"]
+        fact=dict(factId="f",profileId="synthetic",ownerModuleId="M02",kind="MEAL",recordVersion=1,source="synthetic",state="CONFIRMED",occurredAtUtc=t,confirmedAtUtc=t,recordedAtUtc=t,idempotencyKey="k",payload=both)
+        self.assertTrue(valid("FactEnvelope",fact))
+        self.assertFalse(valid("FactEnvelope",dict(fact,payload=dict(both,carbsG=0.2))))
+        corr=dict(factId="f",expectedRecordVersion=1,requestId="r",kind="MEAL",newState="CONFIRMED",payload=both)
+        self.assertTrue(valid("Correction",corr))
+        self.assertFalse(valid("Correction",dict(corr,payload=dict(both,carbsG=None))))
 
     def test_injection_fact_format_only(self):
         payload=dict(amountUnits=1,insulinClass="RAPID",medicationId="synthetic")
@@ -179,7 +227,7 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(valid("CgmPayload",dict(p,rawUnit="unknown")))
 
     def test_correction(self):
-        corr=dict(factId="f",expectedRecordVersion=1,requestId="r",kind="MEAL",newState="VOIDED",payload=dict(portion=1,portionUnit="g",carbsG=None))
+        corr=dict(factId="f",expectedRecordVersion=1,requestId="r",kind="MEAL",newState="VOIDED",payload=meal_fixture())
         self.assertTrue(valid("Correction",corr))
         self.assertFalse(valid("Correction",dict(corr,expectedRecordVersion=0)))
         self.assertFalse(valid("Correction",dict(corr,kind="CGM")))
@@ -243,7 +291,7 @@ class ContractTests(unittest.TestCase):
     def journal_fact(self, key="f", time="2026-01-01T01:00:00Z"):
         return dict(factId=key,profileId="synthetic",ownerModuleId="M02",kind="MEAL",recordVersion=1,
                     source="synthetic",state="CONFIRMED",occurredAtUtc=time,confirmedAtUtc=time,recordedAtUtc=time,
-                    idempotencyKey=key,payload=dict(portion=1,portionUnit="g",carbsG=None))
+                    idempotencyKey=key,payload=meal_fixture())
 
     def journal_page(self):
         return dict(stamp=dict(STAMP,asOfUtc="2026-01-02T00:00:00Z"),coverage=COVER,

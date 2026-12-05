@@ -346,15 +346,13 @@
           "format": "date-time",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
         },
-        "portion": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "portionUnit": {
-          "enum": [
-            "g",
-            "ml"
-          ]
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": {
+            "$ref": "#/$defs/MealLine"
+          }
         },
         "carbsG": {
           "anyOf": [
@@ -366,53 +364,6 @@
               "type": "null"
             }
           ]
-        }
-      },
-      "required": [
-        "planId",
-        "profileId",
-        "createdAtUtc",
-        "portion",
-        "portionUnit",
-        "carbsG"
-      ],
-      "additionalProperties": false
-    },
-    "MealPayload": {
-      "type": "object",
-      "properties": {
-        "portion": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "portionUnit": {
-          "enum": [
-            "g",
-            "ml"
-          ]
-        },
-        "carbsG": {
-          "anyOf": [
-            {
-              "type": "number",
-              "minimum": 0
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "planId": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S",
-          "maxLength": 256
-        },
-        "nutrientSource": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S",
-          "maxLength": 256
         },
         "proteinG": {
           "anyOf": [
@@ -435,12 +386,99 @@
               "type": "null"
             }
           ]
+        },
+        "kcal": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
-        "portion",
-        "portionUnit",
-        "carbsG"
+        "planId",
+        "profileId",
+        "createdAtUtc",
+        "items",
+        "carbsG",
+        "proteinG",
+        "fatG",
+        "kcal"
+      ],
+      "additionalProperties": false
+    },
+    "MealPayload": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": {
+            "$ref": "#/$defs/MealLine"
+          }
+        },
+        "carbsG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proteinG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fatG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kcal": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "items",
+        "carbsG",
+        "proteinG",
+        "fatG",
+        "kcal"
       ],
       "additionalProperties": false
     },
@@ -1474,6 +1512,102 @@
         "requestId",
         "profileId",
         "restoreEpoch"
+      ],
+      "additionalProperties": false
+    },
+    "MealLine": {
+      "type": "object",
+      "properties": {
+        "rowId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "nutrientSource": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "productVersion": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "portion": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "portionUnit": {
+          "enum": [
+            "g",
+            "ml"
+          ]
+        },
+        "carbsG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proteinG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fatG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kcal": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "rowId",
+        "productId",
+        "nutrientSource",
+        "productVersion",
+        "portion",
+        "portionUnit",
+        "carbsG",
+        "proteinG",
+        "fatG",
+        "kcal"
       ],
       "additionalProperties": false
     }
