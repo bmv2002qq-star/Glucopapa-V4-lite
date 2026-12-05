@@ -57,12 +57,15 @@ jobs:
       - name: Build A, B and probe
         run: |
           mkdir -p artifacts
-          gradle --no-daemon :core:assembleDebug :modules:m01:assembleDebug :modules:m01:assembleDebugAndroidTest -PmoduleVersion=1
+          gradle --no-daemon :core:assembleDebug :core:assembleDebugAndroidTest :modules:m01:assembleDebug :modules:m01:assembleDebugAndroidTest -PmoduleVersion=1
           cp core/build/outputs/apk/debug/core-debug.apk artifacts/core.apk
+          cp core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk artifacts/core-test.apk
           cp modules/m01/build/outputs/apk/debug/m01-debug.apk artifacts/m01-a.apk
           cp modules/m01/build/outputs/apk/androidTest/debug/m01-debug-androidTest.apk artifacts/m01-test.apk
           gradle --no-daemon :modules:m01:assembleDebug -PmoduleVersion=2
           cp modules/m01/build/outputs/apk/debug/m01-debug.apk artifacts/m01-b.apk
+          gradle --no-daemon :modules:m01:assembleDebug -PmoduleVersion=3 -PprobeApi=2
+          cp modules/m01/build/outputs/apk/debug/m01-debug.apk artifacts/m01-incompatible.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
