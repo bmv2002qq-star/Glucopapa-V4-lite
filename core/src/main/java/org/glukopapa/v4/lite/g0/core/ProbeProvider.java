@@ -30,6 +30,14 @@ public final class ProbeProvider extends ContentProvider {
         } catch(java.security.NoSuchAlgorithmException e) { throw new SecurityException("Signer unavailable",e); }
     }
     static PackageInfo authorize(Context context,AccessPolicy.Port port) {
+        return authorize(context,port,false);
+    }
+    static PackageInfo authorizeCorrection(Context context,AccessPolicy.Port port){
+        if(port!=AccessPolicy.Port.REQUEST_CORRECTION&&port!=AccessPolicy.Port.LOOKUP_RECEIPT)
+            throw new SecurityException("Correction port denied");
+        return authorize(context,port,true);
+    }
+    private static PackageInfo authorize(Context context,AccessPolicy.Port port,boolean correction) {
         int uid=Binder.getCallingUid();
         PackageManager pm=context.getPackageManager();
         String[] packages=pm.getPackagesForUid(uid);
@@ -50,8 +58,10 @@ public final class ProbeProvider extends ContentProvider {
             var domain=AccessPolicy.Domain.TEST;
             var identity=new AccessPolicy.Identity(uid,installed.packageName,signer(installed),domain);
             var registry=new AccessPolicy.Registry(AccessPolicy.Module.M01,Probe.M01,signer(own),domain,
-                    min,max,enabled,"g0-synthetic",Set.of(AccessPolicy.Port.READ_SNAPSHOT,AccessPolicy.Port.READ_CHANGES,AccessPolicy.Port.READ_PAGE));
-            var request=new AccessPolicy.Request(port,domain,"g0-synthetic",Probe.API);
+                    min,max,enabled,correction?"synthetic-p1":"g0-synthetic",correction?
+                    Set.of(AccessPolicy.Port.REQUEST_CORRECTION,AccessPolicy.Port.LOOKUP_RECEIPT):
+                    Set.of(AccessPolicy.Port.READ_SNAPSHOT,AccessPolicy.Port.READ_CHANGES,AccessPolicy.Port.READ_PAGE));
+            var request=new AccessPolicy.Request(port,domain,correction?"synthetic-p1":"g0-synthetic",Probe.API);
             var decision=AccessPolicy.check(identity,registry,request);
             if(decision==AccessPolicy.Decision.INCOMPATIBLE_API) throw new SecurityException("Incompatible module API");
             if(decision!=AccessPolicy.Decision.ALLOW) throw new SecurityException("Module not authorized or disabled");

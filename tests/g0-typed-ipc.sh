@@ -68,6 +68,19 @@ grep -q 'actual activity; corrected and voided rows; date navigation; empty day;
 admin disableJournal
 adb shell am instrument -w -e journalUi yes -e expected DENIED "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/journal-ui-denied.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/journal-ui-denied.txt
+correction(){
+  adb shell am instrument -w -e correction "$1" -e injection "$injection" "$journal.test/$journal.ProbeRunner" | tee "artifacts/evidence/correction-ipc-$1.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/correction-ipc-$1.txt"
+}
+correction disabled
+admin enableCorrection
+correction seed
+adb shell am force-stop "$CORE"
+adb shell am force-stop "$journal"
+correction verify
+test "$(field detail artifacts/evidence/correction-ipc-seed.txt)" = "$(field detail artifacts/evidence/correction-ipc-verify.txt)"
+admin disableCorrection
+correction disabled
 admin cleanup
 client m02 disabled
 adb shell "run-as $CORE sh -c 'test ! -e databases/g0_typed_fixture.db && test ! -e databases/g0_typed_fixture.db-wal && test ! -e databases/g0_typed_fixture.db-shm && test ! -e databases/g0_typed_fixture.db-journal'"

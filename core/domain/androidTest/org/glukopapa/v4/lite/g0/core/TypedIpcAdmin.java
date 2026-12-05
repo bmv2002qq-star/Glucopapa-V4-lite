@@ -67,6 +67,12 @@ final class TypedIpcAdmin {
                             throw new IllegalStateException("Journal replacement failed");
                         return "2 corrections; revision 7";
                     }
+                case "enableCorrection":
+                    if(!prefs.edit().putBoolean("M01",true).putBoolean(CorrectionFixtureProvider.GATE,true).commit())throw new IllegalStateException("Correction gate");
+                    return "correction enabled";
+                case "disableCorrection":
+                    if(!prefs.edit().putBoolean(CorrectionFixtureProvider.GATE,false).commit())throw new IllegalStateException("Correction gate");
+                    return "correction disabled";
                 case "disableJournal":
                     if(!prefs.edit().putBoolean("M01",false).commit())throw new IllegalStateException("Journal gate");
                     return "journal disabled";
