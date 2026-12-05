@@ -32,6 +32,11 @@ public final class MainActivity extends Activity {
         root.setPadding(32, 32, 32, 32);
         status = new TextView(this);
         root.addView(status);
+        var dashboard=new android.content.ComponentName(this,getPackageName()+".CgmDashboardActivity");
+        try{
+            getPackageManager().getActivityInfo(dashboard,0);
+            button(root,"График CGM",()->startActivity(new Intent().setComponent(dashboard)));
+        }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
         button(root, "Открыть М01", () -> {
             if (!enabled()) { show("Модуль отключён"); return; }
             if(ModuleInventory.read(this).get(0).status()!=ModuleInventory.Status.INSTALLED){show("Модуль отсутствует или не прошёл проверку");return;}

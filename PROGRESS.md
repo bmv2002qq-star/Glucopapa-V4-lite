@@ -212,3 +212,5 @@
 - G0-072/073 PASS 47568735936/47568735938. G0-074–076 initial CI: durable intent JVM 47569645853 PASS; both Android builds failed compileDebugAndroidTestJavaWithJavac due to ProbeRunner args scope (47569645833/47569645850). Fixed by copying argument in onCreate like existing proof modes; Android rerun required.
 
 - G0-074–076 rerun 47569895774 PASS independent update; 47569895759 compiled and reached historical editor regression, failed missing visible receipt marker before new recording screens. Likely asynchronous OnShow listener race: install custom positive handler synchronously after show, reject stale editor explicitly, add diagnostic detail/receipt/visible text on failure. Root cause not yet confirmed by rerun; no claim of new UI PASS.
+
+- G0-077/078 prepared on latest corrected main: historical synthetic CGM dashboard, source filter, real plot with gaps, stale and missing data status, isolated chart fixture and cleanup. No live CGM or treatment. Main Android rerun still pending.

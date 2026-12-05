@@ -17,6 +17,25 @@ final class TypedIpcAdmin {
                 case "enable":
                     if(!prefs.edit().putBoolean("M02",mode.equals("enable")).commit())throw new IllegalStateException("Gate update");
                     return mode;
+                case "seedChart":
+                    c.deleteDatabase(TypedFixtureStore.DB);
+                    try(var store=new TypedFixtureStore(c)){
+                        var u=new UnifiedFixture(store);
+                        var t=java.time.Instant.parse("2026-01-01T00:00:00Z");
+                        var a=new org.glukopapa.v4.lite.cgm.CgmIntake.Source("synthetic-p1","synthetic-a",true);
+                        var b=new org.glukopapa.v4.lite.cgm.CgmIntake.Source("synthetic-p1","synthetic-b",false);
+                        var unit=org.glukopapa.v4.lite.cgm.CgmIntake.Unit.MMOL_L;
+                        var rows=java.util.List.of(
+                            new org.glukopapa.v4.lite.cgm.CgmIntake.Raw("synthetic-chart-1",new java.math.BigDecimal("6"),unit,t,null),
+                            new org.glukopapa.v4.lite.cgm.CgmIntake.Raw("synthetic-chart-2",new java.math.BigDecimal("7"),unit,t.plusSeconds(300),null),
+                            new org.glukopapa.v4.lite.cgm.CgmIntake.Raw("synthetic-chart-3",null,unit,t.plusSeconds(600),null),
+                            new org.glukopapa.v4.lite.cgm.CgmIntake.Raw("synthetic-chart-4",new java.math.BigDecimal("8"),unit,t.plusSeconds(900),null),
+                            new org.glukopapa.v4.lite.cgm.CgmIntake.Raw("synthetic-chart-5",new java.math.BigDecimal("9"),unit,t.plusSeconds(2100),null));
+                        u.append(a,0,rows,t.plusSeconds(2100),false);
+                        u.append(b,0,java.util.List.of(rows.get(0)),t,false);
+                        if(u.snapshot("synthetic-p1",0).revision()!=6)throw new IllegalStateException("Chart seed");
+                    }
+                    return "chart seeded";
                 case "seedCgm":
                     try(var store=new TypedFixtureStore(c)){
                         var u=new UnifiedFixture(store);
