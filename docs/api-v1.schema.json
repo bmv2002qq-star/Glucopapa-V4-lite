@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "API V1 draft: snapshot, coverage and static port allowlist",
+  "title": "API V1 draft: snapshot, coverage, ports, registry and facts",
   "description": "Partial contract only. Port declarations are not runtime authorization; trusted identity, capability, scope and revision checks remain mandatory.",
   "$defs": {
     "SnapshotStamp": {
@@ -253,6 +253,703 @@
                 "effectiveSettings",
                 "publishModelResult",
                 "readModelResult"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "RegistryEntry": {
+      "type": "object",
+      "properties": {
+        "moduleId": {
+          "enum": [
+            "M00",
+            "M01",
+            "M02",
+            "M03",
+            "M04",
+            "M05",
+            "M06"
+          ]
+        },
+        "packageName": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"
+        },
+        "signingCertSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "apiMin": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "apiMax": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "maxLength": 256
+          },
+          "uniqueItems": true
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "installedVersionCode": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "moduleId",
+        "packageName",
+        "signingCertSha256",
+        "apiMin",
+        "apiMax",
+        "capabilities",
+        "enabled",
+        "visible",
+        "installedVersionCode"
+      ],
+      "additionalProperties": false
+    },
+    "MealPlan": {
+      "type": "object",
+      "properties": {
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "createdAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "portion": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "portionUnit": {
+          "enum": [
+            "g",
+            "ml"
+          ]
+        },
+        "carbsG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "planId",
+        "profileId",
+        "createdAtUtc",
+        "portion",
+        "portionUnit",
+        "carbsG"
+      ],
+      "additionalProperties": false
+    },
+    "MealPayload": {
+      "type": "object",
+      "properties": {
+        "portion": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "portionUnit": {
+          "enum": [
+            "g",
+            "ml"
+          ]
+        },
+        "carbsG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "nutrientSource": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "proteinG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fatG": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "portion",
+        "portionUnit",
+        "carbsG"
+      ],
+      "additionalProperties": false
+    },
+    "InjectionPayload": {
+      "type": "object",
+      "properties": {
+        "amountUnits": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "insulinClass": {
+          "enum": [
+            "RAPID",
+            "BASAL"
+          ]
+        },
+        "medicationId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "mealFactId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "amountUnits",
+        "insulinClass",
+        "medicationId"
+      ],
+      "additionalProperties": false
+    },
+    "CgmPayload": {
+      "type": "object",
+      "properties": {
+        "rawValue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rawUnit": {
+          "enum": [
+            "mmol/L",
+            "mg/dL",
+            "UNKNOWN"
+          ]
+        },
+        "normalizedValueMmolL": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "measuredAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "receivedAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "sourceId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "quality": {
+          "enum": [
+            "VALID",
+            "UNVERIFIED_SOURCE",
+            "INVALID",
+            "UNKNOWN"
+          ]
+        },
+        "freshness": {
+          "enum": [
+            "FRESH",
+            "STALE",
+            "UNKNOWN"
+          ]
+        },
+        "trend": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S",
+              "maxLength": 256
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "rawValue",
+        "rawUnit",
+        "normalizedValueMmolL",
+        "measuredAtUtc",
+        "receivedAtUtc",
+        "sourceId",
+        "quality",
+        "freshness",
+        "trend"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "quality": {
+                "const": "VALID"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "rawValue": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "rawUnit": {
+                "enum": [
+                  "mmol/L",
+                  "mg/dL"
+                ]
+              },
+              "normalizedValueMmolL": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "FactEnvelope": {
+      "type": "object",
+      "properties": {
+        "factId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "ownerModuleId": {
+          "enum": [
+            "M00",
+            "M02",
+            "M03"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "CGM",
+            "MEAL",
+            "INJECTION"
+          ]
+        },
+        "recordVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "state": {
+          "enum": [
+            "CONFIRMED",
+            "VOIDED"
+          ]
+        },
+        "occurredAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "confirmedAtUtc": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recordedAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "payload": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "factId",
+        "profileId",
+        "ownerModuleId",
+        "kind",
+        "recordVersion",
+        "source",
+        "state",
+        "occurredAtUtc",
+        "confirmedAtUtc",
+        "recordedAtUtc",
+        "idempotencyKey",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "CGM"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/CgmPayload"
+              },
+              "ownerModuleId": {
+                "const": "M00"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "MEAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/MealPayload"
+              },
+              "ownerModuleId": {
+                "const": "M02"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "INJECTION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/InjectionPayload"
+              },
+              "ownerModuleId": {
+                "const": "M03"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "MEAL",
+                  "INJECTION"
+                ]
+              },
+              "state": {
+                "const": "CONFIRMED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "confirmedAtUtc": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Correction": {
+      "type": "object",
+      "properties": {
+        "factId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "expectedRecordVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "kind": {
+          "enum": [
+            "CGM",
+            "MEAL",
+            "INJECTION"
+          ]
+        },
+        "newState": {
+          "enum": [
+            "CONFIRMED",
+            "VOIDED"
+          ]
+        },
+        "payload": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "factId",
+        "expectedRecordVersion",
+        "requestId",
+        "kind",
+        "newState",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "CGM"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/CgmPayload"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "MEAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/MealPayload"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "INJECTION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/InjectionPayload"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Receipt": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "outcome": {
+          "enum": [
+            "COMMITTED",
+            "DENIED",
+            "DISABLED",
+            "INCOMPATIBLE_API",
+            "INVALID_INPUT",
+            "UNKNOWN_SOURCE",
+            "STALE_SNAPSHOT",
+            "CONFLICT",
+            "UNKNOWN_OUTCOME",
+            "NOT_PROVEN",
+            "NOT_AVAILABLE"
+          ]
+        },
+        "factId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "recordVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "restoreEpoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "requestId",
+        "outcome",
+        "revision",
+        "restoreEpoch"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "COMMITTED"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "factId",
+              "recordVersion"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "factId"
+                  ]
+                },
+                {
+                  "required": [
+                    "recordVersion"
+                  ]
+                }
               ]
             }
           }

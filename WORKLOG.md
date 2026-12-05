@@ -133,3 +133,5 @@
 
 ### G0-008 — контракт фактов и квитанций
 - IN_PROGRESS; исходный SHA `dec0bcb6d3c8c681610be1a1b36f8f18491a04ca`. Цель: дополнить JSON Schema типами RegistryEntry, MealPlan, FactEnvelope, Correction, Receipt; синтетические позитивные и негативные проверки. Файлы: docs/api-v1.schema.json, docs/API_V1.md, tests/api-v1/test_schema.py. Не менять медицинскую математику, рабочий IPC и данные. Проверка отдельным CI. Далее — независимый IPC-тест чужого подписанта.
+
+- 05.12.2026, G0-008: расширена схема RegistryEntry, MealPlan, FactEnvelope и payload CGM/MEAL/INJECTION, Correction, Receipt; добавлены 7 групп синтетических проверок. Только формат: авторизация, SQLite, идемпотентность и проверка источника ещё не реализованы. CI ожидается; 16/80 = 20%, без прироста.

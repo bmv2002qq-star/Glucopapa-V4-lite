@@ -34,6 +34,8 @@ def valid(name, value):
         return False
     if name == "Coverage":
         return utc_key(value["windowStartUtc"]) <= utc_key(value["windowEndUtc"])
+    if name == "RegistryEntry":
+        return value["apiMin"] <= value["apiMax"]
     return True
 
 class ContractTests(unittest.TestCase):
@@ -96,6 +98,61 @@ class ContractTests(unittest.TestCase):
             self.assertTrue(valid("PortDeclaration",dict(moduleId=module,port=port)))
         for module, port in [("M01","submitInjectionFact"),("M02","restore"),("M03","submitMealFact"),("M04","submitInjectionFact"),("M05","registry/write"),("M06","submitInjectionFact"),("UNKNOWN","readSnapshot"),("M01","unknown")]:
             self.assertFalse(valid("PortDeclaration",dict(moduleId=module,port=port)))
+
+
+    def test_registry(self):
+        entry=dict(moduleId="M01",packageName="org.example.synthetic",signingCertSha256="a"*64,
+                   apiMin=1,apiMax=1,capabilities=["readSnapshot"],enabled=False,visible=True,installedVersionCode=1)
+        self.assertTrue(valid("RegistryEntry",entry))
+        for change in (dict(apiMin=2),dict(signingCertSha256="x"*64),dict(packageName="bad"),dict(capabilities=["readSnapshot","readSnapshot"]),dict(enabled=1)):
+            self.assertFalse(valid("RegistryEntry",dict(entry,**change)))
+
+    def test_meal_plan_fact_separation(self):
+        plan=dict(planId="p",profileId="synthetic",createdAtUtc=STAMP["asOfUtc"],portion=1,portionUnit="g",carbsG=None)
+        self.assertTrue(valid("MealPlan",plan))
+        self.assertFalse(valid("FactEnvelope",plan))
+        for carbs in (None,0,1):
+            self.assertTrue(valid("MealPayload",dict(portion=1,portionUnit="ml",carbsG=carbs)))
+        for payload in (dict(portion=1,portionUnit="g"),dict(portion=0,portionUnit="g",carbsG=0),dict(portion=1,portionUnit="kg",carbsG=0),dict(portion=1,portionUnit="g",carbsG=-1)):
+            self.assertFalse(valid("MealPayload",payload))
+
+    def test_fact_kind_owner(self):
+        t=STAMP["asOfUtc"]
+        fact=dict(factId="f",profileId="synthetic",ownerModuleId="M02",kind="MEAL",recordVersion=1,source="synthetic",state="CONFIRMED",occurredAtUtc=t,confirmedAtUtc=t,recordedAtUtc=t,idempotencyKey="k",payload=dict(portion=1,portionUnit="g",carbsG=None))
+        self.assertTrue(valid("FactEnvelope",fact))
+        for change in (dict(ownerModuleId="M03"),dict(kind="INJECTION"),dict(state="CALCULATED"),dict(recordVersion=0),dict(confirmedAtUtc=None)):
+            self.assertFalse(valid("FactEnvelope",dict(fact,**change)))
+        self.assertTrue(valid("FactEnvelope",dict(fact,state="VOIDED")))
+
+    def test_injection_fact_format_only(self):
+        payload=dict(amountUnits=1,insulinClass="RAPID",medicationId="synthetic")
+        self.assertTrue(valid("InjectionPayload",payload))
+        for change in (dict(amountUnits=0),dict(amountUnits=-1),dict(insulinClass="UNKNOWN"),dict(calculated=True)):
+            self.assertFalse(valid("InjectionPayload",dict(payload,**change)))
+
+    def test_cgm_quality(self):
+        t=STAMP["asOfUtc"]
+        p=dict(rawValue=None,rawUnit="UNKNOWN",normalizedValueMmolL=None,measuredAtUtc=t,receivedAtUtc=t,sourceId="synthetic",quality="UNKNOWN",freshness="UNKNOWN",trend=None)
+        self.assertTrue(valid("CgmPayload",p))
+        self.assertFalse(valid("CgmPayload",dict(p,quality="VALID")))
+        self.assertTrue(valid("CgmPayload",dict(p,quality="VALID",rawValue=1,rawUnit="mmol/L",normalizedValueMmolL=1)))
+        self.assertFalse(valid("CgmPayload",dict(p,rawUnit="unknown")))
+
+    def test_correction(self):
+        corr=dict(factId="f",expectedRecordVersion=1,requestId="r",kind="MEAL",newState="VOIDED",payload=dict(portion=1,portionUnit="g",carbsG=None))
+        self.assertTrue(valid("Correction",corr))
+        self.assertFalse(valid("Correction",dict(corr,expectedRecordVersion=0)))
+        self.assertFalse(valid("Correction",dict(corr,kind="CGM")))
+        self.assertFalse(valid("Correction",dict(corr,ownerModuleId="M02")))
+
+    def test_receipt_outcomes(self):
+        base=dict(requestId="r",revision=1,restoreEpoch=0)
+        self.assertTrue(valid("Receipt",dict(base,outcome="COMMITTED",factId="f",recordVersion=1)))
+        self.assertFalse(valid("Receipt",dict(base,outcome="COMMITTED",factId="f")))
+        for outcome in ("UNKNOWN_OUTCOME","CONFLICT","DENIED"):
+            self.assertTrue(valid("Receipt",dict(base,outcome=outcome)))
+            self.assertFalse(valid("Receipt",dict(base,outcome=outcome,factId="f",recordVersion=1)))
+        self.assertFalse(valid("Receipt",dict(base,outcome="SUCCESS")))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
