@@ -10,6 +10,9 @@ on:
       - 'modules/m03/build.gradle'
       - 'tests/g0-new-apps.sh'
       - 'tests/g0-typed-ipc.sh'
+      - 'core/journal/**'
+      - 'modules/m01/typed/**'
+      - 'modules/m01/build.gradle'
       - 'modules/shared/recording/android/**'
       - 'modules/shared/recording/androidTest/**'
       - '.github/workflows/g0-new-apps.yml'
@@ -58,10 +61,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          gradle --no-daemon :core:assembleDebug :core:assembleDebugAndroidTest :modules:m02:assembleDebug :modules:m02:assembleDebugAndroidTest :modules:m03:assembleDebug :modules:m03:assembleDebugAndroidTest
+          gradle --no-daemon :core:assembleDebug :core:assembleDebugAndroidTest :modules:m01:assembleDebug :modules:m01:assembleDebugAndroidTest :modules:m02:assembleDebug :modules:m02:assembleDebugAndroidTest :modules:m03:assembleDebug :modules:m03:assembleDebugAndroidTest
           cp core/build/outputs/apk/debug/core-debug.apk artifacts/core.apk
           cp core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk artifacts/core-test.apk
-          for module in m02 m03; do
+          for module in m01 m02 m03; do
             cp "modules/$module/build/outputs/apk/debug/$module-debug.apk" "artifacts/$module.apk"
             cp "modules/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk" "artifacts/$module-test.apk"
           done

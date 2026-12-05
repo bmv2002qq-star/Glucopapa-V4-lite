@@ -11,7 +11,7 @@ final class TypedIpcAdmin {
                     if(!prefs.edit().clear().commit())throw new IllegalStateException("Gate reset");
                     c.deleteDatabase(TypedFixtureStore.DB);
                     try(var store=new TypedFixtureStore(c)){store.getWritableDatabase();}
-                    if(!prefs.edit().putBoolean("M02",true).putBoolean("M03",true).commit())throw new IllegalStateException("Gate init");
+                    if(!prefs.edit().putBoolean("M01",true).putBoolean("M02",true).putBoolean("M03",true).commit())throw new IllegalStateException("Gate init");
                     return "seeded";
                 case "disable":
                 case "enable":

@@ -38,6 +38,9 @@ public final class FixtureClientProof {
             throw new IllegalStateException("Foreign caller accepted");
         }
         if(mode.equals("negative")){
+            try(android.database.Cursor ignored=context.getContentResolver().query(android.net.Uri.parse("content://org.glukopapa.v4.lite.g0.core.typedjournal/snapshot"),null,null,null,null)){
+                throw new IllegalStateException("Recording module accessed journal port");
+            }catch(SecurityException expected){}
             var other=submit(module.equals("M02")?"M03":"M02",link);
             check(ipc.exchange(other).equals(new FactWire.Error(FactWire.Code.DENIED)),"Wrong port");
             check(ipc.exchange(new FactWire.Lookup(request.requestId(),"synthetic-p2",0)).equals(new FactWire.Error(FactWire.Code.DENIED)),"Wrong profile");

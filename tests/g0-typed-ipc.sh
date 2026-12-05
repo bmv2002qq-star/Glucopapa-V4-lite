@@ -3,6 +3,8 @@ set -euo pipefail
 CORE=org.glukopapa.v4.lite.g0.core
 core_runner="$CORE.test/$CORE.ArchiveGateRunner"
 adb install artifacts/core-test.apk
+adb install artifacts/m01.apk
+adb install artifacts/m01-test.apk
 admin(){
   adb shell am instrument -w -e typedIpc "$1" "$core_runner" | tee "artifacts/evidence/typed-admin-$1.txt"
   grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/typed-admin-$1.txt"
@@ -38,6 +40,10 @@ admin disable
 client m02 disabled
 admin enable
 admin verify
+journal=org.glukopapa.v4.lite.g0.m01
+adb shell am instrument -w -e typedJournal yes -e meal "$meal" -e injection "$injection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/typed-journal.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/typed-journal.txt
+grep -q '2 linked facts; unknown total preserved; writer denied' artifacts/evidence/typed-journal.txt
 p=org.glukopapa.v4.lite.g0.m02
 adb uninstall "$p.test"
 adb uninstall "$p"
