@@ -162,6 +162,11 @@ test -n "$uiMeal"
 recordUi m03 -e link "$uiMeal"
 uiInjection=$(field detail artifacts/evidence/record-ui-m03.txt)
 test -n "$uiInjection"
+adb shell am force-stop "$CORE"
+adb shell am force-stop "$journal"
+adb shell am instrument -w -e uiRecordJournal yes -e meal "$uiMeal" -e injection "$uiInjection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/ui-record-journal.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/ui-record-journal.txt
+grep -q 'two UI facts, one each, linked, revision 20' artifacts/evidence/ui-record-journal.txt
 admin cleanup
 adb shell rm -f /data/local/tmp/g0-candidate.apk
 adb shell pm clear "$journal"

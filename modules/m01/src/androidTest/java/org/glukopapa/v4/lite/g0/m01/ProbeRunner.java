@@ -16,6 +16,10 @@ public final class ProbeRunner extends Instrumentation {
         Bundle result = new Bundle();
         try {
             Context context = getTargetContext();
+            if("yes".equals(args.getString("uiRecordJournal"))){
+                result.putString("detail",UiRecordJournalProof.run(context,meal,injection));
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             if(historicalEditor){
                 result.putString("detail",HistoricalEditorProof.run(this,context,meal));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;

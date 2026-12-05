@@ -16,7 +16,7 @@ public abstract class RecordingActivity extends Activity {
     private TextView status;
     private Button record;
     private HistoricalRecording recording;
-    private boolean active,busy,pending=true;
+    private boolean active,busy,pending=true,completed;
     protected abstract String owner();
     protected abstract String title();
     protected abstract void fields();
@@ -25,6 +25,7 @@ public abstract class RecordingActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         recording=new HistoricalRecording(this,owner());
+        completed=state!=null&&state.getBoolean("completed",false);
         var scroll=new ScrollView(this);form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(24,24,24,24);scroll.addView(form);
         var header=new TextView(this);header.setText(title()+"\nТолько синтетические данные. Не используется для лечения.");header.setTextSize(21);form.addView(header);
         time=field("Время прошлого события UTC",Instant.now().toString(),false);
@@ -50,9 +51,10 @@ public abstract class RecordingActivity extends Activity {
     }
     @Override protected void onStart(){super.onStart();active=true;recover();}
     @Override protected void onStop(){active=false;super.onStop();}
+    @Override protected void onSaveInstanceState(Bundle state){state.putBoolean("completed",completed||busy);super.onSaveInstanceState(state);}
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
     private void submit(){
-        if(!active||busy||pending)return;
+        if(!active||busy||pending||completed)return;
         try{
             Instant event=Instant.parse(time.getText().toString().strip()),now=Instant.now();
             if(event.isAfter(now))throw new IllegalArgumentException("Future time");
@@ -70,7 +72,7 @@ public abstract class RecordingActivity extends Activity {
     }
     private void finishResult(HistoricalRecording.Result r){
         runOnUiThread(()->{
-            busy=false;pending=r.pending();
+            busy=false;pending=r.pending();if("COMMITTED".equals(r.status()))completed=true;
             if(!active||isFinishing())return;
             status.setText(switch(r.status()){
                 case "NONE"->"Нет незавершённых операций";
@@ -78,7 +80,7 @@ public abstract class RecordingActivity extends Activity {
                 default->"Результат не подтверждён: "+r.status()+". Проверьте квитанцию; не создавайте повторную запись.";
             });
             // After a successful record, do not allow a second tap on the same form.
-            record.setEnabled(!pending&&"NONE".equals(r.status()));
+            record.setEnabled(!pending&&!completed&&"NONE".equals(r.status()));
         });
     }
 }
