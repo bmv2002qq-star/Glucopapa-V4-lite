@@ -85,13 +85,20 @@ admin seedVoidIntent
 voidfact=$(field detail artifacts/evidence/typed-admin-seedVoidIntent.txt)
 test -n "$voidfact"
 admin enableCorrection
-for mode in prepare submit; do
+for mode in prepare lostReceipt recover; do
   adb shell am force-stop "$journal"
   adb shell am force-stop "$CORE"
   adb shell am instrument -w -e voidIntent "$mode" -e meal "$voidfact" "$journal.test/$journal.ProbeRunner" | tee "artifacts/evidence/void-intent-$mode.txt"
   grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/void-intent-$mode.txt"
 done
-test "$(field detail artifacts/evidence/void-intent-prepare.txt)" = "$(field detail artifacts/evidence/void-intent-submit.txt)"
+test "$(field detail artifacts/evidence/void-intent-prepare.txt)" = "$(field detail artifacts/evidence/void-intent-lostReceipt.txt)"
+test "$(field detail artifacts/evidence/void-intent-prepare.txt)" = "$(field detail artifacts/evidence/void-intent-recover.txt)"
+admin seedVoidUi
+uifact=$(field detail artifacts/evidence/typed-admin-seedVoidUi.txt)
+test -n "$uifact"
+adb shell am instrument -w -e voidUi yes -e meal "$uifact" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/void-ui.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/void-ui.txt
+grep -q 'actual dialog cancel no write; confirmed void; matched receipt; refreshed revision' artifacts/evidence/void-ui.txt
 admin cleanup
 adb shell pm clear "$journal"
 client m02 disabled

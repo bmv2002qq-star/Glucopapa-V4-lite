@@ -13,7 +13,7 @@ public final class JournalActivity extends Activity {
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     private LocalDate date;
     private TextView heading,status,operation;
-    private boolean busy;
+    private boolean busy,pendingOperation;
     private VoidIntent intents;
     private LinearLayout rows;
     private long generation;
@@ -76,11 +76,14 @@ public final class JournalActivity extends Activity {
         });
     }
     private void confirm(TypedJournalClient.Snapshot snapshot,org.glukopapa.v4.lite.journal.JournalReport.Fact fact){
-        if(busy)return;
+        if(busy||pendingOperation){
+            operation.setText("Сначала завершите сохранённую операцию.");
+            return;
+        }
         new android.app.AlertDialog.Builder(this).setTitle("Аннулировать историческую запись?")
             .setMessage("Запись останется в истории и будет исключена из итогов. Это не отменяет фактически выполненный укол и не является лечебным действием.")
             .setNegativeButton("Отмена",null).setPositiveButton("Аннулировать",(d,w)->{
-                if(busy||!visible)return;
+                if(busy||pendingOperation||!visible)return;
                 busy=true;
                 executor.execute(()->{
                     VoidIntent.Outcome outcome;
@@ -102,13 +105,14 @@ public final class JournalActivity extends Activity {
     private void finishOperation(VoidIntent.Outcome outcome){
         runOnUiThread(()->{
             busy=false;
+            pendingOperation=outcome.pending();
             if(!visible||isFinishing())return;
             operation.setText(switch(outcome.status()){
                 case "NONE"->"";
                 case "COMMITTED"->"Аннулирование подтверждено квитанцией CORE";
                 default->"Операция не подтверждена: "+outcome.status()+". Проверьте квитанцию; не создавайте новую операцию.";
             });
-            if("COMMITTED".equals(outcome.status()))load();
+            if(!"NONE".equals(outcome.status()))load();
         });
     }
     private void add(String text,boolean voided){

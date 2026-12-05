@@ -9,12 +9,17 @@ import org.glukopapa.v4.lite.contract.Probe;
 public final class ProbeRunner extends Instrumentation {
     private boolean expectDenied,journal,typedJournal,correctedJournal,journalUi; 
     private String correction,voidIntent;
+    private boolean voidUi;
     private String meal,injection;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); journal="yes".equals(args.getString("journal")); typedJournal="yes".equals(args.getString("typedJournal")); correctedJournal="yes".equals(args.getString("correctedJournal")); journalUi="yes".equals(args.getString("journalUi")); correction=args.getString("correction"); voidIntent=args.getString("voidIntent"); meal=args.getString("meal"); injection=args.getString("injection"); start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); journal="yes".equals(args.getString("journal")); typedJournal="yes".equals(args.getString("typedJournal")); correctedJournal="yes".equals(args.getString("correctedJournal")); journalUi="yes".equals(args.getString("journalUi")); correction=args.getString("correction"); voidIntent=args.getString("voidIntent"); voidUi="yes".equals(args.getString("voidUi")); meal=args.getString("meal"); injection=args.getString("injection"); start(); }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
             Context context = getTargetContext();
+            if(voidUi){
+                result.putString("detail",JournalUiProof.voidUi(this,context,meal));
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             if(voidIntent!=null){
                 result.putString("detail",VoidIntentProof.run(context,voidIntent,meal));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
