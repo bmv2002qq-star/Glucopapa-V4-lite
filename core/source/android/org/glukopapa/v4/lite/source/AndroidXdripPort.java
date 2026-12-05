@@ -1,0 +1,82 @@
+package org.glukopapa.v4.lite.source;
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
+import android.content.pm.Signature;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.CancellationSignal;
+import android.os.Looper;
+import java.math.BigDecimal;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import org.glukopapa.v4.lite.source.XdripDisplayContract.*;
+
+/** Staged Android binding: fixed read-only query, explicit caller-supplied approved pin.
+ * No automatic pin approval, source scheduling, writes, or persistence.
+ */
+public final class AndroidXdripPort implements ProviderReadGate.Port {
+    private final Context context;
+    private final CancellationSignal cancellation;
+    public AndroidXdripPort(Context context,CancellationSignal cancellation){
+        this.context=java.util.Objects.requireNonNull(context).getApplicationContext();
+        this.cancellation=java.util.Objects.requireNonNull(cancellation);
+    }
+    @Override public Observed observe(){
+        cancellation.throwIfCanceled();
+        PackageManager pm=context.getPackageManager();
+        try{
+            ProviderInfo p=pm.resolveContentProvider(XdripDisplayContract.AUTHORITY,0);
+            if(p==null||!XdripDisplayContract.DEFAULT_PACKAGE.equals(p.packageName)||p.applicationInfo==null)
+                return null;
+            PackageInfo pkg=pm.getPackageInfo(p.packageName,PackageManager.GET_SIGNING_CERTIFICATES);
+            Signature[] signers=pkg.signingInfo==null?null:pkg.signingInfo.getApkContentsSigners();
+            boolean single=signers!=null&&signers.length==1;
+            String cert=single?HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray())):"";
+            int uid=p.applicationInfo.uid;
+            String[] uidPackages=pm.getPackagesForUid(uid);
+            boolean exact=uidPackages!=null&&uidPackages.length==1&&p.packageName.equals(uidPackages[0])
+                &&pkg.applicationInfo!=null&&pkg.applicationInfo.uid==uid;
+            return new Observed(p.packageName,p.authority,cert,pkg.getLongVersionCode(),uid,p.exported,
+                exact&&p.enabled&&p.applicationInfo.enabled,single);
+        }catch(PackageManager.NameNotFoundException e){return null;}
+        catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException("Digest unavailable",e);}
+    }
+    private static int required(Cursor c,String name){return c.getColumnIndexOrThrow(name);}
+    private static Boolean flag(Cursor c,String name){
+        int i=required(c,name);
+        if(c.isNull(i))return null;
+        if(c.getType(i)!=Cursor.FIELD_TYPE_INTEGER)throw new IllegalArgumentException("Invalid upstream flag");
+        long v=c.getLong(i);
+        if(v!=0&&v!=1)throw new IllegalArgumentException("Invalid upstream flag");
+        return v==1;
+    }
+    @Override public DisplayRow readDisplay(){
+        if(Looper.myLooper()==Looper.getMainLooper())throw new IllegalStateException("Source query on main thread");
+        cancellation.throwIfCanceled();
+        try(Cursor c=context.getContentResolver().query(Uri.parse(XdripDisplayContract.URI),null,
+                XdripDisplayContract.SELECTION,null,null,cancellation)){
+            if(c==null||!c.moveToFirst())return null;
+            int ti=required(c,"timestamp"),vi=required(c,"mgdl"),di=required(c,"delta_name");
+            if(c.isNull(ti)||c.getType(ti)!=Cursor.FIELD_TYPE_INTEGER)throw new IllegalArgumentException("Missing timestamp");
+            BigDecimal value=null;
+            if(!c.isNull(vi)){
+                int type=c.getType(vi);
+                if(type!=Cursor.FIELD_TYPE_FLOAT&&type!=Cursor.FIELD_TYPE_INTEGER)throw new IllegalArgumentException("Invalid numeric column");
+                String raw=c.getString(vi);
+                if(raw==null||raw.length()>96)throw new IllegalArgumentException("Numeric column limit");
+                value=new BigDecimal(raw);
+            }
+            String direction=null;
+            if(!c.isNull(di)){
+                if(c.getType(di)!=Cursor.FIELD_TYPE_STRING)throw new IllegalArgumentException("Invalid direction");
+                direction=c.getString(di);
+                if(direction.length()>64)throw new IllegalArgumentException("Direction limit");
+            }
+            DisplayRow row=new DisplayRow(c.getLong(ti),value,direction,flag(c,"isstale"),flag(c,"isreallystale"));
+            if(c.moveToNext())throw new IllegalArgumentException("Unexpected extra display row");
+            cancellation.throwIfCanceled();return row;
+        }
+    }
+}
