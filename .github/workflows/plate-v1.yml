@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'modules/m02/domain/**'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java'
       - 'tests/plate-v1/**'
       - '.github/workflows/plate-v1.yml'
 permissions:
@@ -21,5 +23,5 @@ jobs:
           java-version: '17'
       - run: |
           out="$(mktemp -d)"
-          javac --release 17 -d "$out" modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java tests/plate-v1/PortionLedgerTest.java
+          javac --release 17 -d "$out" contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java tests/plate-v1/PortionLedgerTest.java
           java -cp "$out" PortionLedgerTest

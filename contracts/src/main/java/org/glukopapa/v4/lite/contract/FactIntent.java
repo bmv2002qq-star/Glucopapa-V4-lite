@@ -56,7 +56,7 @@ public final class FactIntent {
     }
     public static Intent confirmExistingFact(Intent i,Instant confirmedAt) {
         requirePhase(i,Phase.DRAFT);
-        return new Intent(i.key(),i.kind(),i.digest(),i.occurredAt(),Objects.requireNonNull(confirmedAt),Phase.CONFIRMED,null,null);
+        return new Intent(i.key(),i.kind(),FactCodec.confirmedDigest(i.key(),i.kind(),i.digest(),i.occurredAt(),confirmedAt),i.occurredAt(),confirmedAt,Phase.CONFIRMED,null,null);
     }
     public static Intent cancelDraft(Intent i) {
         requirePhase(i,Phase.DRAFT);

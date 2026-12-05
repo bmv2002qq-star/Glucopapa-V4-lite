@@ -28,21 +28,12 @@ public final class InjectionRecord {
     private static void id(String x) {
         if(x==null||x.isBlank()||x.length()>256) throw new IllegalArgumentException("Invalid identifier");
     }
-    /** Stable length-prefixed digest of immutable reported fields; equality is not clinical validation. */
+    /** Shared canonical payload encoding. */
     public static String digest(Reported value) {
-        Objects.requireNonNull(value);
-        try {
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            try(DataOutputStream out=new DataOutputStream(bytes)) {
-                out.writeInt(1);
-                for(String x:new String[]{value.medicationId(),value.insulinClass().name(),value.recordedUnits().toPlainString(),value.occurredAt().toString(),value.explicitMealFactId()}) {
-                    if(x==null) { out.writeInt(-1); continue; }
-                    byte[] raw=x.getBytes(StandardCharsets.UTF_8);
-                    out.writeInt(raw.length);out.write(raw);
-                }
-            }
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()));
-        } catch(Exception e) { throw new IllegalStateException(e); }
+        return org.glukopapa.v4.lite.contract.FactCodec.injectionDigest(
+            new org.glukopapa.v4.lite.contract.FactCodec.Injection(value.medicationId(),
+                org.glukopapa.v4.lite.contract.FactCodec.InsulinClass.valueOf(value.insulinClass().name()),
+                value.recordedUnits(),value.explicitMealFactId()),value.occurredAt());
     }
     public static FactIntent.Intent draft(FactIntent.Key key,Reported report) {
         return FactIntent.draft(key,FactIntent.Kind.INJECTION,digest(report),report.occurredAt());

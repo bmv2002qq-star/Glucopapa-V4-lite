@@ -24,20 +24,21 @@ public final class FactIntentTest {
         check(confirmed.phase()==Phase.CONFIRMED && confirmed.key().equals(KEY),"stable confirmed ID");
         reject(()->FactIntent.cancelDraft(confirmed),"no cancel existing fact");
         check(FactIntent.recover(confirmed).phase()==Phase.UNKNOWN_OUTCOME,"conservative recovery");
+        check(!confirmed.digest().equals(DIGEST),"confirmation bound");
         Intent started=FactIntent.beginSubmission(confirmed,0);
         check(FactIntent.receiptLookupOnly(started),"pending lookup only");
         reject(()->FactIntent.beginSubmission(started,0),"no duplicate submit");
         check(FactIntent.beginSubmission(confirmed,1).phase()==Phase.UNKNOWN_OUTCOME,"epoch changed");
         Intent unknown=FactIntent.recover(started);
-        check(unknown.phase()==Phase.UNKNOWN_OUTCOME && unknown.digest().equals(DIGEST),"recover same identity");
+        check(unknown.phase()==Phase.UNKNOWN_OUTCOME && unknown.digest().equals(confirmed.digest()),"recover same identity");
         reject(()->FactIntent.beginSubmission(unknown,0),"no repeat on unknown");
         for(Outcome outcome:new Outcome[]{Outcome.DENIED,Outcome.CONFLICT,Outcome.NOT_AVAILABLE,Outcome.UNKNOWN_OUTCOME}){
-            check(FactIntent.resolve(unknown,new Receipt(KEY,DIGEST,outcome,null,null),0).phase()==Phase.UNKNOWN_OUTCOME,"not committed");
+            check(FactIntent.resolve(unknown,new Receipt(KEY,confirmed.digest(),outcome,null,null),0).phase()==Phase.UNKNOWN_OUTCOME,"not committed");
         }
-        Receipt ok=new Receipt(KEY,DIGEST,Outcome.COMMITTED,"f",1L);
+        Receipt ok=new Receipt(KEY,confirmed.digest(),Outcome.COMMITTED,"f",1L);
         check(FactIntent.resolve(unknown,null,0).phase()==Phase.UNKNOWN_OUTCOME,"absent receipt");
         check(FactIntent.resolve(unknown,ok,1).phase()==Phase.UNKNOWN_OUTCOME,"old receipt epoch");
-        check(FactIntent.resolve(unknown,new Receipt(new Key("other","M03","request",0),DIGEST,Outcome.COMMITTED,"f",1L),0).phase()==Phase.UNKNOWN_OUTCOME,"other profile");
+        check(FactIntent.resolve(unknown,new Receipt(new Key("other","M03","request",0),confirmed.digest(),Outcome.COMMITTED,"f",1L),0).phase()==Phase.UNKNOWN_OUTCOME,"other profile");
         check(FactIntent.resolve(unknown,new Receipt(KEY,"b".repeat(64),Outcome.COMMITTED,"f",1L),0).phase()==Phase.UNKNOWN_OUTCOME,"other digest");
         Intent done=FactIntent.resolve(unknown,ok,0);
         check(done.phase()==Phase.RECORDED && done.recordedFactId().equals("f") && done.recordVersion()==1,"receipt recorded");

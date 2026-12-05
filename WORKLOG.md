@@ -261,3 +261,5 @@
 ### G0-030/031 — общий кодек фактов и привязка подтверждения
 - Android G0-026/027 regression PASS: run 47549950526, job 145767106323, artifact 15944873365; все предыдущие проверки PASS.
 - IN_PROGRESS; исходный SHA `bbbd6d6c37aaed807935642f160c28c5ad065ba3`. Реализовать общий Java codec канонических payload MEAL/INJECTION, вычисление digest для подтверждённой операции с профилем/владельцем/ID/epoch/временем, адаптеры М02 и М03; пересмотреть draft vs confirmed digest. Синтетические тесты, не медицинские рекомендации. Проверить одинаковые и изменённые входы, уникальные строки, null vs zero, десятичную точность. Отдельный CI и затронутый Android regression. Нет рабочего write IPC и persistent outbox.
+
+- 05.12.2026, G0-030/031: общий FactCodec для M02/M03, canonical decimal, null/zero, сортировка rowId, строгий UTF-8, length-prefixed SHA-256 с доменом/версией, confirmed digest включает ключ операции/время подтверждения. M02 пересчитывает данные из actual, M03 использует общий codec. Согласованы отдельные CI. Hash не подпись, CORE обязан вычислить его независимо; JSON adapter, durable outbox и write IPC ещё отсутствуют. CI ожидается; 17/80 = 21,25%.

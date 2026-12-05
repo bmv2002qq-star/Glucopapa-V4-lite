@@ -68,6 +68,21 @@ public final class PortionLedger {
         }
         return new Nutrition(List.copyOf(rows),c.result(),p.result(),f.result(),k.result());
     }
+    public static org.glukopapa.v4.lite.contract.FactIntent.Intent intent(
+            org.glukopapa.v4.lite.contract.FactIntent.Key key,RecordedDraft draft) {
+        if(!key.requestId().equals(draft.requestId()))throw new IllegalArgumentException("Wrong request ID");
+        var rows=new java.util.ArrayList<org.glukopapa.v4.lite.contract.FactCodec.MealLine>();
+        // Derive the encoded payload from the actual portions; never trust the supplied derived subtotal.
+        for(Line x:nutrition(draft.actual()).lines()) {
+            rows.add(new org.glukopapa.v4.lite.contract.FactCodec.MealLine(x.rowId(),x.productId(),x.source(),x.productVersion(),
+                org.glukopapa.v4.lite.contract.FactCodec.Unit.valueOf(x.unit().name()),x.quantity(),
+                new org.glukopapa.v4.lite.contract.FactCodec.Nutrients(x.carbsG(),x.proteinG(),x.fatG(),x.kcal())));
+        }
+        String digest=org.glukopapa.v4.lite.contract.FactCodec.mealDigest(
+            new org.glukopapa.v4.lite.contract.FactCodec.Meal(rows,draft.optionalPlanId()),draft.occurredAt());
+        return org.glukopapa.v4.lite.contract.FactIntent.draft(key,
+            org.glukopapa.v4.lite.contract.FactIntent.Kind.MEAL,digest,draft.occurredAt());
+    }
     /** Explicit actual input required; never records a plan or authorizes a physical action.
      *  CORE is responsible for durable confirmation, receipt and idempotency.
      */

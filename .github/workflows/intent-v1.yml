@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java'
+      - 'modules/m02/domain/**'
       - 'modules/m03/domain/**'
       - 'tests/intent-v1/**'
       - '.github/workflows/intent-v1.yml'
@@ -22,5 +24,6 @@ jobs:
           java-version: '17'
       - run: |
           out="$(mktemp -d)"
-          javac --release 17 -d "$out" contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java modules/m03/domain/src/main/java/org/glukopapa/v4/lite/injection/InjectionRecord.java tests/intent-v1/FactIntentTest.java
+          javac --release 17 -d "$out" contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java modules/m03/domain/src/main/java/org/glukopapa/v4/lite/injection/InjectionRecord.java modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java tests/intent-v1/FactIntentTest.java tests/intent-v1/FactCodecTest.java
           java -cp "$out" FactIntentTest
+          java -cp "$out" FactCodecTest
