@@ -17,7 +17,20 @@ adb shell dumpsys package "$CORE" | grep -E 'versionCode=|firstInstallTime=|last
 adb shell dumpsys package "$M01" | grep firstInstallTime= > artifacts/evidence/m01-before.txt
 adb shell content query --uri "content://$CORE.probe/marker" > artifacts/evidence/foreign.txt 2>&1 || true
 grep -Eiq 'permission denial|securityexception|permission.*denied' artifacts/evidence/foreign.txt
+adb install artifacts/core-test.apk
+gate() {
+  local apk="$1" expected="$2" label="$3"
+  adb push "$apk" /data/local/tmp/g0-candidate.apk
+  adb shell am instrument -w -e expected "$expected" "$CORE.test/$CORE.ArchiveGateRunner" | tee "artifacts/evidence/gate-$label.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/gate-$label.txt"
+}
+gate artifacts/m01-b.apk ACCEPT forward
+gate artifacts/m01-a.apk 'Not a trusted forward update' same
+gate artifacts/core.apk 'Unexpected package' foreign
+gate artifacts/m01-incompatible.apk 'Incompatible API' incompatible
 adb install -r artifacts/m01-b.apk
+gate artifacts/m01-a.apk 'Not a trusted forward update' downgrade
+adb shell rm -f /data/local/tmp/g0-candidate.apk
 adb shell am instrument -w "$RUNNER" | tee artifacts/evidence/b.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/b.txt
 grep -q 'INSTRUMENTATION_RESULT: moduleVersion=2' artifacts/evidence/b.txt
