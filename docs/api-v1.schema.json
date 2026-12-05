@@ -1287,15 +1287,44 @@
               "type": "null"
             }
           ]
+        },
+        "transferComplete": {
+          "type": "boolean"
         }
       },
       "required": [
         "stamp",
         "coverage",
         "items",
-        "nextCursor"
+        "nextCursor",
+        "transferComplete"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "transferComplete": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "nextCursor": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "nextCursor": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
     },
     "ChangesRequest": {
       "type": "object",
@@ -1353,11 +1382,17 @@
               },
               "fact": {
                 "$ref": "#/$defs/FactEnvelope"
+              },
+              "ordinal": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               }
             },
             "required": [
               "revision",
-              "fact"
+              "fact",
+              "ordinal"
             ],
             "additionalProperties": false
           },
@@ -1375,15 +1410,44 @@
               "type": "null"
             }
           ]
+        },
+        "transferComplete": {
+          "type": "boolean"
         }
       },
       "required": [
         "stamp",
         "afterRevision",
         "changes",
-        "nextCursor"
+        "nextCursor",
+        "transferComplete"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "transferComplete": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "nextCursor": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "nextCursor": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
     },
     "ReceiptLookup": {
       "type": "object",

@@ -41,8 +41,6 @@ def valid(name, value):
         stamp, cover, items = value["stamp"], value["coverage"], value["items"]
         if not valid("Coverage", cover) or utc_key(cover["windowEndUtc"]) > utc_key(stamp["asOfUtc"]):
             return False
-        if cover["selectionComplete"] != (value["nextCursor"] is None):
-            return False
         keys = []
         for item in items:
             t = utc_key(item["occurredAtUtc"])
@@ -54,8 +52,8 @@ def valid(name, value):
         stamp, changes = value["stamp"], value["changes"]
         if value["afterRevision"] > stamp["revision"]:
             return False
-        revisions = [x["revision"] for x in changes]
-        if revisions != sorted(set(revisions)):
+        keys = [(x["revision"], x["ordinal"]) for x in changes]
+        if keys != sorted(set(keys)):
             return False
         return all(value["afterRevision"] < x["revision"] <= stamp["revision"] and
                    x["fact"]["profileId"] == stamp["profileId"] for x in changes)
@@ -249,7 +247,7 @@ class ContractTests(unittest.TestCase):
 
     def journal_page(self):
         return dict(stamp=dict(STAMP,asOfUtc="2026-01-02T00:00:00Z"),coverage=COVER,
-                    items=[self.journal_fact("a"),self.journal_fact("b")],nextCursor=None)
+                    items=[self.journal_fact("a"),self.journal_fact("b")],nextCursor=None,transferComplete=True)
 
     def test_journal_query(self):
         q=dict(profileId="synthetic",windowStartUtc=COVER["windowStartUtc"],
@@ -270,8 +268,10 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(valid("JournalPage",dict(p,items=[dict(p["items"][0],profileId="other")])))
         self.assertFalse(valid("JournalPage",dict(p,items=[self.journal_fact(time=COVER["windowEndUtc"])])))
         self.assertFalse(valid("JournalPage",dict(p,nextCursor="opaque")))
-        self.assertTrue(valid("JournalPage",dict(p,coverage=dict(COVER,selectionComplete=False),nextCursor="opaque")))
-        self.assertFalse(valid("JournalPage",dict(p,coverage=dict(COVER,selectionComplete=False))))
+        self.assertTrue(valid("JournalPage",dict(p,coverage=dict(COVER,selectionComplete=False),nextCursor="opaque",transferComplete=False)))
+        self.assertTrue(valid("JournalPage",dict(p,coverage=dict(COVER,selectionComplete=False))))
+        self.assertTrue(valid("JournalPage",dict(p,nextCursor="opaque",transferComplete=False)))
+        self.assertFalse(valid("JournalPage",dict(p,transferComplete=False)))
         self.assertTrue(valid("JournalPage",dict(p,items=[])))
         self.assertEqual(p["coverage"]["realHistoryStatus"],"NOT_PROVEN")
 
@@ -279,11 +279,16 @@ class ContractTests(unittest.TestCase):
         q=dict(profileId="synthetic",afterRevision=1,restoreEpoch=0,pageSize=1)
         self.assertTrue(valid("ChangesRequest",q))
         self.assertFalse(valid("ChangesRequest",dict(q,restoreEpoch=-1)))
-        p=dict(stamp=STAMP,afterRevision=1,changes=[dict(revision=2,fact=self.journal_fact())],nextCursor=None)
+        p=dict(stamp=STAMP,afterRevision=1,changes=[dict(revision=2,ordinal=0,fact=self.journal_fact())],nextCursor=None,transferComplete=True)
         self.assertTrue(valid("ChangesPage",p))
-        for change in (dict(afterRevision=6),dict(changes=[dict(revision=1,fact=self.journal_fact())]),
-                       dict(changes=[dict(revision=6,fact=self.journal_fact())]),dict(changes=p["changes"]*2)):
+        for change in (dict(afterRevision=6),dict(changes=[dict(revision=1,ordinal=0,fact=self.journal_fact())]),
+                       dict(changes=[dict(revision=6,ordinal=0,fact=self.journal_fact())]),dict(changes=p["changes"]*2)):
             self.assertFalse(valid("ChangesPage",dict(p,**change)))
+        self.assertTrue(valid("ChangesPage",dict(p,changes=p["changes"]+[dict(revision=2,ordinal=1,fact=self.journal_fact("b"))])))
+        self.assertFalse(valid("ChangesPage",dict(p,changes=p["changes"]+[dict(revision=2,ordinal=0,fact=self.journal_fact("b"))])))
+        self.assertFalse(valid("ChangesPage",dict(p,changes=[dict(revision=2,ordinal=-1,fact=self.journal_fact())])))
+        self.assertTrue(valid("ChangesPage",dict(p,transferComplete=False,nextCursor="opaque")))
+        self.assertFalse(valid("ChangesPage",dict(p,transferComplete=False)))
         self.assertTrue(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=0)))
         self.assertFalse(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=-1)))
         self.assertFalse(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=0,ownerModuleId="M01")))
