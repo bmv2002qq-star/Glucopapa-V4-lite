@@ -83,6 +83,7 @@ public final class CgmDashboardActivity extends Activity {
         void set(CgmChart.Graph g,Instant a,Instant b){graph=g;start=a;end=b;invalidate();}
         int points(){return graph==null?0:graph.segments().stream().mapToInt(List::size).sum();}
         int gaps(){return graph==null?0:graph.gaps().size();}
+        int segments(){return graph==null?0:graph.segments().size();}
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);
             if(graph==null||getWidth()<100||getHeight()<100)return;

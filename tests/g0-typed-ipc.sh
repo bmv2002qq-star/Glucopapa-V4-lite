@@ -53,8 +53,6 @@ admin disable
 client m02 disabled
 admin enable
 admin seedCgm
-adb shell am instrument -w -e cgmDashboard yes "$core_runner" | tee artifacts/evidence/cgm-dashboard.txt
-grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/cgm-dashboard.txt
 admin verify
 journal=org.glukopapa.v4.lite.g0.m01
 adb shell am instrument -w -e typedJournal yes -e meal "$meal" -e injection "$injection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/typed-journal.txt
@@ -169,6 +167,11 @@ adb shell am force-stop "$journal"
 adb shell am instrument -w -e uiRecordJournal yes -e meal "$uiMeal" -e injection "$uiInjection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/ui-record-journal.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/ui-record-journal.txt
 grep -q 'two UI facts, one each, linked, revision 20' artifacts/evidence/ui-record-journal.txt
+admin cleanup
+admin seedChart
+adb shell am instrument -w -e cgmDashboard yes "$core_runner" | tee artifacts/evidence/cgm-dashboard.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/cgm-dashboard.txt
+grep -q 'actual CGM activity; four points; three segments; unknown and interval gaps; source separation; empty day' artifacts/evidence/cgm-dashboard.txt
 admin cleanup
 adb shell rm -f /data/local/tmp/g0-candidate.apk
 adb shell pm clear "$journal"
