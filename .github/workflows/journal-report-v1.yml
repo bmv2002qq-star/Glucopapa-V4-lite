@@ -1,0 +1,25 @@
+name: Journal V1 historical report proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'modules/m01/domain/**'
+      - 'tests/journal-report-v1/**'
+      - '.github/workflows/journal-report-v1.yml'
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" modules/m01/domain/src/main/java/org/glukopapa/v4/lite/journal/JournalReport.java tests/journal-report-v1/JournalReportTest.java
+          java -cp "$out" JournalReportTest
