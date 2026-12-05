@@ -17,7 +17,7 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
     enum Fault { NONE, AFTER_FACT, AFTER_RECEIPT }
     private final Fault fault;
     TypedFixtureStore(Context c){this(c,Fault.NONE);}
-    TypedFixtureStore(Context c,Fault fault){super(c,DB,null,3);this.fault=fault;}
+    TypedFixtureStore(Context c,Fault fault){super(c,DB,null,4);this.fault=fault;}
     @Override public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL CHECK(revision>=0),epoch INTEGER NOT NULL CHECK(epoch>=0))");
@@ -29,10 +29,12 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
         db.execSQL("CREATE TABLE receipt(profile TEXT NOT NULL,owner TEXT NOT NULL,epoch INTEGER NOT NULL,request_id TEXT NOT NULL,digest TEXT NOT NULL,fact_id TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(profile,owner,epoch,request_id),FOREIGN KEY(profile,fact_id) REFERENCES fact(profile,id))");
         UnifiedFixture.createCgmTable(db);
         CorrectionFixtureStore.createTables(db);
+        SettingsFixtureStore.createTables(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db,int old,int next){
         if(old==1&&next>=2){UnifiedFixture.createCgmTable(db);old=2;}
-        if(old==2&&next==3){CorrectionFixtureStore.createTables(db);return;}
+        if(old==2&&next>=3){CorrectionFixtureStore.createTables(db);old=3;}
+        if(old==3&&next==4){SettingsFixtureStore.createTables(db);return;}
         throw new IllegalStateException("Unsupported fixture migration");
     }
     private static FactService.Error error(FactService.Code c){return new FactService.Error(c);}
