@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "API V1 draft: snapshot, coverage and static port allowlist",
+  "description": "Partial contract only. Port declarations are not runtime authorization; trusted identity, capability, scope and revision checks remain mandatory.",
+  "$defs": {
+    "SnapshotStamp": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "apiMajor": {
+          "const": 1
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inputRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "restoreEpoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "settingsRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "asOfUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        }
+      },
+      "required": [
+        "profileId",
+        "schemaVersion",
+        "apiMajor",
+        "revision",
+        "inputRevision",
+        "restoreEpoch",
+        "settingsRevision",
+        "asOfUtc"
+      ],
+      "additionalProperties": true
+    },
+    "Coverage": {
+      "type": "object",
+      "properties": {
+        "selectionComplete": {
+          "type": "boolean"
+        },
+        "realHistoryStatus": {
+          "enum": [
+            "UNKNOWN",
+            "NOT_PROVEN",
+            "PROVEN"
+          ]
+        },
+        "windowStartUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "windowEndUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "evidenceRef": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "selectionComplete",
+        "realHistoryStatus",
+        "windowStartUtc",
+        "windowEndUtc",
+        "reasons"
+      ],
+      "additionalProperties": true,
+      "if": {
+        "properties": {
+          "realHistoryStatus": {
+            "const": "PROVEN"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "evidenceRef"
+        ]
+      }
+    },
+    "PortDeclaration": {
+      "type": "object",
+      "required": [
+        "moduleId",
+        "port"
+      ],
+      "properties": {
+        "moduleId": {
+          "enum": [
+            "M00",
+            "M01",
+            "M02",
+            "M03",
+            "M04",
+            "M05",
+            "M06"
+          ]
+        },
+        "port": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M00"
+            },
+            "port": {
+              "enum": [
+                "registry/read",
+                "import",
+                "restore",
+                "settings/write",
+                "registry/write"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M01"
+            },
+            "port": {
+              "enum": [
+                "registry/read",
+                "readSnapshot",
+                "readPage",
+                "readChanges",
+                "requestCorrection",
+                "lookupReceipt",
+                "readModelResult"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M02"
+            },
+            "port": {
+              "enum": [
+                "registry/read",
+                "readSnapshot",
+                "readPage",
+                "readChanges",
+                "effectiveSettings",
+                "submitMealPlan",
+                "submitMealFact",
+                "requestCorrection",
+                "lookupReceipt",
+                "readModelResult"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M03"
+            },
+            "port": {
+              "enum": [
+                "registry/read",
+                "readSnapshot",
+                "readPage",
+                "readChanges",
+                "submitInjectionFact",
+                "requestCorrection",
+                "lookupReceipt"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M04"
+            },
+            "port": {
+              "enum": [
+                "registry/read",
+                "readSnapshot",
+                "readPage",
+                "readChanges",
+                "effectiveSettings",
+                "publishModelResult"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M05"
+            },
+            "port": {
+              "enum": [
+                "registry/read",
+                "readSnapshot",
+                "readPage",
+                "readChanges",
+                "effectiveSettings",
+                "publishModelResult"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M06"
+            },
+            "port": {
+              "enum": [
+                "registry/read",
+                "readSnapshot",
+                "readPage",
+                "readChanges",
+                "effectiveSettings",
+                "publishModelResult",
+                "readModelResult"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}
