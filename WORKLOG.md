@@ -51,3 +51,14 @@
 - Цель: минимальные CORE и М01 (A/B), проверяемый IPC, контрольное состояние CORE, Android CI.
 - Файлы: build.gradle, settings.gradle, core/, modules/m01/, contracts/, tests/, .github/workflows/.
 - Проверка: статическая сверка, сборка APK, последовательная установка A/B, неизменность состояния CORE и версии CORE. Только синтетический маркер, без медицинских данных.
+
+### G0-001 — исходники и первая попытка CI
+- Код: commit `62472a53b536ffcb0da0933d68255da8f9045d1b`, 20 новых файлов; дерево прочитано обратно.
+- CI run 47523018749: FAIL на setup-android, sdkmanager запрашивает отсутствующий устаревший пакет `tools`. Компиляция, APK и эмулятор NOT_RUN.
+- G0-001 продолжается; ни один полный критерий реализации или интеграции ещё не закрыт.
+
+## G0-001c — исправление установки SDK и совместимости Android 12
+- Статус: IN_PROGRESS.
+- Исходный код: `62472a53b536ffcb0da0933d68255da8f9045d1b`.
+- Файлы: .github/workflows/g0.yml, core/src/main/java/org/glukopapa/v4/lite/g0/core/InstallResultReceiver.java.
+- Проверка: явный выбор sdkmanager, требуемые пакеты SDK, повтор CI; совместимый Parcelable API для 31–32.
