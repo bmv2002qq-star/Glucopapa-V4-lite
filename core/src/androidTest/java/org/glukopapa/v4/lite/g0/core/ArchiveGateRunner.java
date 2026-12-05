@@ -95,7 +95,11 @@ public final class ArchiveGateRunner extends Instrumentation {
             }
             if(staged.length()==0) throw new IllegalStateException("empty fixture");
             String actual="ACCEPT";
-            try { ArchiveGate.verify(getTargetContext(),staged); }
+            try {
+                String pkg=args.getString("expectedPackage");
+                if(pkg==null)ArchiveGate.verify(getTargetContext(),staged);
+                else ArchiveGate.verify(getTargetContext(),staged,pkg);
+            }
             catch(SecurityException e) { actual=e.getMessage(); }
             String expected=args.getString("expected");
             result.putString("actual",actual);

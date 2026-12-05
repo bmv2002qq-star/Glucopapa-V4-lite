@@ -22,6 +22,14 @@ inventory(){
   grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/inventory-$2.txt"
 }
 inventory 'M01:INSTALLED,M02:INSTALLED,M03:INSTALLED' trusted
+moduleGate(){
+  adb push "$1" /data/local/tmp/g0-candidate.apk
+  adb shell "am instrument -w -e expected '$2' -e expectedPackage '$3' $core_runner" | tee "artifacts/evidence/module-gate-$4.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/module-gate-$4.txt"
+}
+moduleGate artifacts/m02.apk 'Not a trusted forward update' org.glukopapa.v4.lite.g0.m02 same-m02
+moduleGate artifacts/m03.apk 'Unexpected package' org.glukopapa.v4.lite.g0.m02 wrong-module
+moduleGate artifacts/core.apk 'Unexpected package' org.glukopapa.v4.lite.g0.core core-forbidden
 admin seed
 client m02 negative
 client m03 negative
@@ -54,6 +62,8 @@ p=org.glukopapa.v4.lite.g0.m02
 adb uninstall "$p.test"
 adb uninstall "$p"
 inventory 'M01:INSTALLED,M02:ABSENT,M03:INSTALLED' absent
+moduleGate artifacts/m02.apk ACCEPT org.glukopapa.v4.lite.g0.m02 absent-m02
+moduleGate artifacts/m02-foreign.apk 'Unexpected signer' org.glukopapa.v4.lite.g0.m02 foreign-m02
 adb install artifacts/m02-foreign.apk
 adb install artifacts/m02-test-foreign.apk
 client m02 denied
@@ -127,6 +137,7 @@ adb shell am instrument -w -e historicalEditor yes -e meal "${replacement%%:*}" 
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/historical-editor.txt
 grep -q 'actual editor cancel; explicit recorded value; unknown preserved; receipt and refresh' artifacts/evidence/historical-editor.txt
 admin cleanup
+adb shell rm -f /data/local/tmp/g0-candidate.apk
 adb shell pm clear "$journal"
 client m02 disabled
 adb shell "run-as $CORE sh -c 'test ! -e databases/g0_typed_fixture.db && test ! -e databases/g0_typed_fixture.db-wal && test ! -e databases/g0_typed_fixture.db-shm && test ! -e databases/g0_typed_fixture.db-journal'"

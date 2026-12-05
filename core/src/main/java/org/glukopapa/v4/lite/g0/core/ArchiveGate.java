@@ -17,9 +17,14 @@ final class ArchiveGate {
         return p.signingInfo.getApkContentsSigners();
     }
     static PackageInfo verify(Context context, File apk) throws Exception {
-        PackageManager pm = context.getPackageManager();
+        return verify(context,apk,Probe.M01);
+    }
+    static PackageInfo verify(Context context,File apk,String expectedPackage)throws Exception{
+        if(ModuleInventory.SPECS.stream().noneMatch(s->s.pkg().equals(expectedPackage)))
+            throw new SecurityException("Unexpected package");
+        PackageManager pm=context.getPackageManager();
         PackageInfo candidate = pm.getPackageArchiveInfo(apk.getAbsolutePath(), FLAGS);
-        if (candidate == null || !Probe.M01.equals(candidate.packageName)) {
+        if (candidate == null || !expectedPackage.equals(candidate.packageName)) {
             throw new SecurityException("Unexpected package");
         }
         PackageInfo core = pm.getPackageInfo(Probe.CORE, FLAGS);
@@ -36,7 +41,7 @@ final class ArchiveGate {
             throw new SecurityException("Incompatible API");
         }
         try {
-            PackageInfo old = pm.getPackageInfo(Probe.M01, FLAGS);
+            PackageInfo old = pm.getPackageInfo(expectedPackage, FLAGS);
             if (!Arrays.equals(signers(old), trusted) || candidate.getLongVersionCode() <= old.getLongVersionCode()) {
                 throw new SecurityException("Not a trusted forward update");
             }

@@ -21,6 +21,7 @@ import org.glukopapa.v4.lite.contract.Probe;
 
 public final class MainActivity extends Activity {
     private static final int PICK = 42;
+    private static final java.util.concurrent.atomic.AtomicBoolean staging=new java.util.concurrent.atomic.AtomicBoolean();
     private static final long MAX_APK = 32L * 1024 * 1024;
     private TextView status;
     private LinearLayout inventory;
@@ -41,21 +42,21 @@ public final class MainActivity extends Activity {
             RegistryState.setEnabled(this,!enabled());
             refresh();
         });
-        button(root, "Установить / обновить М01 из APK", () -> {
-            if (!getPackageManager().canRequestPackageInstalls()) {
-                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
-                show("Разрешите установку из этого источника, затем повторите выбор файла");
-                return;
-            }
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.setType("application/vnd.android.package-archive");
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            startActivityForResult(intent, PICK);
-        });
+        button(root,"Установить / обновить М01 из APK",()->pickModule(0));
         inventory=new LinearLayout(this);inventory.setOrientation(LinearLayout.VERTICAL);root.addView(inventory);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(root);
         setContentView(scroll);
         refresh();
+    }
+    private void pickModule(int index){
+        if(index<0||index>=ModuleInventory.SPECS.size()||staging.get()){show("Другая установка уже подготавливается");return;}
+        if(!getPackageManager().canRequestPackageInstalls()){
+            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));
+            show("Разрешите установку из этого источника, затем повторите выбор файла");return;
+        }
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.setType("application/vnd.android.package-archive");intent.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(intent,PICK+index);
     }
     private void button(LinearLayout root, String label, Runnable action) {
         Button button = new Button(this); button.setText(label);
@@ -71,6 +72,8 @@ public final class MainActivity extends Activity {
             for(var e:ModuleInventory.read(this)){
                 var line=new TextView(this);line.setPadding(0,12,0,4);
                 line.setText(e.spec().id()+" · "+e.spec().title()+"\n"+ModuleInventory.label(e));inventory.addView(line);
+                int index=ModuleInventory.SPECS.indexOf(e.spec());
+                if(index>0)button(inventory,"Установить / обновить "+e.spec().id()+" из APK",()->pickModule(index));
                 if(e.status()==ModuleInventory.Status.INSTALLED&&!e.spec().id().equals("M01")){
                     var warning=new TextView(this);warning.setText("Испытательный модуль; рабочий доступ не подтверждён");inventory.addView(warning);
                     button(inventory,"Открыть "+e.spec().id(),()->{
@@ -94,8 +97,11 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); refresh(); }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
-        Uri source = data.getData();
+        int index=request-PICK;
+        if(index<0||index>=ModuleInventory.SPECS.size()||result!=RESULT_OK||data==null||data.getData()==null)return;
+        if(!staging.compareAndSet(false,true)){show("Другая установка уже подготавливается");return;}
+        String expectedPackage=ModuleInventory.SPECS.get(index).pkg();
+        Uri source=data.getData();
         new Thread(() -> {
             File staged = null;
             int sessionId = -1;
@@ -110,9 +116,9 @@ public final class MainActivity extends Activity {
                         out.write(buffer, 0, n);
                     }
                 }
-                ArchiveGate.verify(this, staged);
+                ArchiveGate.verify(this,staged,expectedPackage);
                 PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-                params.setAppPackageName(Probe.M01);
+                params.setAppPackageName(expectedPackage);
                 params.setSize(staged.length());
                 params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
                 sessionId = installer.createSession(params);
@@ -130,7 +136,7 @@ public final class MainActivity extends Activity {
             } catch (Exception e) {
                 if (sessionId >= 0) try { installer.abandonSession(sessionId); } catch (Exception ignored) {}
                 runOnUiThread(() -> show("Установка отклонена: " + e.getMessage()));
-            } finally { if (staged != null) staged.delete(); }
+            } finally {if(staged!=null)staged.delete();staging.set(false);}
         }).start();
     }
 }
