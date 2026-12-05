@@ -45,6 +45,10 @@ public final class ArchiveGateRunner extends Instrumentation {
                 result.putString("detail",BackupCompatibilityProof.run(getTargetContext()));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
+            if("yes".equals(args.getString("epochUi"))){
+                result.putString("detail",EpochUiProof.run(this,getTargetContext()));
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             if("yes".equals(args.getString("backupUi"))){
                 result.putString("detail",BackupUiProof.run(this,getTargetContext()));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;

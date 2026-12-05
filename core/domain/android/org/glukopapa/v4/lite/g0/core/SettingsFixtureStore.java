@@ -54,6 +54,11 @@ final class SettingsFixtureStore {
         if(s[1]!=epoch)throw new UnifiedFixture.EpochChanged();
         return new Snapshot(profile,epoch,s[0],latest(db,profile,epoch,s[0]));
     }
+    Snapshot current(String profile){
+        var db=store.getReadableDatabase();db.beginTransaction();
+        try{var snap=read(db,profile,TypedFixtureStore.state(db)[1]);db.setTransactionSuccessful();return snap;}
+        finally{db.endTransaction();}
+    }
     Snapshot snapshot(String profile,long epoch){
         var db=store.getReadableDatabase();db.beginTransaction();
         try{var snap=read(db,profile,epoch);db.setTransactionSuccessful();return snap;}
