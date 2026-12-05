@@ -1,0 +1,54 @@
+import com.sun.net.httpserver.HttpServer;
+import java.net.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.time.*;
+import java.util.concurrent.atomic.AtomicReference;
+import org.glukopapa.v4.lite.cgm.*;
+public final class XdripHttpReaderTest{
+    static int count;
+    static final Instant T=Instant.parse("2026-01-01T00:00:00Z");
+    static final CgmIntake INTAKE=new CgmIntake(Duration.ZERO);
+    static final String ROW="{\"type\":\"sgv\",\"_id\":\"synthetic-event\",\"date\":"+T.toEpochMilli()+",\"sgv\":180.125,\"units_hint\":\"mmol\"}";
+    record Reply(int status,byte[] body){}
+    static Reply reply(int status,String body){return new Reply(status,body.getBytes(StandardCharsets.UTF_8));}
+    static void check(boolean b,String s){if(!b)throw new AssertionError(s);count++;}
+    static void reject(AtomicReference<Reply> r,Reply v)throws Exception{
+        r.set(v);try{XdripHttpReader.read("synthetic-p1",1,T,INTAKE);}catch(IOException e){count++;return;}
+        throw new AssertionError("Invalid response accepted");
+    }
+    public static void main(String[] args)throws Exception{
+        var response=new AtomicReference<>(reply(200,"["+ROW+"]"));
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",17580),0);
+        server.createContext("/sgv.json",e->{
+            try{
+                if(!"GET".equals(e.getRequestMethod())||!"count=1".equals(e.getRequestURI().getQuery())){e.sendResponseHeaders(400,-1);return;}
+                Reply r=response.get();if(r.status()==302)e.getResponseHeaders().add("Location","http://127.0.0.1:17580/sgv.json");
+                e.getResponseHeaders().add("Content-Type","application/json");
+                e.sendResponseHeaders(r.status(),r.body().length);
+                e.getResponseBody().write(r.body());
+            }finally{e.close();}
+        });
+        server.start();
+        try{
+            var b=XdripHttpReader.read("synthetic-p1",1,T,INTAKE);
+            check(b.readings().size()==1&&!b.historyProven(),"local HTTP batch");
+            var x=b.readings().get(0);
+            check(x.raw().value().toPlainString().equals("180.125")&&x.raw().unit()==CgmIntake.Unit.MG_DL,"exact wire decimal");
+            check(x.quality()==CgmIntake.Quality.UNVERIFIED_SOURCE&&x.normalizedMmolL()==null,"no trust escalation");
+            check(INTAKE.snapshot("synthetic-p1").isEmpty(),"no automatic persistence");
+            reject(response,reply(302,"[]"));reject(response,reply(500,"[]"));
+            reject(response,reply(200,"["+ROW+","+ROW+"]"));
+            reject(response,reply(200,"["+ROW+"] junk"));
+            reject(response,reply(200,"["+ROW.replace("\"sgv\":180.125","\"sgv\":180,\"sgv\":181")+"]"));
+            reject(response,reply(200,"["+ROW.replace("180.125","01")+"]"));
+            reject(response,reply(200,"["+ROW.replace("180.125","1e1000000")+"]"));
+            reject(response,reply(200,"["+ROW.replace("synthetic-event","\\uD800")+"]"));
+            reject(response,new Reply(200,new byte[]{(byte)0xff}));
+            reject(response,reply(200," ".repeat(XdripHttpReader.MAX_BYTES+1)));
+            response.set(reply(200,"[]"));
+            check(XdripHttpReader.read("synthetic-p1",1,T,INTAKE).readings().isEmpty(),"empty response");
+            System.out.println("PASS XdripHttpReader "+count+"/"+count);
+        }finally{server.stop(0);}
+    }
+}

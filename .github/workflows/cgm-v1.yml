@@ -21,6 +21,7 @@ jobs:
           java-version: '17'
       - run: |
           out="$(mktemp -d)"
-          javac --release 17 -d "$out" core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/XdripSgvAdapter.java tests/cgm-v1/CgmIntakeTest.java tests/cgm-v1/XdripSgvAdapterTest.java
+          javac --release 17 --add-modules jdk.httpserver -d "$out" core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/XdripSgvAdapter.java core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/SgvJson.java core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/XdripHttpReader.java tests/cgm-v1/CgmIntakeTest.java tests/cgm-v1/XdripSgvAdapterTest.java tests/cgm-v1/XdripHttpReaderTest.java
           java -cp "$out" CgmIntakeTest
           java -cp "$out" XdripSgvAdapterTest
+          java --add-modules jdk.httpserver -cp "$out" XdripHttpReaderTest
