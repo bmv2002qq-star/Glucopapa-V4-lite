@@ -190,3 +190,5 @@
 - G0-066 extended staged proof: commit with intentionally lost client receipt, force-stop/restart and lookup-only reconciliation; actual activity confirmation and cancellation dialog, no write on cancel, matching receipt, refreshed revision. UI blocks new operation while pending and refreshes after uncertain result. Tests not run yet; G0-065 Android jobs still in progress at preparation.
 
 - G0-066 API36 run 47562359200: independent APK proof failed only at accessibility lookup of Cancel dialog button; prior intent prepare/lost receipt/restart lookup all PASS, update and CORE JVM runs PASS. Fixed test to use real AlertDialog button on UI thread, assert label and visibility, wait for idle; dismiss pending dialog on stop and prevent duplicate open. Re-run required; no acceptance increment.
+
+- G0-067 STAGED: version-pinned full historical detail, state and epoch checks; wrong epoch/version denied; no write. Rebased preparation on G0-066 dialog correction; wait for main CI.
