@@ -1,0 +1,28 @@
+name: Plate V1 manual catalog proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'modules/m02/catalog/**'
+      - 'modules/m02/domain/**'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java'
+      - 'tests/catalog-v1/**'
+      - '.github/workflows/catalog-v1.yml'
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java modules/m02/catalog/src/main/java/org/glukopapa/v4/lite/plate/ManualCatalog.java tests/catalog-v1/ManualCatalogTest.java
+          java -cp "$out" ManualCatalogTest
