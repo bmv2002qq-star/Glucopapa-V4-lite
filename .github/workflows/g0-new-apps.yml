@@ -10,6 +10,7 @@ on:
       - 'modules/m03/build.gradle'
       - 'tests/g0-new-apps.sh'
       - 'tests/g0-typed-ipc.sh'
+      - 'tests/g0-file-ui.py'
       - 'core/src/**'
       - 'core/journal/**'
       - 'core/correction/**'

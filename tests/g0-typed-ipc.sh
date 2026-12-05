@@ -70,8 +70,22 @@ client m02 denied
 inventory 'M01:INSTALLED,M02:UNTRUSTED,M03:INSTALLED' foreign
 adb uninstall "$p.test"
 adb uninstall "$p"
-adb install artifacts/m02.apk
+# Reinstall through actual module picker; CORE must keep the earlier facts and installation stamp.
+adb shell dumpsys package "$CORE" | grep -E 'versionCode=|firstInstallTime=|lastUpdateTime=' > artifacts/evidence/module-core-before.txt
+python3 tests/g0-file-ui.py --module m02 --apk artifacts/m02.apk --version 1 | tee artifacts/evidence/file-ui-m02.txt
+grep -q 'PASS: actual SAF selection and Android confirmation installed M02 v1' artifacts/evidence/file-ui-m02.txt
 adb install artifacts/m02-test.apk
+p3=org.glukopapa.v4.lite.g0.m03
+adb uninstall "$p3.test"
+adb uninstall "$p3"
+inventory 'M01:INSTALLED,M02:INSTALLED,M03:ABSENT' absent-m03
+moduleGate artifacts/m03.apk ACCEPT "$p3" absent-m03
+python3 tests/g0-file-ui.py --module m03 --apk artifacts/m03.apk --version 1 | tee artifacts/evidence/file-ui-m03.txt
+grep -q 'PASS: actual SAF selection and Android confirmation installed M03 v1' artifacts/evidence/file-ui-m03.txt
+adb install artifacts/m03-test.apk
+inventory 'M01:INSTALLED,M02:INSTALLED,M03:INSTALLED' restored
+adb shell dumpsys package "$CORE" | grep -E 'versionCode=|firstInstallTime=|lastUpdateTime=' > artifacts/evidence/module-core-after.txt
+diff -u artifacts/evidence/module-core-before.txt artifacts/evidence/module-core-after.txt
 admin verify
 admin correctJournal
 adb shell am force-stop "$CORE"
