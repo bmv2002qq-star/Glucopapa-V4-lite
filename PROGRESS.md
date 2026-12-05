@@ -192,3 +192,5 @@
 - G0-066 API36 run 47562359200: independent APK proof failed only at accessibility lookup of Cancel dialog button; prior intent prepare/lost receipt/restart lookup all PASS, update and CORE JVM runs PASS. Fixed test to use real AlertDialog button on UI thread, assert label and visibility, wait for idle; dismiss pending dialog on stop and prevent duplicate open. Re-run required; no acceptance increment.
 
 - G0-067 STAGED: version-pinned full historical detail, state and epoch checks; wrong epoch/version denied; no write. Rebased preparation on G0-066 dialog correction; wait for main CI.
+
+- G0-068 STAGED: debug-only historical replacement IPC reuses authenticated correction gate and bounded canonical FactWire; independently validates payload identity, epoch, totals, kind, owner, expected version. Proof covers meal/injection history replacement, wrong totals, repeat, stale version, null preservation and retained link. No real data, no dosing or treatment logic, no user-facing replacement editor. Await G0-067 Android proof before integration.

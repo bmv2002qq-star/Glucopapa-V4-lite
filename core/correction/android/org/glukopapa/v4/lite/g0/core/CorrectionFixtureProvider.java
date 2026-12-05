@@ -17,7 +17,30 @@ public final class CorrectionFixtureProvider extends ContentProvider {
     private static final Set<String> DETAIL=Set.of("factId","epoch","expectedVersion");
     private static final Set<String> KEY=Set.of("requestId","epoch");
     private static final Set<String> VOID=Set.of("requestId","epoch","factId","owner","kind","expectedVersion","confirmedAt");
+    private static final Set<String> REPLACE=Set.of("requestId","epoch","factId","owner","kind","expectedVersion","packet");
     @Override public boolean onCreate(){return true;}
+    private static boolean equalNumber(java.math.BigDecimal a,java.math.BigDecimal b){
+        return a==null?b==null:b!=null&&a.compareTo(b)==0;
+    }
+    private static boolean totalsEqual(org.glukopapa.v4.lite.contract.FactCodec.Nutrients a,org.glukopapa.v4.lite.contract.FactCodec.Nutrients b){
+        return equalNumber(a.carbsG(),b.carbsG())&&equalNumber(a.proteinG(),b.proteinG())&&
+            equalNumber(a.fatG(),b.fatG())&&equalNumber(a.kcal(),b.kcal());
+    }
+    private static Request replacement(Bundle extras,Key key){
+        var decoded=org.glukopapa.v4.lite.wire.FactWire.decodeRequest(extras.getByteArray("packet"));
+        if(!(decoded instanceof org.glukopapa.v4.lite.wire.FactWire.Submit p)||
+            !key.requestId().equals(p.requestId())||!key.profile().equals(p.profile())||key.epoch()!=p.epoch())
+            throw new IllegalArgumentException("Replacement scope");
+        Replacement payload;
+        if(p.payload() instanceof org.glukopapa.v4.lite.wire.FactWire.MealData meal){
+            if(!totalsEqual(meal.meal().totals(),meal.declaredTotals()))throw new IllegalArgumentException("Totals mismatch");
+            payload=new Meal(meal.meal());
+        }else if(p.payload() instanceof org.glukopapa.v4.lite.wire.FactWire.InjectionData injection)
+            payload=new Injection(injection.injection());
+        else throw new IllegalArgumentException("Replacement kind");
+        return new Request(key,id(extras,"factId"),Actor.valueOf(text(extras,"owner")),Kind.valueOf(text(extras,"kind")),
+            number(extras,"expectedVersion"),State.CONFIRMED,p.confirmed(),p.occurred(),payload);
+    }
     private static Bundle error(String code){var b=new Bundle();b.putString("status",code);return b;}
     private static String id(Bundle b,String k){
         String v=b.getString(k);
@@ -69,8 +92,8 @@ public final class CorrectionFixtureProvider extends ContentProvider {
         var context=java.util.Objects.requireNonNull(getContext());
         synchronized(RegistryState.class){
             context.enforceCallingPermission(TypedFixtureProvider.PERMISSION,"Correction permission denied");
-            boolean lookup="lookup-v1".equals(method),read="detail-v1".equals(method);
-            if(!lookup&&!read&&!"void-v1".equals(method))throw new IllegalArgumentException("Unknown correction method");
+            boolean lookup="lookup-v1".equals(method),read="detail-v1".equals(method),replace="replace-v1".equals(method);
+            if(!lookup&&!read&&!replace&&!"void-v1".equals(method))throw new IllegalArgumentException("Unknown correction method");
             if(read)ProbeProvider.authorize(context,Port.READ_SNAPSHOT);
             else ProbeProvider.authorizeCorrection(context,lookup?Port.LOOKUP_RECEIPT:Port.REQUEST_CORRECTION);
             var prefs=context.getSharedPreferences(TypedFixtureProvider.PREFS,0);
@@ -79,9 +102,10 @@ public final class CorrectionFixtureProvider extends ContentProvider {
             if(read)return detail(context,arg,extras);
             final Key key;final Request request;
             try{
-                if(arg!=null||extras==null||!extras.keySet().equals(lookup?KEY:VOID))return error("INVALID_INPUT");
+                if(arg!=null||extras==null||!extras.keySet().equals(lookup?KEY:replace?REPLACE:VOID))return error("INVALID_INPUT");
                 key=new Key(PROFILE,Actor.M01,id(extras,"requestId"),number(extras,"epoch"));
                 if(lookup)request=null;
+                else if(replace)request=replacement(extras,key);
                 else{
                     Instant confirmed=Instant.parse(text(extras,"confirmedAt"));
                     if(!confirmed.toString().equals(text(extras,"confirmedAt")))return error("INVALID_INPUT");

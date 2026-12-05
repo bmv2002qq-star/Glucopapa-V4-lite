@@ -78,6 +78,18 @@ final class TypedIpcAdmin {
                         if(result.revision()!=(mode.equals("seedVoidUi")?11:9))throw new IllegalStateException("Void intent fixture revision");
                         return result.receipt().factId();
                     }
+                case "seedReplacement":
+                    try(var store=new TypedFixtureStore(c)){
+                        var svc=new org.glukopapa.v4.lite.core.FactService(store);
+                        var m=TypedFixtureProof.meal("synthetic-p1");
+                        var mr=new org.glukopapa.v4.lite.core.FactService.Submit("synthetic-replacement-meal","synthetic-p1",0,m.occurred(),m.confirmed(),m.payload());
+                        var meal=(org.glukopapa.v4.lite.core.FactService.Committed)svc.submit(TypedFixtureProof.caller(org.glukopapa.v4.lite.security.AccessPolicy.Module.M02,"synthetic-p1"),mr);
+                        var i=TypedFixtureProof.injection("synthetic-p1",meal.receipt().factId());
+                        var ir=new org.glukopapa.v4.lite.core.FactService.Submit("synthetic-replacement-injection","synthetic-p1",0,i.occurred(),i.confirmed(),i.payload());
+                        var injection=(org.glukopapa.v4.lite.core.FactService.Committed)svc.submit(TypedFixtureProof.caller(org.glukopapa.v4.lite.security.AccessPolicy.Module.M03,"synthetic-p1"),ir);
+                        if(meal.revision()!=13||injection.revision()!=14)throw new IllegalStateException("Replacement seed");
+                        return meal.receipt().factId()+":"+injection.receipt().factId();
+                    }
                 case "enableCorrection":
                     if(!prefs.edit().putBoolean("M01",true).putBoolean(CorrectionFixtureProvider.GATE,true).commit())throw new IllegalStateException("Correction gate");
                     return "correction enabled";

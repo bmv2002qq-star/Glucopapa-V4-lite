@@ -102,6 +102,12 @@ grep -q 'actual dialog cancel no write; confirmed void; matched receipt; refresh
 adb shell am instrument -w -e correctionDetail yes -e meal "$meal" -e injection "$injection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/correction-detail.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/correction-detail.txt
 grep -q 'version-pinned detail; complete meal lines; latest historical payload; wrong epoch/version rejected; no write' artifacts/evidence/correction-detail.txt
+admin seedReplacement
+replacement=$(field detail artifacts/evidence/typed-admin-seedReplacement.txt)
+test -n "$replacement"
+adb shell am instrument -w -e replacementIpc yes -e meal "${replacement%%:*}" -e injection "${replacement#*:}" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/replacement-ipc.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/replacement-ipc.txt
+grep -q 'historical replacements; canonical receipt; replay; stale denied; nulls and links retained' artifacts/evidence/replacement-ipc.txt
 admin cleanup
 adb shell pm clear "$journal"
 client m02 disabled
