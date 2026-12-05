@@ -14,6 +14,7 @@ import org.glukopapa.v4.lite.security.AccessPolicy.Port;
 public final class CorrectionFixtureProvider extends ContentProvider {
     static final String GATE="M01_CORRECTION";
     private static final String PROFILE="synthetic-p1";
+    private static final Set<String> DETAIL=Set.of("factId","epoch","expectedVersion");
     private static final Set<String> KEY=Set.of("requestId","epoch");
     private static final Set<String> VOID=Set.of("requestId","epoch","factId","owner","kind","expectedVersion","confirmedAt");
     @Override public boolean onCreate(){return true;}
@@ -42,16 +43,40 @@ public final class CorrectionFixtureProvider extends ContentProvider {
         b.putLong("previousVersion",receipt.previousVersion());b.putLong("version",receipt.version());b.putLong("revision",receipt.revision());
         b.putString("state",receipt.state().name());b.putString("digest",receipt.operationDigest());return b;
     }
+    /** Read full current historical payload for a version-pinned editor. Never mutate. */
+    private static Bundle detail(android.content.Context context,String arg,Bundle extras){
+        final String fact;final long epoch,version;
+        try{
+            if(arg!=null||extras==null||!extras.keySet().equals(DETAIL))return error("INVALID_INPUT");
+            fact=id(extras,"factId");epoch=number(extras,"epoch");version=number(extras,"expectedVersion");
+            if(version<1)return error("INVALID_INPUT");
+        }catch(RuntimeException e){return error("INVALID_INPUT");}
+        try(var db=new TypedFixtureStore(context)){
+            var current=new CorrectionFixtureStore(db).current(PROFILE,epoch);
+            var row=current.facts().stream().filter(f->f.id().equals(fact)).findFirst().orElse(null);
+            if(row==null)return error("NOT_AVAILABLE");
+            if(row.version()!=version)return error("CONFLICT");
+            var b=error("AVAILABLE");
+            b.putString("profile",PROFILE);b.putLong("epoch",epoch);b.putLong("snapshotRevision",current.revision());
+            b.putString("factId",fact);b.putString("owner",row.owner().name());b.putString("kind",row.kind().name());
+            b.putLong("version",row.version());b.putLong("revision",row.revision());b.putString("state",row.state().name());
+            b.putByteArray("packet",CorrectionFixtureStore.encodePayload(PROFILE,epoch,row.occurred(),row.confirmed(),row.payload()));
+            return b;
+        }catch(UnifiedFixture.EpochChanged e){return error("UNKNOWN_OUTCOME");}
+        catch(RuntimeException e){return error("NOT_AVAILABLE");}
+    }
     @Override public Bundle call(String method,String arg,Bundle extras){
         var context=java.util.Objects.requireNonNull(getContext());
         synchronized(RegistryState.class){
             context.enforceCallingPermission(TypedFixtureProvider.PERMISSION,"Correction permission denied");
-            boolean lookup="lookup-v1".equals(method);
-            if(!lookup&&!"void-v1".equals(method))throw new IllegalArgumentException("Unknown correction method");
-            ProbeProvider.authorizeCorrection(context,lookup?Port.LOOKUP_RECEIPT:Port.REQUEST_CORRECTION);
+            boolean lookup="lookup-v1".equals(method),read="detail-v1".equals(method);
+            if(!lookup&&!read&&!"void-v1".equals(method))throw new IllegalArgumentException("Unknown correction method");
+            if(read)ProbeProvider.authorize(context,Port.READ_SNAPSHOT);
+            else ProbeProvider.authorizeCorrection(context,lookup?Port.LOOKUP_RECEIPT:Port.REQUEST_CORRECTION);
             var prefs=context.getSharedPreferences(TypedFixtureProvider.PREFS,0);
             if(!prefs.getBoolean("M01",false)||!prefs.getBoolean(GATE,false))return error("DISABLED");
             if(!context.getDatabasePath(TypedFixtureStore.DB).isFile())return error("NOT_AVAILABLE");
+            if(read)return detail(context,arg,extras);
             final Key key;final Request request;
             try{
                 if(arg!=null||extras==null||!extras.keySet().equals(lookup?KEY:VOID))return error("INVALID_INPUT");

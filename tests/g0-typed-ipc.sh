@@ -99,6 +99,9 @@ test -n "$uifact"
 adb shell am instrument -w -e voidUi yes -e meal "$uifact" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/void-ui.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/void-ui.txt
 grep -q 'actual dialog cancel no write; confirmed void; matched receipt; refreshed revision' artifacts/evidence/void-ui.txt
+adb shell am instrument -w -e correctionDetail yes -e meal "$meal" -e injection "$injection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/correction-detail.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/correction-detail.txt
+grep -q 'version-pinned detail; complete meal lines; latest historical payload; wrong epoch/version rejected; no write' artifacts/evidence/correction-detail.txt
 admin cleanup
 adb shell pm clear "$journal"
 client m02 disabled
