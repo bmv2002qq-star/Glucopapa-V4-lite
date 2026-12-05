@@ -15,7 +15,7 @@ def schema(db):
     base=sql(f"core/domain/android/{PKG}/TypedFixtureStore.java","public void onCreate(SQLiteDatabase db)","@Override public void onUpgrade")
     cgm=sql(f"core/domain/android/{PKG}/UnifiedFixture.java","static void createCgmTable(SQLiteDatabase db)","record CgmEntry")
     correction=sql(f"core/correction/android/{PKG}/CorrectionFixtureStore.java","static void createTables(SQLiteDatabase db)","private static boolean fixture")
-    assert len(base)==7 and len(cgm)==1 and len(correction)==2
+    assert len(base)==7 and len(cgm)==1 and len(correction)==13
     for x in base+cgm+correction:db.execute(x)
 def seed(db):
     db.execute("INSERT INTO fact VALUES(?,?,?,?,?,?,?,?,?)",(P,F,"M02","MEAL",0,1,T,T,1))
@@ -67,15 +67,34 @@ class Proof(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT version,revision,state FROM correction_history WHERE profile=? AND id=? ORDER BY version DESC LIMIT 1",(P,F)).fetchone(),(2,2,"VOIDED"))
         self.assertEqual(self.db.execute("SELECT count(*) FROM correction_receipt WHERE profile=? AND actor='M03'",(P,)).fetchone()[0],0)
         self.assertEqual(original(self.db)[2:],(1,1))
-    def test_cross_namespace_requires_transactional_guard(self):
-        # Separate tables deliberately do not themselves prevent collision. Runtime must check both.
-        history(self.db);receipt(self.db,request="synthetic-original",actor="M02")
-        create=self.db.execute("SELECT 1 FROM receipt WHERE profile=? AND owner='M02' AND epoch=0 AND request_id='synthetic-original'",(P,)).fetchone()
-        correction=self.db.execute("SELECT 1 FROM correction_receipt WHERE profile=? AND actor='M02' AND epoch=0 AND request_id='synthetic-original'",(P,)).fetchone()
-        self.assertIsNotNone(create);self.assertIsNotNone(correction)
-    def test_shared_revision_requires_guard(self):
-        # Across different tables a UNIQUE constraint cannot ensure one global revision.
-        history(self.db,rev=1)
-        self.assertEqual(self.db.execute("SELECT revision FROM correction_history").fetchone()[0],original(self.db)[3])
-        # This is a deliberately corrupted fixture. Runtime snapshot must reject the collision.
+    def test_cross_namespace_guard_both_directions(self):
+        history(self.db)
+        with self.assertRaises(sqlite3.IntegrityError):
+            receipt(self.db,request="synthetic-original",actor="M02")
+        receipt(self.db,request="synthetic-correction",actor="M02")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO receipt VALUES(?,?,?,?,?,?,?)",(P,"M02",0,"synthetic-correction","c"*64,F,1))
+    def test_shared_revision_guard(self):
+        with self.assertRaises(sqlite3.IntegrityError):history(self.db,rev=1)
+        history(self.db,rev=2)
+        def cgm(rev):
+            self.db.execute("INSERT INTO cgm_reading VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (P,"synthetic-source","synthetic-event",None,"UNKNOWN",T,T,None,None,"UNKNOWN","v1",0,rev))
+        for rev in (1,2):
+            with self.assertRaises(sqlite3.IntegrityError):cgm(rev)
+        cgm(3)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO fact VALUES(?,?,?,?,?,?,?,?,?)",(P,"synthetic-other","M02","MEAL",0,1,T,T,3))
+        self.db.execute("INSERT INTO fact VALUES(?,?,?,?,?,?,?,?,?)",(P,"synthetic-other","M02","MEAL",0,1,T,T,4))
+    def test_identity_and_immutability(self):
+        with self.assertRaises(sqlite3.IntegrityError):history(self.db,version=3,rev=3)
+        history(self.db)
+        with self.assertRaises(sqlite3.IntegrityError):history(self.db,version=3,rev=3)
+        with self.assertRaises(sqlite3.IntegrityError):receipt(self.db,rev=3)
+        with self.assertRaises(sqlite3.IntegrityError):receipt(self.db,actor="M03")
+        receipt(self.db)
+        for table in ("correction_history","correction_receipt"):
+            with self.assertRaises(sqlite3.IntegrityError):self.db.execute("UPDATE "+table+" SET revision=4")
+            with self.assertRaises(sqlite3.IntegrityError):self.db.execute("DELETE FROM "+table)
+        self.assertEqual(original(self.db)[2:],(1,1))
 if __name__=="__main__":unittest.main(verbosity=2)
