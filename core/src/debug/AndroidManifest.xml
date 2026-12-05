@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <queries><package android:name="org.glukopapa.v4.lite.g0.m02"/><package android:name="org.glukopapa.v4.lite.g0.m03"/></queries>
+    <queries><package android:name="com.eveningoutpost.dexdrip"/><package android:name="org.glukopapa.v4.lite.g0.m02"/><package android:name="org.glukopapa.v4.lite.g0.m03"/></queries>
     <application>
         <provider android:name=".TypedJournalProvider" android:authorities="org.glukopapa.v4.lite.g0.core.typedjournal" android:exported="true" android:permission="org.glukopapa.v4.lite.g0.core.READ_PROBE" android:grantUriPermissions="false"/>
         <provider android:name=".TypedFixtureProvider" android:authorities="org.glukopapa.v4.lite.g0.core.typed" android:exported="true" android:permission="org.glukopapa.v4.lite.g0.core.READ_PROBE" android:grantUriPermissions="false"/>

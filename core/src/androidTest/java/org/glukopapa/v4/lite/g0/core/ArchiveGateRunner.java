@@ -15,6 +15,15 @@ public final class ArchiveGateRunner extends Instrumentation {
         Bundle result=new Bundle();
         File staged=null;
         try {
+            if("yes".equals(args.getString("sourceNoPin"))){
+                var gate=new org.glukopapa.v4.lite.source.AndroidXdripPort(getTargetContext(),new android.os.CancellationSignal());
+                try{
+                    org.glukopapa.v4.lite.source.ProviderReadGate.read("synthetic-p1",null,gate,java.time.Instant.now(),
+                        new org.glukopapa.v4.lite.cgm.CgmIntake(java.time.Duration.ZERO));
+                    throw new IllegalStateException("Missing pin accepted");
+                }catch(SecurityException expected){}
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             String unified=args.getString("unified");
             if(unified!=null){
                 result.putString("digest",UnifiedFixtureProof.run(getTargetContext(),unified));

@@ -9,6 +9,7 @@ on:
       - 'core/domain/**'
       - 'core/cgm/**'
       - 'core/chart/**'
+      - 'core/source/**'
       - 'modules/shared/wire/**'
       - 'core/build.gradle'
       - 'modules/m01/src/**'
@@ -20,6 +21,7 @@ on:
       - 'tests/g0-typed.sh'
       - 'tests/g0-cgm.sh'
       - 'tests/g0-unified.sh'
+      - 'tests/g0-source-no-pin.sh'
       - 'tests/g0-ipc-reuse.sh'
       - 'tests/g0-journal-ipc.sh'
       - 'tests/g0-file-ui.py'
@@ -98,7 +100,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash tests/g0-update.sh && bash tests/g0-store.sh && bash tests/g0-ipc-reuse.sh && bash tests/g0-journal-ipc.sh && bash tests/g0-typed.sh && bash tests/g0-cgm.sh && bash tests/g0-unified.sh
+          script: bash tests/g0-update.sh && bash tests/g0-store.sh && bash tests/g0-ipc-reuse.sh && bash tests/g0-journal-ipc.sh && bash tests/g0-typed.sh && bash tests/g0-cgm.sh && bash tests/g0-unified.sh && bash tests/g0-source-no-pin.sh
       - name: Evidence and test APKs
         if: always()
         uses: actions/upload-artifact@v4

@@ -39,11 +39,12 @@ test "$(field pid artifacts/evidence/m03-submit.txt)" != "$(field pid artifacts/
 admin disable
 client m02 disabled
 admin enable
+admin seedCgm
 admin verify
 journal=org.glukopapa.v4.lite.g0.m01
 adb shell am instrument -w -e typedJournal yes -e meal "$meal" -e injection "$injection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/typed-journal.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/typed-journal.txt
-grep -q '2 linked facts; unknown total preserved; writer denied' artifacts/evidence/typed-journal.txt
+grep -q '5 unified records; linked facts; CGM quality preserved; writer denied' artifacts/evidence/typed-journal.txt
 p=org.glukopapa.v4.lite.g0.m02
 adb uninstall "$p.test"
 adb uninstall "$p"
