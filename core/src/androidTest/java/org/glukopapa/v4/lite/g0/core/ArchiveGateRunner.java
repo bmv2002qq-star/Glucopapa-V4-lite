@@ -1,0 +1,42 @@
+package org.glukopapa.v4.lite.g0.core;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.os.Bundle;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import android.os.ParcelFileDescriptor;
+
+public final class ArchiveGateRunner extends Instrumentation {
+    private Bundle args;
+    @Override public void onCreate(Bundle args) { super.onCreate(args); this.args=args; start(); }
+    @Override public void onStart() {
+        Bundle result=new Bundle();
+        File staged=null;
+        try {
+            staged=File.createTempFile("gate-", ".apk", getTargetContext().getCacheDir());
+            try (ParcelFileDescriptor fd=getUiAutomation().executeShellCommand("cat /data/local/tmp/g0-candidate.apk");
+                 InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd);
+                 FileOutputStream out=new FileOutputStream(staged)) {
+                byte[] buffer=new byte[32768]; int n; long total=0;
+                while ((n=in.read(buffer))!=-1) {
+                    total+=n; if(total>32L*1024*1024) throw new IllegalStateException("oversize fixture");
+                    out.write(buffer,0,n);
+                }
+            }
+            if(staged.length()==0) throw new IllegalStateException("empty fixture");
+            String actual="ACCEPT";
+            try { ArchiveGate.verify(getTargetContext(),staged); }
+            catch(SecurityException e) { actual=e.getMessage(); }
+            String expected=args.getString("expected");
+            result.putString("actual",actual);
+            if(!actual.equals(expected)) throw new IllegalStateException("Expected "+expected+"; got "+actual);
+            result.putString("result","PASS");
+            finish(Activity.RESULT_OK,result);
+        } catch(Exception e) {
+            result.putString("result","FAIL"); result.putString("error",e.toString());
+            finish(Activity.RESULT_CANCELED,result);
+        } finally { if(staged!=null) staged.delete(); }
+    }
+}
