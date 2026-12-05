@@ -1,5 +1,6 @@
 """Synthetic draft contract tests. No Android or patient data."""
 import json
+import math
 import re
 import unittest
 from pathlib import Path
@@ -36,6 +37,23 @@ def valid(name, value):
         return utc_key(value["windowStartUtc"]) <= utc_key(value["windowEndUtc"])
     if name == "RegistryEntry":
         return value["apiMin"] <= value["apiMax"]
+    if name == "ModelResult":
+        if not valid("Coverage", value["coverage"]):
+            return False
+        if utc_key(value["asOfUtc"]) >= utc_key(value["validUntilUtc"]):
+            return False
+        if utc_key(value["coverage"]["windowEndUtc"]) > utc_key(value["asOfUtc"]):
+            return False
+        point, interval = value["value"], value["range"]
+        if point is not None and not math.isfinite(point):
+            return False
+        if interval is not None:
+            lo, hi = interval["lower"], interval["upper"]
+            if not (math.isfinite(lo) and math.isfinite(hi) and lo <= hi):
+                return False
+            if point is not None and not lo <= point <= hi:
+                return False
+        return True
     return True
 
 class ContractTests(unittest.TestCase):
@@ -153,6 +171,51 @@ class ContractTests(unittest.TestCase):
             self.assertTrue(valid("Receipt",dict(base,outcome=outcome)))
             self.assertFalse(valid("Receipt",dict(base,outcome=outcome,factId="f",recordVersion=1)))
         self.assertFalse(valid("Receipt",dict(base,outcome="SUCCESS")))
+
+
+    def model_fixture(self):
+        return dict(modelId="COB",modelVersion="synthetic-v1",scope="TEST",
+                    profileId="synthetic",asOfUtc="2026-01-02T00:00:00Z",
+                    validUntilUtc="2026-01-02T00:01:00Z",inputRevision=3,
+                    restoreEpoch=0,settingsRevision=1,inputDigest="a"*64,
+                    coverage=dict(COVER,realHistoryStatus="PROVEN",evidenceRef="synthetic-proof"),
+                    status="MODEL_ESTIMATE",reasons=[],unit="g",value=None,
+                    range=dict(lower=1,upper=2),eligibility="NOT_FOR_TREATMENT")
+
+    def test_model_range_not_point(self):
+        m=self.model_fixture()
+        self.assertTrue(valid("ModelResult",m))
+        self.assertIsNone(m["value"])
+        for change in (dict(range=None),dict(range=dict(lower=2,upper=1)),
+                       dict(value=3),dict(value=float("inf")),dict(value=float("nan")),
+                       dict(range=dict(lower=0,upper=float("inf")))):
+            self.assertFalse(valid("ModelResult",dict(m,**change)))
+        self.assertTrue(valid("ModelResult",dict(m,value=1,range=None)))
+
+    def test_model_unknown_never_zero(self):
+        m=self.model_fixture()
+        for status in ("UNKNOWN","INVALID","STALE"):
+            x=dict(m,status=status,value=None,range=None,reasons=["synthetic-reason"])
+            self.assertTrue(valid("ModelResult",x))
+            for change in (dict(value=0),dict(range=dict(lower=0,upper=0)),dict(reasons=[])):
+                self.assertFalse(valid("ModelResult",dict(x,**change)))
+
+    def test_model_coverage_and_time(self):
+        m=self.model_fixture()
+        for change in (dict(coverage=COVER),dict(coverage=dict(m["coverage"],selectionComplete=False)),
+                       dict(coverage=dict(m["coverage"],windowStartUtc="2026-01-03T00:00:00Z")),
+                       dict(coverage=dict(m["coverage"],windowEndUtc="2026-01-03T00:00:00Z")),
+                       dict(validUntilUtc=m["asOfUtc"]),dict(validUntilUtc="2025-12-31T00:00:00Z")):
+            self.assertFalse(valid("ModelResult",dict(m,**change)))
+
+    def test_model_scope_units_and_provenance(self):
+        m=self.model_fixture()
+        for change in (dict(unit="U"),dict(scope="PRODUCTION"),dict(eligibility="APPROVED"),
+                       dict(modelId="IOB"),dict(modelId="CALC",unit="U",scope="RESEARCH"),
+                       dict(inputDigest="bad"),dict(inputRevision=-1),dict(restoreEpoch=-1)):
+            self.assertFalse(valid("ModelResult",dict(m,**change)))
+        self.assertTrue(valid("ModelResult",dict(m,modelId="IOB",unit="U")))
+        self.assertTrue(valid("ModelResult",dict(m,modelId="CALC",unit="U",scope="TEST")))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

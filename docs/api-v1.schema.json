@@ -955,6 +955,248 @@
           }
         }
       ]
+    },
+    "ModelRange": {
+      "type": "object",
+      "properties": {
+        "lower": {
+          "type": "number",
+          "minimum": 0
+        },
+        "upper": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "additionalProperties": false
+    },
+    "ModelResult": {
+      "type": "object",
+      "properties": {
+        "modelId": {
+          "enum": [
+            "COB",
+            "IOB",
+            "CALC"
+          ]
+        },
+        "modelVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "scope": {
+          "enum": [
+            "TEST",
+            "RESEARCH"
+          ]
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "asOfUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "validUntilUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "inputRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "restoreEpoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "settingsRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "inputDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "coverage": {
+          "$ref": "#/$defs/Coverage"
+        },
+        "status": {
+          "enum": [
+            "UNKNOWN",
+            "INVALID",
+            "STALE",
+            "MODEL_ESTIMATE"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "unit": {
+          "enum": [
+            "g",
+            "U"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "eligibility": {
+          "const": "NOT_FOR_TREATMENT"
+        }
+      },
+      "required": [
+        "modelId",
+        "modelVersion",
+        "scope",
+        "profileId",
+        "asOfUtc",
+        "validUntilUtc",
+        "inputRevision",
+        "restoreEpoch",
+        "settingsRevision",
+        "inputDigest",
+        "coverage",
+        "status",
+        "reasons",
+        "unit",
+        "value",
+        "range",
+        "eligibility"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "modelId": {
+                "const": "COB"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "unit": {
+                "const": "g"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "unit": {
+                "const": "U"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "modelId": {
+                "const": "CALC"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "const": "TEST"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "MODEL_ESTIMATE"
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "range": {
+                    "$ref": "#/$defs/ModelRange"
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "coverage": {
+                "properties": {
+                  "selectionComplete": {
+                    "const": true
+                  },
+                  "realHistoryStatus": {
+                    "const": "PROVEN"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "range": {
+                "type": "null"
+              },
+              "reasons": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }
