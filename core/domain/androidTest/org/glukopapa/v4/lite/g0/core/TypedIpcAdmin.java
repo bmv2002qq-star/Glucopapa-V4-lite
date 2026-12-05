@@ -67,6 +67,16 @@ final class TypedIpcAdmin {
                             throw new IllegalStateException("Journal replacement failed");
                         return "2 corrections; revision 7";
                     }
+                case "seedVoidIntent":
+                    try(var store=new TypedFixtureStore(c)){
+                        var svc=new org.glukopapa.v4.lite.core.FactService(store);
+                        var meal=TypedFixtureProof.meal("synthetic-p1");
+                        var req=new org.glukopapa.v4.lite.core.FactService.Submit("synthetic-void-intent-test","synthetic-p1",0,
+                            meal.occurred(),meal.confirmed(),meal.payload());
+                        var result=(org.glukopapa.v4.lite.core.FactService.Committed)svc.submit(TypedFixtureProof.caller(org.glukopapa.v4.lite.security.AccessPolicy.Module.M02,"synthetic-p1"),req);
+                        if(result.revision()!=9)throw new IllegalStateException("Void intent fixture revision");
+                        return result.receipt().factId();
+                    }
                 case "enableCorrection":
                     if(!prefs.edit().putBoolean("M01",true).putBoolean(CorrectionFixtureProvider.GATE,true).commit())throw new IllegalStateException("Correction gate");
                     return "correction enabled";

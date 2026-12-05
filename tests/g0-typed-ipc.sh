@@ -81,7 +81,19 @@ correction verify
 test "$(field detail artifacts/evidence/correction-ipc-seed.txt)" = "$(field detail artifacts/evidence/correction-ipc-verify.txt)"
 admin disableCorrection
 correction disabled
+admin seedVoidIntent
+voidfact=$(field detail artifacts/evidence/typed-admin-seedVoidIntent.txt)
+test -n "$voidfact"
+admin enableCorrection
+for mode in prepare submit; do
+  adb shell am force-stop "$journal"
+  adb shell am force-stop "$CORE"
+  adb shell am instrument -w -e voidIntent "$mode" -e meal "$voidfact" "$journal.test/$journal.ProbeRunner" | tee "artifacts/evidence/void-intent-$mode.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/void-intent-$mode.txt"
+done
+test "$(field detail artifacts/evidence/void-intent-prepare.txt)" = "$(field detail artifacts/evidence/void-intent-submit.txt)"
 admin cleanup
+adb shell pm clear "$journal"
 client m02 disabled
 adb shell "run-as $CORE sh -c 'test ! -e databases/g0_typed_fixture.db && test ! -e databases/g0_typed_fixture.db-wal && test ! -e databases/g0_typed_fixture.db-shm && test ! -e databases/g0_typed_fixture.db-journal'"
 adb shell pm clear org.glukopapa.v4.lite.g0.m02
