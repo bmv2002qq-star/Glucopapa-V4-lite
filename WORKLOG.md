@@ -401,3 +401,7 @@
 - IN_PROGRESS; base SHA 873b91fb9bdb895876adb9c3ad067b5c3775da6f. Test actual CREATE TABLE strings from staged CorrectionFixtureStore against real v2 base and CGM schemas in Python SQLite, FK/check/PK, original receipt join, rollback, reopen, latest head and namespace collision behavior. No claim of Android Java implementation test. Do not edit active CI inputs. Independent CI. Test fixture only.
 
 - 05.12.2026 G0-060: actual staged SQL extracted from Java v2 and correction schema; tests constraints, rollback, original receipt and reopen. Explicit negative demonstrations: cross-table request/revision uniqueness is not guaranteed by DDL alone; reciprocal transactional guard and global snapshot integrity required. This is SQL-only reference, not Java Android runtime. CI pending.
+
+### G0-057/060 PASS; G0-061 — staged SQLite cross-table guards
+- G0-057 PASS four APK run 47558804085/job 145795064322, artifact 15948662547; five unified rows, linked facts and CGM quality; G0-060 SQL 6/6 (47559127995/145796051970). Regression 47558804118 active.
+- G0-061 IN_PROGRESS; base SHA f6bf28d1fe71200a6c4d4330b133f245c53ccd6f. Harden staged correction migration with DB triggers: global revision collisions across fact/cgm/correction, request namespace collision both directions, correction owner/kind/epoch/version continuity, receipt exact relation to history, immutable correction history/receipt. Preserve base behavior and tests, do not activate schema/sourceSet yet. Extend extracted SQL proof. No Android runtime claim, no real data or clinical calculations.
