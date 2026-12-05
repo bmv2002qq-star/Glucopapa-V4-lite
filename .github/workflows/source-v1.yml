@@ -1,0 +1,26 @@
+name: CGM provider identity and display mapping proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'core/source/**'
+      - 'tests/source-v1/**'
+      - 'core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java'
+      - '.github/workflows/source-v1.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java core/source/src/main/java/org/glukopapa/v4/lite/source/XdripDisplayContract.java tests/source-v1/XdripDisplayContractTest.java
+          java -cp "$out" XdripDisplayContractTest
