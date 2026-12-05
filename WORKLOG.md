@@ -291,3 +291,5 @@
 
 ### G0-036 — нативный адаптер FactService.Store
 - IN_PROGRESS; исходный SHA `bc2e5c004aa0df3577d49e1f777aa4c61b495699`. G0-035 run 47551869346 и G0 regression 47551869409 выполняются. Независимо подготовить SQLiteOpenHelper в core/domain/android (пока не sourceSet): TEST fixture scope, точные десятичные строки, атомарные факт/позиции/квитанция/ревизия, idempotency по digest, явная ссылка на существующий MEAL того же профиля и эпохи, отказ старой эпохе. Подготовить instrumentation proof отдельно; подключить после завершения текущих Android CI, не отменять их. Без реального ввода, лечебных расчётов и внешнего writer. Тестовые имена/значения только synthetic.
+
+- 05.12.2026, G0-036: подготовлены TypedFixtureStore и TypedFixtureProof в отдельном staging sourceSet core/domain/android. Нативная SQLite хранит synthetic fact/meal_line/injection/receipt, decimal TEXT без преобразования, связанный MEAL в той же области, транзакционный rollback и lookup. Код ещё не компилировался на Android; подключение к sourceSet и запуск после завершения текущих CI. Нет внешнего writer, коррекции, production storage или клинических данных. 17/80 = 21,25%.
