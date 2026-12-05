@@ -347,3 +347,7 @@
 - 05.12.2026, G0-047: read-only XdripHttpReader fixed loopback, GET count limit, proxy/redirect disabled, 256 KiB cap, connect/read timeout and body deadline, strict bounded UTF-8/JSON, exact decimal and duplicate key rejection. Local synthetic HttpServer tests only; not yet Android sourceSet or real xDrip; trust remains UNVERIFIED_SOURCE, no persistence or polling. CI pending. G0-046 PASS 4 APK, no full criteria closed.
 
 - 05.12.2026, G0-048: debug-only CgmFixtureStore + instrumentation proof, SQLite batch transaction, raw value/unit/time/source and normalization version, exact numeric storage, duplicate/conflict retain original and revision, source/profile separation, dynamic freshness, rollback/restart/cleanup. Separate test DB, no authenticated real source, no external IPC, no real medical records. SourceSet debug only, Android CI pending. Full criteria unchanged.
+
+### G0-049 — независимая проекция графика CGM
+- G0-047 PASS 15/15 HTTP + 15/15 SGV + 20/20 intake, run 47556103748/job 145786574624, SHA 80822df376d217e70abb273b04b19e25148eb57d. G0-048 Android run 47556259747 IN_PROGRESS.
+- G0-049 IN_PROGRESS; исходный SHA 9de8092068e81a6689d9b999aab6b8a61d7ef365. Independent core/chart: строго один выбранный источник и профиль, UTC interval, отсутствие соединения через пропуски/неизвестные/конфликтные точки, отдельный latest status, без искусственной интерполяции/прогноза. Ограничение графика с явным отказом без усечения, synthetic tests. Не подключать активные Android sourceSet до результата. Ни одной лечебной рекомендации.
