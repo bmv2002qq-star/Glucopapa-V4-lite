@@ -2,8 +2,8 @@
     <uses-permission android:name="org.glukopapa.v4.lite.g0.core.READ_PROBE" />
     <queries><package android:name="org.glukopapa.v4.lite.g0.core"/></queries>
     <application android:label="ГлюкоПапа V4 Lite — G0 М01" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <meta-data android:name="glukopapa.apiMin" android:value="1"/>
-        <meta-data android:name="glukopapa.apiMax" android:value="1"/>
+        <meta-data android:name="glukopapa.apiMin" android:value="${apiVersion}"/>
+        <meta-data android:name="glukopapa.apiMax" android:value="${apiVersion}"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
