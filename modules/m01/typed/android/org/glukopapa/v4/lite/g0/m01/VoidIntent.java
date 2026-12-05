@@ -41,10 +41,15 @@ final class VoidIntent {
                     !k.profile().equals(wire.profile())||k.epoch()!=wire.epoch()||!confirmed.equals(wire.confirmed()))
                     throw new IllegalStateException("Pending packet scope");
                 payload=payload(wire.payload());occurred=wire.occurred();
+                // Check the entire persisted packet, including declared totals, not only the operation digest.
+                if(!java.util.Arrays.equals(FactWire.encodeRequest(wire),Base64.decode(encoded,Base64.NO_WRAP)))
+                    throw new IllegalStateException("Noncanonical pending packet");
             }
             var r=new Request(k,prefs.getString("fact",null),Actor.valueOf(prefs.getString("owner",null)),
                 Kind.valueOf(prefs.getString("kind",null)),prefs.getLong("version",-1),replacing?State.CONFIRMED:State.VOIDED,
                 confirmed,occurred,payload);
+            if(replacing&&!java.util.Arrays.equals(replacementPacket(r),Base64.decode(prefs.getString("packet",""),Base64.NO_WRAP)))
+                throw new IllegalStateException("Pending replacement packet mismatch");
             if(!CorrectionCodec.digest(r).equals(prefs.getString("digest",null)))throw new IllegalStateException("Pending digest mismatch");
             return r;
         }
