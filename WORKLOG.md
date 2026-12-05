@@ -277,3 +277,5 @@
 
 ### G0-034 — раздельный контракт исправления
 - IN_PROGRESS; исходный SHA `6baaf0560b9ab50b1e4dfac7faca2b3e74dc9741`. G0-032 PASS 22/22; G0-033 PASS 21/21. Уточнить Correction/CorrectionReceipt/ReceiptLookup, actor отдельно от исходного владельца, версия +1, VOID сохраняет прежний payload, replacement только явный ввод; ограничить внешний порт MEAL/INJECTION до отдельной проверки коррекции CGM (исходные показания не переписывать). Отдельный CI, не менять runtime. Все изменения в неутверждённом API. Никакой записи в реальную БД.
+
+- 05.12.2026, G0-034: отдельный Correction/CorrectionReceipt, actor ≠ owner, epoch и optimistic version, VOID сохраняет payload/время, replacement требует явный ввод, lookup различает тип операции. Внешняя коррекция CGM консервативно отложена до отдельной проверки, исходные измерения не переписывать. Схема и тесты, runtime correction не реализована. CI ожидается.

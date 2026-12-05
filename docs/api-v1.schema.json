@@ -813,6 +813,23 @@
     "Correction": {
       "type": "object",
       "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "restoreEpoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "factId": {
           "type": "string",
           "minLength": 1,
@@ -822,17 +839,10 @@
         "expectedRecordVersion": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 9007199254740991
-        },
-        "requestId": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S",
-          "maxLength": 256
+          "maximum": 9007199254740990
         },
         "kind": {
           "enum": [
-            "CGM",
             "MEAL",
             "INJECTION"
           ]
@@ -843,34 +853,61 @@
             "VOIDED"
           ]
         },
+        "correctionConfirmedAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "occurredAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
         "payload": {
           "type": "object"
         }
       },
       "required": [
+        "requestId",
+        "profileId",
+        "restoreEpoch",
         "factId",
         "expectedRecordVersion",
-        "requestId",
         "kind",
         "newState",
-        "payload"
+        "correctionConfirmedAtUtc"
       ],
       "additionalProperties": false,
       "allOf": [
         {
           "if": {
             "properties": {
-              "kind": {
-                "const": "CGM"
+              "newState": {
+                "const": "VOIDED"
               }
             }
           },
           "then": {
-            "properties": {
-              "payload": {
-                "$ref": "#/$defs/CgmPayload"
-              }
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "payload"
+                  ]
+                },
+                {
+                  "required": [
+                    "occurredAtUtc"
+                  ]
+                }
+              ]
             }
+          },
+          "else": {
+            "required": [
+              "payload",
+              "occurredAtUtc"
+            ]
           }
         },
         {
@@ -878,6 +915,9 @@
             "properties": {
               "kind": {
                 "const": "MEAL"
+              },
+              "newState": {
+                "const": "CONFIRMED"
               }
             }
           },
@@ -894,6 +934,9 @@
             "properties": {
               "kind": {
                 "const": "INJECTION"
+              },
+              "newState": {
+                "const": "CONFIRMED"
               }
             }
           },
@@ -1482,12 +1525,19 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "operationKind": {
+          "enum": [
+            "CREATE_FACT",
+            "CORRECT_FACT"
+          ]
         }
       },
       "required": [
         "requestId",
         "profileId",
-        "restoreEpoch"
+        "restoreEpoch",
+        "operationKind"
       ],
       "additionalProperties": false
     },
@@ -1694,6 +1744,154 @@
         "outcome"
       ],
       "additionalProperties": false
+    },
+    "CorrectionReceipt": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "restoreEpoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "outcome": {
+          "const": "COMMITTED"
+        },
+        "actorModuleId": {
+          "enum": [
+            "M01",
+            "M02",
+            "M03"
+          ]
+        },
+        "factOwnerModuleId": {
+          "enum": [
+            "M02",
+            "M03"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "MEAL",
+            "INJECTION"
+          ]
+        },
+        "factId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "previousRecordVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740990
+        },
+        "recordVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "newState": {
+          "enum": [
+            "CONFIRMED",
+            "VOIDED"
+          ]
+        },
+        "operationDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "requestId",
+        "profileId",
+        "restoreEpoch",
+        "revision",
+        "outcome",
+        "actorModuleId",
+        "factOwnerModuleId",
+        "kind",
+        "factId",
+        "previousRecordVersion",
+        "recordVersion",
+        "newState",
+        "operationDigest"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "MEAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "factOwnerModuleId": {
+                "const": "M02"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "factOwnerModuleId": {
+                "const": "M03"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "actorModuleId": {
+                "const": "M02"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "factOwnerModuleId": {
+                "const": "M02"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "actorModuleId": {
+                "const": "M03"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "factOwnerModuleId": {
+                "const": "M03"
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

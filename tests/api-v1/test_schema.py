@@ -56,8 +56,14 @@ def valid(name, value):
             elif total is None or Decimal(str(total))!=sum((Decimal(str(v)) for v in numbers),Decimal(0)):
                 return False
         return True
-    if name in ("FactEnvelope","Correction") and value["kind"]=="MEAL":
+    if name == "FactEnvelope" and value["kind"]=="MEAL":
         return valid("MealPayload",value["payload"])
+    if name == "Correction":
+        if value["newState"]=="VOIDED": return True
+        if utc_key(value["correctionConfirmedAtUtc"]) < utc_key(value["occurredAtUtc"]): return False
+        return value["kind"]!="MEAL" or valid("MealPayload",value["payload"])
+    if name == "CorrectionReceipt":
+        return value["recordVersion"]==value["previousRecordVersion"]+1
     if name == "SubmitFact":
         if utc_key(value["confirmedAtUtc"]) < utc_key(value["occurredAtUtc"]):
             return False
@@ -214,7 +220,7 @@ class ContractTests(unittest.TestCase):
         fact=dict(factId="f",profileId="synthetic",ownerModuleId="M02",kind="MEAL",recordVersion=1,source="synthetic",state="CONFIRMED",occurredAtUtc=t,confirmedAtUtc=t,recordedAtUtc=t,idempotencyKey="k",payload=both)
         self.assertTrue(valid("FactEnvelope",fact))
         self.assertFalse(valid("FactEnvelope",dict(fact,payload=dict(both,carbsG=0.2))))
-        corr=dict(factId="f",expectedRecordVersion=1,requestId="r",kind="MEAL",newState="CONFIRMED",payload=both)
+        corr=dict(factId="f",profileId="synthetic",restoreEpoch=0,expectedRecordVersion=1,requestId="r",kind="MEAL",newState="CONFIRMED",payload=both,occurredAtUtc=t,correctionConfirmedAtUtc=t)
         self.assertTrue(valid("Correction",corr))
         self.assertFalse(valid("Correction",dict(corr,payload=dict(both,carbsG=None))))
 
@@ -233,11 +239,31 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(valid("CgmPayload",dict(p,rawUnit="unknown")))
 
     def test_correction(self):
-        corr=dict(factId="f",expectedRecordVersion=1,requestId="r",kind="MEAL",newState="VOIDED",payload=meal_fixture())
+        t=STAMP["asOfUtc"]
+        corr=dict(factId="f",profileId="synthetic",restoreEpoch=0,expectedRecordVersion=1,requestId="r",kind="MEAL",newState="VOIDED",correctionConfirmedAtUtc=t)
         self.assertTrue(valid("Correction",corr))
-        self.assertFalse(valid("Correction",dict(corr,expectedRecordVersion=0)))
-        self.assertFalse(valid("Correction",dict(corr,kind="CGM")))
-        self.assertFalse(valid("Correction",dict(corr,ownerModuleId="M02")))
+        for change in (dict(expectedRecordVersion=0),dict(kind="CGM"),dict(ownerModuleId="M02"),
+                       dict(payload=meal_fixture()),dict(occurredAtUtc=t),dict(restoreEpoch=-1)):
+            self.assertFalse(valid("Correction",dict(corr,**change)))
+        self.assertFalse(valid("Correction",dict(corr,newState="CONFIRMED")))
+        replace=dict(corr,newState="CONFIRMED",payload=meal_fixture(),occurredAtUtc=t)
+        self.assertTrue(valid("Correction",replace))
+        self.assertFalse(valid("Correction",dict(replace,correctionConfirmedAtUtc="2025-12-31T23:59:59Z")))
+        self.assertFalse(valid("Correction",dict(replace,kind="INJECTION")))
+        self.assertTrue(valid("Correction",dict(replace,kind="INJECTION",payload=dict(amountUnits=1,insulinClass="RAPID",medicationId="synthetic"))))
+    def test_correction_receipt(self):
+        r=dict(requestId="r",profileId="synthetic",restoreEpoch=0,revision=2,outcome="COMMITTED",
+               actorModuleId="M01",factOwnerModuleId="M02",kind="MEAL",factId="f",
+               previousRecordVersion=1,recordVersion=2,newState="VOIDED",operationDigest="a"*64)
+        self.assertTrue(valid("CorrectionReceipt",r))
+        self.assertTrue(valid("CorrectionReceipt",dict(r,actorModuleId="M02")))
+        self.assertTrue(valid("CorrectionReceipt",dict(r,actorModuleId="M03",factOwnerModuleId="M03",kind="INJECTION")))
+        for change in (dict(actorModuleId="M03"),dict(actorModuleId="M04"),dict(factOwnerModuleId="M03"),
+                       dict(recordVersion=1),dict(recordVersion=3),dict(operationDigest="bad"),dict(outcome="DENIED")):
+            self.assertFalse(valid("CorrectionReceipt",dict(r,**change)))
+        q=dict(profileId="synthetic",requestId="r",restoreEpoch=0,operationKind="CORRECT_FACT")
+        self.assertTrue(valid("ReceiptLookup",q))
+        self.assertFalse(valid("ReceiptLookup",{k:v for k,v in q.items() if k!="operationKind"}))
 
     def test_receipt_outcomes(self):
         base=dict(requestId="r",profileId="synthetic",ownerModuleId="M02",payloadDigest="a"*64,
@@ -361,9 +387,9 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(valid("ChangesPage",dict(p,changes=[dict(revision=2,ordinal=-1,fact=self.journal_fact())])))
         self.assertTrue(valid("ChangesPage",dict(p,transferComplete=False,nextCursor="opaque")))
         self.assertFalse(valid("ChangesPage",dict(p,transferComplete=False)))
-        self.assertTrue(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=0)))
-        self.assertFalse(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=-1)))
-        self.assertFalse(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=0,ownerModuleId="M01")))
+        self.assertTrue(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=0,operationKind="CREATE_FACT")))
+        self.assertFalse(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=-1,operationKind="CREATE_FACT")))
+        self.assertFalse(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=0,operationKind="CREATE_FACT",ownerModuleId="M01")))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
