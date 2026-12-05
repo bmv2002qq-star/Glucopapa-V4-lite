@@ -2,7 +2,7 @@ name: G0 private backup proof
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/g0-090-backup, work/g0-093-restore, work/g0-095-restore-guard]
+    branches: [main, work/g0-090-backup, work/g0-093-restore, work/g0-095-restore-guard, work/g0-099-restore-confirmation]
     paths:
       - 'core/domain/android/**'
       - 'core/domain/androidTest/**'
