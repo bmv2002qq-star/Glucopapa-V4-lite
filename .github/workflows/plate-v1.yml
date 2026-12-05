@@ -1,0 +1,25 @@
+name: Plate V1 nutrition recordkeeping proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'modules/m02/domain/**'
+      - 'tests/plate-v1/**'
+      - '.github/workflows/plate-v1.yml'
+permissions:
+  contents: read
+jobs:
+  portion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java tests/plate-v1/PortionLedgerTest.java
+          java -cp "$out" PortionLedgerTest
