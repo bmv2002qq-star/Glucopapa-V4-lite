@@ -20,6 +20,11 @@ public final class ResearchRunner extends Instrumentation{
         var result=new Bundle();Activity a=null;
         try{
             var c=getTargetContext();
+            String ui=args.getString("modelInputUi");
+            if(ui!=null){
+                result.putString("detail",org.glukopapa.v4.lite.research.InputInventoryProof.run(this,c,ui));
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             String mode=args.getString("modelInput");
             if(mode!=null){
                 var request=new Bundle();request.putLong("epoch",0);request.putString("start","2026-01-01T00:00:00Z");request.putString("end","2026-01-01T00:01:00Z");

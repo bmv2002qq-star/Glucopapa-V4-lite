@@ -42,6 +42,11 @@ public final class MainActivity extends Activity {
             getPackageManager().getActivityInfo(settings,0);
             button(root,"Настройки испытательного профиля",()->startActivity(new Intent().setComponent(settings)));
         }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+        var backup=new android.content.ComponentName(this,getPackageName()+".BackupFixtureActivity");
+        try{
+            getPackageManager().getActivityInfo(backup,0);
+            button(root,"Резервная копия испытательной базы",()->startActivity(new Intent().setComponent(backup)));
+        }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
         button(root, "Открыть М01", () -> {
             if (!enabled()) { show("Модуль отключён"); return; }
             if(ModuleInventory.read(this).get(0).status()!=ModuleInventory.Status.INSTALLED){show("Модуль отсутствует или не прошёл проверку");return;}

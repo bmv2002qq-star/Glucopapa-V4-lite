@@ -14,7 +14,16 @@ client(){
 admin seedModelInput
 client m04 disabled initial
 client m05 disabled initial
+ui(){
+  local module="$1" mode="$2" p="org.glukopapa.v4.lite.g0.$1"
+  adb shell am instrument -w -e modelInputUi "$mode" "$p.test/$p.ResearchRunner" | tee "artifacts/evidence/model-ui-$module-$mode.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/model-ui-$module-$mode.txt"
+}
+ui m04 disabled
+ui m05 disabled
 admin enableModelInput
+ui m04 enabled
+ui m05 enabled
 client m04 enabled read
 client m05 enabled read
 client m06 enabled denied
@@ -34,6 +43,8 @@ adb install artifacts/m04.apk
 adb install artifacts/m04-test.apk
 client m04 enabled restored
 admin disableModelInput
+ui m04 disabled
+ui m05 disabled
 client m04 disabled revoked
 client m05 disabled revoked
 admin cleanup

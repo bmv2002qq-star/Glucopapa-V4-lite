@@ -11,6 +11,12 @@ public final class MainActivity extends Activity {
         var root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(32,32,32,32);
         var title=new TextView(this);title.setText("M04 — COB");title.setTextSize(24);root.addView(title);
         var status=new TextView(this);status.setText("Статус: "+ResultStamp.Status.UNKNOWN.name()+"\nНе подтверждены полнота истории еды и версия модели усвоения.\nЧисленный результат недоступен.\nНе для лечения.");root.addView(status);
+        var component=new android.content.ComponentName(this,"org.glukopapa.v4.lite.research.InputInventoryActivity");
+        try{
+            getPackageManager().getActivityInfo(component,0);
+            var button=new android.widget.Button(this);button.setText("Проверить испытательные входы CORE");
+            button.setOnClickListener(v->startActivity(new android.content.Intent().setComponent(component)));root.addView(button);
+        }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
         setContentView(root);
     }
 }
