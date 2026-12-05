@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries><package android:name="org.glukopapa.v4.lite.g0.core"/></queries>
+    <application android:label="ГлюкоПапа V4 Lite — M05 IOB" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <meta-data android:name="glukopapa.apiMin" android:value="1"/>
+        <meta-data android:name="glukopapa.apiMax" android:value="1"/>
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity>
+    </application>
+</manifest>

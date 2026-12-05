@@ -29,3 +29,5 @@
 - 05.12.2026, G0-010 PASS: run 47542951935, job 145745101347, SHA dba346aa69b4718fd9d21a9738b2f12063a11b00; 23/23 групп тестов схемы. Полный рабочий API и доказательства происхождения результата пока открыты. 17/80 = 21,25%, интеграция 3/10.
 
 - 05.12.2026, G0-011: добавлены типизированные Java 17 Metadata/Expected и проверка соответствия метаданных. METADATA_MATCH не означает право на данные, подлинность доказательства или медицинский допуск. Expected должен формироваться CORE независимо; IPC/SQLite пока не подключены. 29 синтетических проверок, результат CI ожидается. Изменение contracts автоматически запускает затронутый Android G0; не запускать его повторно вручную. 17/80 = 21,25%, без прироста.
+
+- G0-079 STAGED: separately installable APK with explicit UNKNOWN / no numerical result, no CORE permission, instrumentation checks actual UI and denied CORE access. No model implementation, no numerical validation, no donor import. Criterion 10 remains open until actual APK launch proof and module functional scope are established.

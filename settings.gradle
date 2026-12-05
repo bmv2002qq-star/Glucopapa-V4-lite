@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = 'GlucopapaV4Lite'
-include ':core', ':modules:m01', ':modules:m02', ':modules:m03', ':contracts'
+include ':core', ':modules:m01', ':modules:m02', ':modules:m03', ':modules:m04', ':modules:m05', ':modules:m06', ':contracts'
