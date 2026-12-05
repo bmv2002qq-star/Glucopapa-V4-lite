@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 def moduleVersion = providers.gradleProperty('moduleVersion').orElse('1').get().toInteger()
-if (!(moduleVersion in [1,2])) throw new GradleException('G0 moduleVersion must be 1 or 2')
+if (!(moduleVersion in [1,2,3])) throw new GradleException('G0 moduleVersion must be 1, 2 or 3')
 android {
     namespace 'org.glukopapa.v4.lite.g0.m01'
     compileSdk 35
@@ -8,6 +8,7 @@ android {
         applicationId 'org.glukopapa.v4.lite.g0.m01'
         minSdk 34
         targetSdk 35
+        manifestPlaceholders = [apiVersion: providers.gradleProperty('probeApi').orElse('1').get()]
         versionCode moduleVersion
         versionName '0.0.' + moduleVersion + '-g0'
         testInstrumentationRunner 'org.glukopapa.v4.lite.g0.m01.ProbeRunner'
