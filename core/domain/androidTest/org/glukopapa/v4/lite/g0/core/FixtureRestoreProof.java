@@ -27,7 +27,7 @@ final class FixtureRestoreProof {
         var old=TypedFixtureProof.meal(P);
         unknown(svc.submit(caller,new FactService.Submit(old.requestId(),P,epoch,old.occurred(),old.confirmed(),old.payload())));
         var corrections=new CorrectionFixtureStore(store);
-        for(long e:new long[]{0,epoch})check(corrections.lookup(Actor.M01,P,new Key(P,Actor.M01,"synthetic-restore-void",e)).equals(new CorrectionFixtureStore.Failure(CorrectionFixtureStore.Code.UNKNOWN_OUTCOME)),"Historical correction denied");
+        for(long e:new long[]{0,epoch})check(corrections.lookup(Actor.M01,P,new org.glukopapa.v4.lite.correction.CorrectionCodec.Key(P,Actor.M01,"synthetic-restore-void",e)).equals(new CorrectionFixtureStore.Failure(CorrectionFixtureStore.Code.UNKNOWN_OUTCOME)),"Historical correction denied");
         check(TypedFixtureProof.count(store,"receipt")==2&&TypedFixtureProof.count(store,"correction_receipt")==1,"Original receipt counts");
         return meal.id()+":"+injection.id();
     }
@@ -43,7 +43,7 @@ final class FixtureRestoreProof {
                 u.append(new Source(P,"synthetic-cgm",true),0,List.of(new Raw("synthetic-r",new BigDecimal("180"),Unit.MG_DL,T,null)),T,false);
                 var settings=new SettingsFixtureStore(store);
                 settings.commit(P,0,0,new SettingsFixtureStore.Values("UTC",null,null,null),T,T,SettingsFixtureStore.Fault.NONE);
-                var req=new Request(new Key(P,Actor.M01,"synthetic-restore-void",0),m.receipt().factId(),Actor.M02,Kind.MEAL,1,State.VOIDED,T.plusSeconds(1),null,null);
+                var req=new Request(new org.glukopapa.v4.lite.correction.CorrectionCodec.Key(P,Actor.M01,"synthetic-restore-void",0),m.receipt().factId(),Actor.M02,Kind.MEAL,1,State.VOIDED,T.plusSeconds(1),null,null);
                 check(new CorrectionFixtureStore(store).correct(Actor.M01,P,req,CorrectionFixtureStore.Fault.NONE) instanceof CorrectionFixtureStore.Committed,"Seed correction");
                 var saved=backup.create(store);check(saved.revision()==5,"Saved revision");
                 settings.commit(P,0,1,new SettingsFixtureStore.Values("Europe/London",null,null,null),T.plusSeconds(2),T.plusSeconds(2),SettingsFixtureStore.Fault.NONE);
