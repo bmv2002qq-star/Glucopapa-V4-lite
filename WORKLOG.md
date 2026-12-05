@@ -399,3 +399,5 @@
 
 ### G0-060 — staged correction schema integrity proof
 - IN_PROGRESS; base SHA 873b91fb9bdb895876adb9c3ad067b5c3775da6f. Test actual CREATE TABLE strings from staged CorrectionFixtureStore against real v2 base and CGM schemas in Python SQLite, FK/check/PK, original receipt join, rollback, reopen, latest head and namespace collision behavior. No claim of Android Java implementation test. Do not edit active CI inputs. Independent CI. Test fixture only.
+
+- 05.12.2026 G0-060: actual staged SQL extracted from Java v2 and correction schema; tests constraints, rollback, original receipt and reopen. Explicit negative demonstrations: cross-table request/revision uniqueness is not guaranteed by DDL alone; reciprocal transactional guard and global snapshot integrity required. This is SQL-only reference, not Java Android runtime. CI pending.

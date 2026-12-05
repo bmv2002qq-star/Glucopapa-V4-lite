@@ -1,0 +1,22 @@
+name: Staged correction SQL integrity proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tests/staged-correction-sql/**'
+      - 'core/correction/android/**'
+      - 'core/domain/android/**'
+      - '.github/workflows/staged-correction-sql.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tests/staged-correction-sql/test_sql.py
