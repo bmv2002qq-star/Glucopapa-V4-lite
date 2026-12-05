@@ -7,15 +7,15 @@ import android.net.Uri;
 import android.os.Bundle;
 import org.glukopapa.v4.lite.contract.Probe;
 public final class ProbeRunner extends Instrumentation {
-    private boolean expectDenied,journal,typedJournal;
+    private boolean expectDenied,journal,typedJournal,correctedJournal;
     private String meal,injection;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); journal="yes".equals(args.getString("journal")); typedJournal="yes".equals(args.getString("typedJournal")); meal=args.getString("meal"); injection=args.getString("injection"); start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); journal="yes".equals(args.getString("journal")); typedJournal="yes".equals(args.getString("typedJournal")); correctedJournal="yes".equals(args.getString("correctedJournal")); meal=args.getString("meal"); injection=args.getString("injection"); start(); }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
             Context context = getTargetContext();
-            if(typedJournal){
-                String detail=TypedJournalProof.run(context,meal,injection);
+            if(typedJournal||correctedJournal){
+                String detail=correctedJournal?TypedJournalProof.corrected(context,meal,injection):TypedJournalProof.run(context,meal,injection);
                 if(expectDenied)throw new IllegalStateException("Unexpected typed journal access");
                 result.putString("detail",detail);
                 result.putString("result","PASS");

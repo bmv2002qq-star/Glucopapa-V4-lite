@@ -42,6 +42,31 @@ final class TypedIpcAdmin {
                         }
                     }
                     return "2 facts; 2 receipts; linked";
+                case "correctJournal":
+                    try(var store=new TypedFixtureStore(c)){
+                        var base=new UnifiedFixture(store).snapshot("synthetic-p1",0);
+                        if(base.revision()!=5)throw new IllegalStateException("Unexpected initial revision");
+                        var meal=base.facts().stream().filter(f->f.kind().equals("MEAL")).findFirst().orElseThrow();
+                        var injection=base.facts().stream().filter(f->f.kind().equals("INJECTION")).findFirst().orElseThrow();
+                        var corrections=new CorrectionFixtureStore(store);
+                        var t=java.time.Instant.parse("2026-01-01T00:02:00Z");
+                        var a=org.glukopapa.v4.lite.correction.CorrectionCodec.Actor.M01;
+                        var req=new org.glukopapa.v4.lite.correction.CorrectionCodec.Request(
+                            new org.glukopapa.v4.lite.correction.CorrectionCodec.Key("synthetic-p1",a,"synthetic-journal-void",0),
+                            meal.id(),org.glukopapa.v4.lite.correction.CorrectionCodec.Actor.M02,org.glukopapa.v4.lite.contract.FactIntent.Kind.MEAL,
+                            1,org.glukopapa.v4.lite.correction.CorrectionCodec.State.VOIDED,t,null,null);
+                        if(!(corrections.correct(a,"synthetic-p1",req,CorrectionFixtureStore.Fault.NONE) instanceof CorrectionFixtureStore.Committed))
+                            throw new IllegalStateException("Journal void failed");
+                        var updated=new org.glukopapa.v4.lite.correction.CorrectionCodec.Request(
+                            new org.glukopapa.v4.lite.correction.CorrectionCodec.Key("synthetic-p1",a,"synthetic-journal-replace",0),
+                            injection.id(),org.glukopapa.v4.lite.correction.CorrectionCodec.Actor.M03,org.glukopapa.v4.lite.contract.FactIntent.Kind.INJECTION,
+                            1,org.glukopapa.v4.lite.correction.CorrectionCodec.State.CONFIRMED,t,injection.occurred(),
+                            new org.glukopapa.v4.lite.correction.CorrectionCodec.Injection(new org.glukopapa.v4.lite.contract.FactCodec.Injection(
+                                injection.injection().medicationId(),injection.injection().insulinClass(),new java.math.BigDecimal("2"),null)));
+                        if(!(corrections.correct(a,"synthetic-p1",updated,CorrectionFixtureStore.Fault.NONE) instanceof CorrectionFixtureStore.Committed))
+                            throw new IllegalStateException("Journal replacement failed");
+                        return "2 corrections; revision 7";
+                    }
                 case "cleanup":
                     if(!prefs.edit().clear().commit())throw new IllegalStateException("Gate cleanup");
                     c.deleteDatabase(TypedFixtureStore.DB);

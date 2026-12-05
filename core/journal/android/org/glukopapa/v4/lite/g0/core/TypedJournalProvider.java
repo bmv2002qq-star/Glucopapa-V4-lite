@@ -14,6 +14,7 @@ import org.glukopapa.v4.lite.security.AccessPolicy;
 /** Debug-only projection of one transactionally consistent synthetic snapshot. */
 public final class TypedJournalProvider extends ContentProvider {
     static final String URI="content://org.glukopapa.v4.lite.g0.core.typedjournal/snapshot";
+    static final String URI_V2=URI+"-v2";
     private static final String PROFILE="synthetic-p1";
     record Row(long revision,Object[] values){}
     static String decimal(BigDecimal n){return n==null?null:n.toPlainString();}
@@ -22,38 +23,39 @@ public final class TypedJournalProvider extends ContentProvider {
         synchronized(RegistryState.class){
             var context=Objects.requireNonNull(getContext());
             ProbeProvider.authorize(context,AccessPolicy.Port.READ_SNAPSHOT);
-            if(!URI.equals(uri.toString())||projection!=null||selection!=null||args!=null||sort!=null)
+            boolean v2=URI_V2.equals(uri.toString());
+            if((!v2&&!URI.equals(uri.toString()))||projection!=null||selection!=null||args!=null||sort!=null)
                 throw new IllegalArgumentException("Unknown typed journal query");
             if(!context.getSharedPreferences(TypedFixtureProvider.PREFS,0).getBoolean("M01",false))
                 throw new SecurityException("Typed journal disabled");
             if(!context.getDatabasePath(TypedFixtureStore.DB).isFile())throw new IllegalStateException("Fixture absent");
             try(var store=new TypedFixtureStore(context)){
                 long epoch=TypedFixtureStore.state(store.getReadableDatabase())[1];
-                // Legacy IPC has no VOIDED state. Fail closed, rather than publish stale facts.
-                var current=new CorrectionFixtureStore(store).current(PROFILE,epoch);
-                if(current.facts().stream().anyMatch(f->f.version()!=1))
+                var snapshot=new CorrectionFixtureStore(store).current(PROFILE,epoch);
+                if(!v2&&snapshot.facts().stream().anyMatch(f->f.version()!=1))
                     throw new IllegalStateException("State-aware journal contract required");
-                var snapshot=new UnifiedFixture(store).snapshot(PROFILE,epoch);
-                if(snapshot.revision()!=current.revision())throw new IllegalStateException("Journal changed during projection");
                 Instant asOf=Instant.now();
                 var rows=new ArrayList<Row>();
                 for(var f:snapshot.facts()){
-                    var m=f.meal();var i=f.injection();
+                    var m=f.payload() instanceof org.glukopapa.v4.lite.correction.CorrectionCodec.Meal x?x.payload():null;
+                    var i=f.payload() instanceof org.glukopapa.v4.lite.correction.CorrectionCodec.Injection x?x.payload():null;
                     rows.add(new Row(f.revision(),new Object[]{f.id(),PROFILE,f.owner(),f.kind(),f.version(),f.occurred().toString(),f.revision(),
                         m==null?null:decimal(m.totals().carbsG()),i==null?null:i.insulinClass().name(),
-                        i==null?null:decimal(i.recordedUnits()),i==null?null:i.mealFactId(),null,null,null,null}));
+                        i==null?null:decimal(i.recordedUnits()),i==null?null:i.mealFactId(),null,null,null,null,f.state().name()}));
                 }
                 for(var entry:snapshot.cgm()){
                     var r=entry.reading();
                     String id="synthetic-cgm:"+r.key().sourceId()+":"+r.key().eventId();
                     rows.add(new Row(entry.revision(),new Object[]{id,PROFILE,"M00","CGM",1L,r.raw().measured().toString(),entry.revision(),
                         null,null,null,null,decimal(r.normalizedMmolL()),r.quality().name(),
-                        CgmIntake.freshness(r,asOf,Duration.ofMinutes(5)).name(),r.key().sourceId()}));
+                        CgmIntake.freshness(r,asOf,Duration.ofMinutes(5)).name(),r.key().sourceId(),"CONFIRMED"}));
                 }
                 rows.sort(Comparator.comparingLong(Row::revision));
-                var out=new MatrixCursor(new String[]{"id","profile","owner","kind","version","occurred","revision","carbs","insulin_class","recorded_units","meal_id","normalized_mmol_l","quality","freshness","source"});
-                for(Row row:rows)out.addRow(row.values());
+                String[] columns={"id","profile","owner","kind","version","occurred","revision","carbs","insulin_class","recorded_units","meal_id","normalized_mmol_l","quality","freshness","source","state"};
+                var out=new MatrixCursor(v2?columns:Arrays.copyOf(columns,15));
+                for(Row row:rows)out.addRow(v2?row.values():Arrays.copyOf(row.values(),15));
                 Bundle extras=new Bundle();
+                if(v2)extras.putInt("schemaVersion",2);
                 extras.putString("profile",PROFILE);extras.putLong("revision",snapshot.revision());extras.putLong("epoch",snapshot.epoch());
                 extras.putString("asOfUtc",asOf.toString());
                 extras.putBoolean("selectionComplete",true);extras.putBoolean("transferComplete",true);

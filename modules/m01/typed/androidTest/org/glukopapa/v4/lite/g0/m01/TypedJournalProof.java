@@ -6,6 +6,20 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import org.glukopapa.v4.lite.journal.JournalReport.*;
 final class TypedJournalProof {
+    static String corrected(Context c,String meal,String injection){
+        var period=new Period(Instant.parse("2025-12-31T00:00:00Z"),Instant.parse("2026-01-02T00:00:00Z"));
+        var s=TypedJournalClient.read(c,period);var r=s.report();
+        var m=r.rows().stream().filter(f->f.id().equals(meal)).findFirst().orElseThrow();
+        var i=r.rows().stream().filter(f->f.id().equals(injection)).findFirst().orElseThrow();
+        if(s.revision()!=7||r.rows().size()!=5||m.version()!=2||m.state()!=State.VOIDED||
+            i.version()!=2||i.state()!=State.CONFIRMED||r.carbsG().knownSum()!=null||r.carbsG().unknownCount()!=0||
+            r.rapidUnits().knownSum().compareTo(new BigDecimal("2"))!=0||s.links().containsKey(injection)||
+            r.validCgmCount()!=1||r.uncertainCgmCount()!=2)throw new IllegalStateException("Corrected journal mismatch");
+        try(var ignored=c.getContentResolver().query(Uri.parse("content://org.glukopapa.v4.lite.g0.core.typedjournal/snapshot"),null,null,null,null)){
+            throw new AssertionError("Legacy journal returned corrected facts without state");
+        }catch(IllegalStateException expected){}
+        return "5 rows; VOIDED excluded from totals; replacement counted once; legacy denied";
+    }
     static String run(Context c,String meal,String injection){
         var period=new Period(Instant.parse("2025-12-31T00:00:00Z"),Instant.parse("2026-01-02T00:00:00Z"));
         var s=TypedJournalClient.read(c,period);var r=s.report();
