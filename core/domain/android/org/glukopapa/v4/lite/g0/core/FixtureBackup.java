@@ -97,10 +97,15 @@ final class FixtureBackup {
             }
         }
     }
-    Stamp verify(TypedFixtureStore store)throws IOException{
+    record Verified(Stamp stamp,Path raw) implements AutoCloseable{
+        @Override public void close()throws IOException{Files.deleteIfExists(raw);}
+    }
+    /** One checked byte sequence, retained only in the private directory until caller closes it. */
+    Verified stageVerified(TypedFixtureStore store)throws IOException{
         synchronized(RegistryState.class){
             byte[] packageBytes=limited(root.resolve(NAME),MAX+512);
             Path raw=Files.createTempFile(root,"verify-",".db");
+            boolean keep=false;
             try(var in=new DataInputStream(new ByteArrayInputStream(packageBytes))){
                 if(in.readInt()!=MAGIC||in.readInt()!=FORMAT||in.readInt()!=SCHEMA)throw new IOException("Backup format");
                 String expected=in.readUTF();
@@ -113,9 +118,12 @@ final class FixtureBackup {
                 Files.write(raw,bytes,StandardOpenOption.TRUNCATE_EXISTING);
                 Stamp stamp=inspect(raw,expected,bytes);
                 if(stamp.revision()!=revision||stamp.epoch()!=epoch)throw new IOException("Backup stamp mismatch");
-                return stamp;
-            }finally{Files.deleteIfExists(raw);}
+                keep=true;return new Verified(stamp,raw);
+            }finally{if(!keep)Files.deleteIfExists(raw);}
         }
+    }
+    Stamp verify(TypedFixtureStore store)throws IOException{
+        try(var staged=stageVerified(store)){return staged.stamp();}
     }
     void cleanup()throws IOException{
         synchronized(RegistryState.class){Files.deleteIfExists(root.resolve(NAME));}
