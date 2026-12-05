@@ -1,0 +1,27 @@
+name: Intent V1 durable metadata proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'modules/shared/recording/**'
+      - 'tests/intent-store-v1/**'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java'
+      - '.github/workflows/intent-store-v1.yml'
+permissions:
+  contents: read
+jobs:
+  store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java modules/shared/recording/src/main/java/org/glukopapa/v4/lite/recording/IntentStore.java tests/intent-store-v1/IntentStoreTest.java
+          java -cp "$out" IntentStoreTest
