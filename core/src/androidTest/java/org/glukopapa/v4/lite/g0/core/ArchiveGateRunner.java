@@ -41,6 +41,11 @@ public final class ArchiveGateRunner extends Instrumentation {
                 result.putString("digest",FixtureBackupProof.run(getTargetContext(),backup));
                 result.putInt("pid",android.os.Process.myPid());result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
+            String restore=args.getString("restore");
+            if(restore!=null){
+                result.putString("digest",FixtureRestoreProof.run(getTargetContext(),restore));
+                result.putInt("pid",android.os.Process.myPid());result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             String settings=args.getString("settings");
             if(settings!=null){
                 result.putString("digest",SettingsFixtureProof.run(getTargetContext(),settings));

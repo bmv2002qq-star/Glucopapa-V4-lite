@@ -71,6 +71,10 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
         }else return false;
         return FactCodec.confirmedDigest(v.key(),v.kind(),draft,v.occurred(),v.confirmed()).equals(v.digest());
     }
+    static boolean historicalRequest(SQLiteDatabase db,String profile,String actor,long epoch,String id){
+        try(var c=db.rawQuery("SELECT 1 FROM receipt WHERE profile=? AND owner=? AND epoch<>? AND request_id=? UNION ALL SELECT 1 FROM correction_receipt WHERE profile=? AND actor=? AND epoch<>? AND request_id=? LIMIT 1",
+            new String[]{profile,actor,Long.toString(epoch),id,profile,actor,Long.toString(epoch),id})){return c.moveToFirst();}
+    }
     private static boolean mealExists(SQLiteDatabase db,FactIntent.Key k,String id){
         try(Cursor c=db.rawQuery("SELECT 1 FROM meal m JOIN fact f ON m.profile=f.profile AND m.id=f.id WHERE m.profile=? AND m.id=? AND f.epoch=? AND f.kind='MEAL' AND f.owner='M02' AND COALESCE((SELECT h.state FROM correction_history h WHERE h.profile=f.profile AND h.id=f.id AND h.epoch=f.epoch ORDER BY h.version DESC LIMIT 1),'CONFIRMED')='CONFIRMED'",
             new String[]{k.profile(),id,Long.toString(k.epoch())})){return c.moveToFirst();}
@@ -82,7 +86,7 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
         db.beginTransaction();
         try{
             long[] s=state(db);
-            if(s[1]!=k.epoch())return error(FactService.Code.UNKNOWN_OUTCOME);
+            if(s[1]!=k.epoch()||historicalRequest(db,k.profile(),k.owner(),k.epoch(),k.requestId()))return error(FactService.Code.UNKNOWN_OUTCOME);
             if(CorrectionFixtureStore.hasCorrectionRequest(db,k.profile(),k.owner(),k.epoch(),k.requestId()))
                 return error(FactService.Code.CONFLICT);
             var previous=prior(db,k);
@@ -115,7 +119,7 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
         if(!scope(k))return error(FactService.Code.DENIED);
         SQLiteDatabase db=getReadableDatabase();db.beginTransaction();
         try{
-            if(state(db)[1]!=k.epoch())return error(FactService.Code.UNKNOWN_OUTCOME);
+            if(state(db)[1]!=k.epoch()||historicalRequest(db,k.profile(),k.owner(),k.epoch(),k.requestId()))return error(FactService.Code.UNKNOWN_OUTCOME);
             var previous=prior(db,k);
             db.setTransactionSuccessful();
             return previous==null?error(FactService.Code.NOT_AVAILABLE):previous;

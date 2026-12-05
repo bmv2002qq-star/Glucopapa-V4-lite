@@ -2,12 +2,14 @@ name: G0 private backup proof
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/g0-090-backup]
+    branches: [main, work/g0-090-backup, work/g0-093-restore]
     paths:
       - 'core/domain/android/**'
       - 'core/domain/androidTest/**'
       - 'core/src/androidTest/**'
       - 'tests/g0-backup.sh'
+      - 'tests/g0-restore.sh'
+      - 'core/correction/android/**'
       - '.github/workflows/g0-backup.yml'
 permissions:
   contents: read
@@ -69,7 +71,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: adb install artifacts/core.apk && adb install artifacts/core-test.apk && bash tests/g0-backup.sh
+          script: adb install artifacts/core.apk && adb install artifacts/core-test.apk && bash tests/g0-backup.sh && bash tests/g0-restore.sh
       - name: Evidence and test APKs
         if: always()
         uses: actions/upload-artifact@v4

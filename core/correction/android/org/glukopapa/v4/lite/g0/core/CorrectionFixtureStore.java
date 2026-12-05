@@ -159,7 +159,7 @@ final class CorrectionFixtureStore {
         var db=store.getWritableDatabase();db.beginTransaction();
         try{
             long[] stamp=TypedFixtureStore.state(db);
-            if(stamp[1]!=k.epoch())return fail(Code.UNKNOWN_OUTCOME);
+            if(stamp[1]!=k.epoch()||TypedFixtureStore.historicalRequest(db,k.profile(),k.actor().name(),k.epoch(),k.requestId()))return fail(Code.UNKNOWN_OUTCOME);
             if(hasCreateRequest(db,k))return fail(Code.CONFLICT);
             Receipt old=prior(db,k);
             if(old!=null)return CorrectionCodec.matches(request,old,stamp[1])?new Committed(old):fail(Code.CONFLICT);
@@ -193,7 +193,7 @@ final class CorrectionFixtureStore {
         if(!scope(k,trustedActor,trustedProfile))return fail(Code.DENIED);
         var db=store.getReadableDatabase();db.beginTransaction();
         try{
-            if(TypedFixtureStore.state(db)[1]!=k.epoch())return fail(Code.UNKNOWN_OUTCOME);
+            if(TypedFixtureStore.state(db)[1]!=k.epoch()||TypedFixtureStore.historicalRequest(db,k.profile(),k.actor().name(),k.epoch(),k.requestId()))return fail(Code.UNKNOWN_OUTCOME);
             Receipt receipt=prior(db,k);db.setTransactionSuccessful();
             return receipt==null?fail(Code.NOT_AVAILABLE):new Committed(receipt);
         }finally{db.endTransaction();}
