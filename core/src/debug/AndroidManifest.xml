@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries><package android:name="com.eveningoutpost.dexdrip"/><package android:name="org.glukopapa.v4.lite.g0.m02"/><package android:name="org.glukopapa.v4.lite.g0.m03"/></queries>
+    <permission android:name="org.glukopapa.v4.lite.g0.core.READ_TEST_MODEL_INPUT" android:protectionLevel="signature"/>
     <application>
+        <provider android:name=".ModelInputProvider" android:authorities="org.glukopapa.v4.lite.g0.core.modelinput" android:exported="true" android:permission="org.glukopapa.v4.lite.g0.core.READ_TEST_MODEL_INPUT" android:grantUriPermissions="false"/>
         <activity android:name=".CgmDashboardActivity" android:exported="false"/>
         <provider android:name=".CorrectionFixtureProvider" android:authorities="org.glukopapa.v4.lite.g0.core.correction" android:exported="true" android:permission="org.glukopapa.v4.lite.g0.core.READ_PROBE" android:grantUriPermissions="false"/>
         <provider android:name=".TypedJournalProvider" android:authorities="org.glukopapa.v4.lite.g0.core.typedjournal" android:exported="true" android:permission="org.glukopapa.v4.lite.g0.core.READ_PROBE" android:grantUriPermissions="false"/>

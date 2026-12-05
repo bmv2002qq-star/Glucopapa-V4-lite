@@ -17,6 +17,22 @@ final class TypedIpcAdmin {
                 case "enable":
                     if(!prefs.edit().putBoolean("M02",mode.equals("enable")).commit())throw new IllegalStateException("Gate update");
                     return mode;
+                case "seedModelInput":
+                    if(!prefs.edit().clear().commit())throw new IllegalStateException("Gate reset");
+                    c.deleteDatabase(TypedFixtureStore.DB);
+                    try(var store=new TypedFixtureStore(c)){
+                        var svc=new org.glukopapa.v4.lite.core.FactService(store);
+                        var meal=(org.glukopapa.v4.lite.core.FactService.Committed)svc.submit(TypedFixtureProof.caller(org.glukopapa.v4.lite.security.AccessPolicy.Module.M02,"synthetic-p1"),TypedFixtureProof.meal("synthetic-p1"));
+                        svc.submit(TypedFixtureProof.caller(org.glukopapa.v4.lite.security.AccessPolicy.Module.M03,"synthetic-p1"),TypedFixtureProof.injection("synthetic-p1",meal.receipt().factId()));
+                        var t=TypedFixtureProof.T;
+                        new SettingsFixtureStore(store).commit("synthetic-p1",0,0,new SettingsFixtureStore.Values("UTC",null,null,null),t,t,SettingsFixtureStore.Fault.NONE);
+                        if(TypedFixtureStore.state(store.getReadableDatabase())[0]!=3)throw new IllegalStateException("Model fixture seed");
+                    }
+                    return "model fixture seeded";
+                case "enableModelInput":
+                case "disableModelInput":
+                    if(!prefs.edit().putBoolean("M04_INPUT",mode.equals("enableModelInput")).putBoolean("M05_INPUT",mode.equals("enableModelInput")).commit())throw new IllegalStateException("Model input gate");
+                    return mode;
                 case "seedChart":
                     c.deleteDatabase(TypedFixtureStore.DB);
                     try(var store=new TypedFixtureStore(c)){
