@@ -54,7 +54,7 @@ jobs:
       - name: Build CORE settings proof
         run: |
           set -euo pipefail
-          mkdir -p artifacts
+          mkdir -p artifacts/evidence
           gradle --no-daemon :core:assembleDebug :core:assembleDebugAndroidTest
           cp core/build/outputs/apk/debug/core-debug.apk artifacts/core.apk
           cp core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk artifacts/core-test.apk
