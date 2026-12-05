@@ -69,11 +69,13 @@ final class FixtureRestore {
                 throw new IllegalStateException("Restore projection");
         }
     }
-    static Stamp restore(TypedFixtureStore store,FixtureBackup backup,long expectedRevision,long expectedEpoch,Fault fault)throws IOException{
-        Objects.requireNonNull(fault);
+    /** Confirmation must identify the exact previously inspected private package. */
+    static Stamp restore(TypedFixtureStore store,FixtureBackup backup,FixtureBackup.Stamp expectedBackup,long expectedRevision,long expectedEpoch,Fault fault)throws IOException{
+        Objects.requireNonNull(fault);Objects.requireNonNull(expectedBackup);
         synchronized(RegistryState.class){
             try(var candidate=backup.stageVerified(store);
                 var source=SQLiteDatabase.openDatabase(candidate.raw().toString(),null,SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)){
+                if(!candidate.stamp().equals(expectedBackup))throw new IllegalStateException("Restore backup changed");
                 var db=store.getWritableDatabase();db.beginTransaction();
                 try{
                     long[] live=TypedFixtureStore.state(db);

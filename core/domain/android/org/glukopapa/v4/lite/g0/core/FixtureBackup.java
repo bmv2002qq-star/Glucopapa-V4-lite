@@ -38,27 +38,29 @@ final class FixtureBackup {
     private static void syncDir(Path p)throws IOException{
         try(var ch=FileChannel.open(p,StandardOpenOption.READ)){ch.force(true);}
     }
-    private static void integrity(SQLiteDatabase db){
+    private static void integrity(SQLiteDatabase db,int expectedVersion){
         try(var c=db.rawQuery("PRAGMA integrity_check",null)){
             if(!c.moveToFirst()||!"ok".equals(c.getString(0))||c.moveToNext())throw new IllegalStateException("Backup integrity");
         }
         try(var c=db.rawQuery("PRAGMA foreign_key_check",null)){
             if(c.moveToFirst())throw new IllegalStateException("Backup foreign keys");
         }
-        if(db.getVersion()!=SCHEMA)throw new IllegalStateException("Backup schema version");
+        if(db.getVersion()!=expectedVersion)throw new IllegalStateException("Backup schema version");
     }
-    private static String schema(SQLiteDatabase db){
+    private static String schema(SQLiteDatabase db){return schema(db,false);}
+    private static String schema(SQLiteDatabase db,boolean legacy){
         StringBuilder result=new StringBuilder();
-        try(var c=db.rawQuery("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name!='android_metadata' ORDER BY type,name",null)){
+        String filter=legacy?" AND tbl_name!='restore_request_guard'":"";
+        try(var c=db.rawQuery("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name!='android_metadata'"+filter+" ORDER BY type,name",null)){
             while(c.moveToNext())for(int i=0;i<4;i++){
                 String s=c.getString(i);result.append(s==null?"-1:":s.length()+":"+s);
             }
         }
         return hex(hash(result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
-    private static Stamp inspect(Path p,String expectedSchema,byte[] bytes){
+    private static Stamp inspect(Path p,String expectedSchema,byte[] bytes,int version){
         try(var db=SQLiteDatabase.openDatabase(p.toString(),null,SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)){
-            integrity(db);
+            integrity(db,version);
             if(!schema(db).equals(expectedSchema))throw new IllegalStateException("Backup schema mismatch");
             long[] state=TypedFixtureStore.state(db);
             if(state[0]<0||state[1]<0||state[0]>9007199254740991L||state[1]>9007199254740991L)throw new IllegalStateException("Backup stamp");
@@ -82,7 +84,7 @@ final class FixtureBackup {
                 String expected=expectedSchema(store);
                 db.execSQL("VACUUM INTO ?",new Object[]{raw.toString()});
                 byte[] bytes=limited(raw,MAX);
-                Stamp stamp=inspect(raw,expected,bytes);
+                Stamp stamp=inspect(raw,expected,bytes,SCHEMA);
                 packed=Files.createTempFile(root,"packed-",".tmp");
                 try(var out=new DataOutputStream(Files.newOutputStream(packed))){
                     out.writeInt(MAGIC);out.writeInt(FORMAT);out.writeInt(SCHEMA);out.writeUTF(expected);
@@ -107,17 +109,30 @@ final class FixtureBackup {
             Path raw=Files.createTempFile(root,"verify-",".db");
             boolean keep=false;
             try(var in=new DataInputStream(new ByteArrayInputStream(packageBytes))){
-                if(in.readInt()!=MAGIC||in.readInt()!=FORMAT||in.readInt()!=SCHEMA)throw new IOException("Backup format");
+                if(in.readInt()!=MAGIC||in.readInt()!=FORMAT)throw new IOException("Backup format");
+                int version=in.readInt();
+                if(version!=4&&version!=SCHEMA)throw new IOException("Unsupported private backup schema version");
                 String expected=in.readUTF();
-                if(!expected.matches("[a-f0-9]{64}")||!expected.equals(expectedSchema(store)))throw new IOException("Backup schema");
+                String trusted=version==4?schema(store.getReadableDatabase(),true):expectedSchema(store);
+                if(!expected.matches("[a-f0-9]{64}")||!expected.equals(trusted))throw new IOException("Backup schema");
                 long revision=in.readLong(),epoch=in.readLong();
                 int size=in.readInt();
                 if(size<1||size>MAX)throw new IOException("Backup length");
                 byte[] digest=in.readNBytes(32),bytes=in.readNBytes(size);
                 if(digest.length!=32||bytes.length!=size||in.read()!=-1||!MessageDigest.isEqual(digest,hash(bytes)))throw new IOException("Backup checksum");
                 Files.write(raw,bytes,StandardOpenOption.TRUNCATE_EXISTING);
-                Stamp stamp=inspect(raw,expected,bytes);
+                Stamp stamp=inspect(raw,expected,bytes,version);
                 if(stamp.revision()!=revision||stamp.epoch()!=epoch)throw new IOException("Backup stamp mismatch");
+                if(version==4){
+                    try(var db=SQLiteDatabase.openDatabase(raw.toString(),null,SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS)){
+                        db.setForeignKeyConstraintsEnabled(true);db.beginTransaction();
+                        try{RestoreRequestGuard.create(db);db.setVersion(SCHEMA);db.setTransactionSuccessful();}
+                        finally{db.endTransaction();}
+                    }
+                    Stamp upgraded=inspect(raw,expectedSchema(store),limited(raw,MAX),SCHEMA);
+                    if(upgraded.revision()!=stamp.revision()||upgraded.epoch()!=stamp.epoch())throw new IOException("Backup migration changed stamp");
+                }
+                // Original package stamp; temporary migrated copy has different bytes.
                 keep=true;return new Verified(stamp,raw);
             }finally{if(!keep)Files.deleteIfExists(raw);}
         }

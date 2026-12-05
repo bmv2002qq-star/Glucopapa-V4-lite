@@ -59,23 +59,33 @@ final class FixtureRestoreProof {
                 var lostReq=new Request(new org.glukopapa.v4.lite.correction.CorrectionCodec.Key(P,Actor.M01,"synthetic-lost-correction",0),lost.receipt().factId(),Actor.M02,Kind.MEAL,1,State.VOIDED,T.plusSeconds(3),null,null);
                 check(new CorrectionFixtureStore(store).correct(Actor.M01,P,lostReq,CorrectionFixtureStore.Fault.NONE) instanceof CorrectionFixtureStore.Committed,"Post-backup correction");
                 check(TypedFixtureProof.count(store,"restore_request_guard")==0,"Guard initially empty");
+                // Swap selected backup for a newer one without changing the live stamp, then require denial.
+                var root=c.getNoBackupFilesDir().toPath().resolve("g0-private-backups/g0-snapshot.gpb");
+                byte[] oldPackage=java.nio.file.Files.readAllBytes(root);
+                var replacement=backup.create(store);
+                check(!replacement.equals(saved),"Different package");
+                try{FixtureRestore.restore(store,backup,saved,8,0,FixtureRestore.Fault.NONE);throw new AssertionError("Changed backup accepted");}
+                catch(IllegalStateException e){check(e.getMessage().equals("Restore backup changed"),"Wrong backup error");}
+                check(TypedFixtureStore.state(store.getReadableDatabase())[0]==8&&TypedFixtureProof.count(store,"restore_request_guard")==0,"No mutation on changed backup");
+                java.nio.file.Files.write(root,oldPackage);
                 var before=new CorrectionFixtureStore(store).current(P,0);
                 var beforeSettings=settings.snapshot(P,0);
                 for(var fault:List.of(FixtureRestore.Fault.AFTER_DELETE,FixtureRestore.Fault.AFTER_COPY,FixtureRestore.Fault.AFTER_STATE)){
-                    try{FixtureRestore.restore(store,backup,8,0,fault);throw new AssertionError("Fault missing");}
+                    try{FixtureRestore.restore(store,backup,saved,8,0,fault);throw new AssertionError("Fault missing");}
                     catch(IllegalStateException e){check(e.getMessage().startsWith("Injected restore"),"Unexpected rollback "+e);}
                     check(new CorrectionFixtureStore(store).current(P,0).equals(before)&&settings.snapshot(P,0).equals(beforeSettings),"Rollback preserved live state");
                     check(TypedFixtureProof.count(store,"restore_request_guard")==0,"Guard rollback");
                 }
-                try{FixtureRestore.restore(store,backup,5,0,FixtureRestore.Fault.NONE);throw new AssertionError("Stale accepted");}catch(IllegalStateException e){check(e.getMessage().contains("stale"),"Wrong stale error");}
-                check(FixtureRestore.restore(store,backup,8,0,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(9,1)),"Restored generation");
+                try{FixtureRestore.restore(store,backup,saved,5,0,FixtureRestore.Fault.NONE);throw new AssertionError("Stale accepted");}catch(IllegalStateException e){check(e.getMessage().contains("stale"),"Wrong stale error");}
+                check(FixtureRestore.restore(store,backup,saved,8,0,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(9,1)),"Restored generation");
                 return verify(store,1,9);
             }
         }
         if("verify".equals(mode)){
             try(var store=new TypedFixtureStore(c)){
+                var saved=backup.verify(store);
                 String id=verify(store,1,9);
-                check(FixtureRestore.restore(store,backup,9,1,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(10,2)),"Repeated restore monotonic");
+                check(FixtureRestore.restore(store,backup,saved,9,1,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(10,2)),"Repeated restore monotonic");
                 check(verify(store,2,10).equals(id),"Repeated restored identity");
                 return id;
             }finally{backup.cleanup();c.deleteDatabase(TypedFixtureStore.DB);}
