@@ -42,6 +42,9 @@ adb uninstall org.glukopapa.v4.lite.g0.m04
 adb install artifacts/m04.apk
 adb install artifacts/m04-test.apk
 client m04 enabled restored
+admin restoreModelInput
+ui m04 restored
+ui m05 restored
 admin disableModelInput
 ui m04 disabled
 ui m05 disabled

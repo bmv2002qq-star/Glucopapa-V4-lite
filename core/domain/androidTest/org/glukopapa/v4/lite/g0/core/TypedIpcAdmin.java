@@ -29,6 +29,15 @@ final class TypedIpcAdmin {
                         if(TypedFixtureStore.state(store.getReadableDatabase())[0]!=3)throw new IllegalStateException("Model fixture seed");
                     }
                     return "model fixture seeded";
+                case "restoreModelInput":
+                    try(var store=new TypedFixtureStore(c)){
+                        var backup=new FixtureBackup(c);var saved=backup.create(store);
+                        try{
+                            var restored=FixtureRestore.restore(store,backup,saved,3,0,FixtureRestore.Fault.NONE);
+                            if(!restored.equals(new FixtureRestore.Stamp(4,1)))throw new IllegalStateException("Model restore stamp");
+                        }finally{backup.cleanup();}
+                    }catch(java.io.IOException e){throw new IllegalStateException(e);}
+                    return "model fixture restored";
                 case "enableModelInput":
                 case "disableModelInput":
                     if(!prefs.edit().putBoolean("M04_INPUT",mode.equals("enableModelInput")).putBoolean("M05_INPUT",mode.equals("enableModelInput")).commit())throw new IllegalStateException("Model input gate");

@@ -256,3 +256,5 @@
 - G0-102 STAGED actual backup Activity instrumentation: create, displayed SHA, cancel with no mutation, stale live confirmation denied, re-inspect and explicit restore, exact resulting epoch/revision/fact, cleanup. Dedicated Android CI requested.
 
 - G0-097–099 integrated five Android CI PASS 47581755064/47581755054/47581755001/47581755124/47581754992. G0-100 PASS 47581504036; G0-101/102 PASS 47581883636. Combined verified backup UI and model metadata UI into main; integrated regression pending. No numerical models or working clinical build.
+
+- G0-104 STAGED separate current-generation metadata-only port for M04/M05, existing strict explicit epoch port retained. No new permission; registry lock serializes private restore, scope/metadata gate unchanged. UI reads fresh epoch from CORE, validates response and shows it; no manual epoch, no automatic write or numerical output. Actual restored-epoch UI proof and revoked access checks pending Android CI.
