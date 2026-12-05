@@ -116,6 +116,9 @@ for mode in prepare lostReceipt recover; do
 done
 test "$(field detail artifacts/evidence/replacement-intent-prepare.txt)" = "$(field detail artifacts/evidence/replacement-intent-lostReceipt.txt)"
 test "$(field detail artifacts/evidence/replacement-intent-prepare.txt)" = "$(field detail artifacts/evidence/replacement-intent-recover.txt)"
+adb shell am instrument -w -e historicalEditor yes -e meal "${replacement%%:*}" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/historical-editor.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/historical-editor.txt
+grep -q 'actual editor cancel; explicit recorded value; unknown preserved; receipt and refresh' artifacts/evidence/historical-editor.txt
 admin cleanup
 adb shell pm clear "$journal"
 client m02 disabled
