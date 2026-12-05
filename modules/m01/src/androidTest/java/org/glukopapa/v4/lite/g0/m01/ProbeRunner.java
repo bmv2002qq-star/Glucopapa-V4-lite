@@ -9,14 +9,14 @@ import org.glukopapa.v4.lite.contract.Probe;
 public final class ProbeRunner extends Instrumentation {
     private boolean expectDenied,journal,typedJournal,correctedJournal,journalUi; 
     private String correction,voidIntent,replacementIntent;
-    private boolean voidUi,correctionDetail,replacementIpc,historicalEditor;
+    private boolean voidUi,correctionDetail,replacementIpc,historicalEditor,uiRecordJournal;
     private String meal,injection;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); journal="yes".equals(args.getString("journal")); typedJournal="yes".equals(args.getString("typedJournal")); correctedJournal="yes".equals(args.getString("correctedJournal")); journalUi="yes".equals(args.getString("journalUi")); correction=args.getString("correction"); voidIntent=args.getString("voidIntent"); replacementIntent=args.getString("replacementIntent"); voidUi="yes".equals(args.getString("voidUi")); correctionDetail="yes".equals(args.getString("correctionDetail")); replacementIpc="yes".equals(args.getString("replacementIpc")); historicalEditor="yes".equals(args.getString("historicalEditor")); meal=args.getString("meal"); injection=args.getString("injection"); start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); journal="yes".equals(args.getString("journal")); typedJournal="yes".equals(args.getString("typedJournal")); correctedJournal="yes".equals(args.getString("correctedJournal")); journalUi="yes".equals(args.getString("journalUi")); correction=args.getString("correction"); voidIntent=args.getString("voidIntent"); replacementIntent=args.getString("replacementIntent"); voidUi="yes".equals(args.getString("voidUi")); correctionDetail="yes".equals(args.getString("correctionDetail")); replacementIpc="yes".equals(args.getString("replacementIpc")); historicalEditor="yes".equals(args.getString("historicalEditor")); uiRecordJournal="yes".equals(args.getString("uiRecordJournal")); meal=args.getString("meal"); injection=args.getString("injection"); start(); }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
             Context context = getTargetContext();
-            if("yes".equals(args.getString("uiRecordJournal"))){
+            if(uiRecordJournal){
                 result.putString("detail",UiRecordJournalProof.run(context,meal,injection));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
