@@ -15,6 +15,8 @@ public final class JournalActivity extends Activity {
     private TextView heading,status,operation;
     private boolean busy,pendingOperation;
     private VoidIntent intents;
+    private android.app.AlertDialog confirmation;
+    android.app.AlertDialog activeConfirmation(){return confirmation;}
     private LinearLayout rows;
     private long generation;
     private boolean visible;
@@ -47,7 +49,7 @@ public final class JournalActivity extends Activity {
         Button b=new Button(this);b.setText(title);b.setOnClickListener(v->action.run());parent.addView(b);
     }
     @Override protected void onStart(){super.onStart();visible=true;exchange(true);load();}
-    @Override protected void onStop(){visible=false;generation++;rows.removeAllViews();status.setText("");super.onStop();}
+    @Override protected void onStop(){visible=false;generation++;if(confirmation!=null)confirmation.dismiss();rows.removeAllViews();status.setText("");super.onStop();}
     @Override protected void onDestroy(){executor.shutdownNow();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle b){b.putString("day",date.toString());super.onSaveInstanceState(b);}
     private void load(){
@@ -80,7 +82,8 @@ public final class JournalActivity extends Activity {
             operation.setText("Сначала завершите сохранённую операцию.");
             return;
         }
-        new android.app.AlertDialog.Builder(this).setTitle("Аннулировать историческую запись?")
+        if(confirmation!=null&&confirmation.isShowing())return;
+        confirmation=new android.app.AlertDialog.Builder(this).setTitle("Аннулировать историческую запись?")
             .setMessage("Запись останется в истории и будет исключена из итогов. Это не отменяет фактически выполненный укол и не является лечебным действием.")
             .setNegativeButton("Отмена",null).setPositiveButton("Аннулировать",(d,w)->{
                 if(busy||pendingOperation||!visible)return;
@@ -91,7 +94,9 @@ public final class JournalActivity extends Activity {
                     catch(RuntimeException e){outcome=new VoidIntent.Outcome("UNKNOWN_OUTCOME",true);}
                     finishOperation(outcome);
                 });
-            }).show();
+            }).create();
+        confirmation.setOnDismissListener(d->confirmation=null);
+        confirmation.show();
     }
     private void exchange(boolean lookup){
         if(busy)return;

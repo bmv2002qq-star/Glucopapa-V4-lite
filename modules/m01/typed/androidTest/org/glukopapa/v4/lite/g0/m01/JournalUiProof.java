@@ -41,19 +41,21 @@ final class JournalUiProof {
     static void click(Instrumentation instr,Activity a,String label){
         instr.runOnMainSync(()->{if(!tap(a.getWindow().getDecorView(),label))throw new AssertionError("Missing button: "+label);});
     }
-    static void dialogClick(Instrumentation instr,String label)throws Exception{
+    static void dialogClick(Instrumentation instr,Activity a,int which,String label)throws Exception{
         long deadline=android.os.SystemClock.uptimeMillis()+10000;
         while(android.os.SystemClock.uptimeMillis()<deadline){
-            var root=instr.getUiAutomation().getRootInActiveWindow();
-            if(root!=null){
-                for(var node:root.findAccessibilityNodeInfosByText(label)){
-                    if(label.contentEquals(node.getText()==null?"":node.getText())&&node.isClickable()&&
-                        node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return;
-                }
-            }
+            var clicked=new java.util.concurrent.atomic.AtomicBoolean();
+            instr.runOnMainSync(()->{
+                var dialog=((JournalActivity)a).activeConfirmation();
+                if(dialog==null||!dialog.isShowing())return;
+                var button=dialog.getButton(which);
+                if(button==null||!button.isEnabled()||!label.equalsIgnoreCase(button.getText().toString()))return;
+                clicked.set(button.performClick());
+            });
+            if(clicked.get()){instr.waitForIdleSync();return;}
             Thread.sleep(100);
         }
-        throw new IllegalStateException("Dialog button unavailable: "+label);
+        throw new IllegalStateException("Actual dialog button unavailable: "+label);
     }
     static String voidUi(Instrumentation instr,Context c,String factId)throws Exception{
         String day=Instant.parse("2026-01-01T00:00:00Z").atZone(ZoneId.systemDefault()).toLocalDate().toString();
@@ -63,10 +65,10 @@ final class JournalUiProof {
             Instant.parse("2025-12-31T00:00:00Z"),Instant.parse("2026-01-02T00:00:00Z"));
         try{
             await(instr,a,"Ревизия 11");
-            click(instr,a,"Аннулировать запись");dialogClick(instr,"Отмена");
+            click(instr,a,"Аннулировать запись");dialogClick(instr,a,android.content.DialogInterface.BUTTON_NEGATIVE,"Отмена");
             if(TypedJournalClient.read(c,period).revision()!=11||new VoidIntent(c).pending()!=null)
                 throw new IllegalStateException("Cancel mutated history");
-            click(instr,a,"Аннулировать запись");dialogClick(instr,"Аннулировать");
+            click(instr,a,"Аннулировать запись");dialogClick(instr,a,android.content.DialogInterface.BUTTON_POSITIVE,"Аннулировать");
             await(instr,a,"Аннулирование подтверждено квитанцией CORE");
             await(instr,a,"Ревизия 12");
             var s=TypedJournalClient.read(c,period);
