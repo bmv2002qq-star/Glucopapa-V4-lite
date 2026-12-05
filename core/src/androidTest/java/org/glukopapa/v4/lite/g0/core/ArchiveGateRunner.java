@@ -24,6 +24,10 @@ public final class ArchiveGateRunner extends Instrumentation {
                 }catch(SecurityException expected){}
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
+            if("yes".equals(args.getString("cgmDashboard"))){
+                result.putString("detail",CgmDashboardProof.run(this,getTargetContext()));
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             String inventory=args.getString("inventory");
             if(inventory!=null){
                 var list=ModuleInventory.read(getTargetContext());

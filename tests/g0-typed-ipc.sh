@@ -53,6 +53,8 @@ admin disable
 client m02 disabled
 admin enable
 admin seedCgm
+adb shell am instrument -w -e cgmDashboard yes "$core_runner" | tee artifacts/evidence/cgm-dashboard.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/cgm-dashboard.txt
 admin verify
 journal=org.glukopapa.v4.lite.g0.m01
 adb shell am instrument -w -e typedJournal yes -e meal "$meal" -e injection "$injection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/typed-journal.txt
