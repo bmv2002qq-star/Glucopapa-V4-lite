@@ -18,6 +18,11 @@ final class TypedJournalProof {
         try(var ignored=c.getContentResolver().query(Uri.parse("content://org.glukopapa.v4.lite.g0.core.typedjournal/snapshot"),null,null,null,null)){
             throw new AssertionError("Legacy journal returned corrected facts without state");
         }catch(IllegalStateException expected){}
+        var screen=JournalDisplay.render(s,java.time.ZoneOffset.UTC);
+        if(screen.rows().size()!=5||screen.rows().stream().filter(JournalDisplay.Line::voided).count()!=1||
+            !screen.rows().stream().anyMatch(x->x.text().contains("АННУЛИРОВАНО"))||
+            !screen.header().contains("Полнота реальной истории не подтверждена"))
+            throw new IllegalStateException("Display projection mismatch");
         return "5 rows; VOIDED excluded from totals; replacement counted once; legacy denied";
     }
     static String run(Context c,String meal,String injection){

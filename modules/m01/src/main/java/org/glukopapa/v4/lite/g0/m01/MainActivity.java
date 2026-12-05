@@ -11,7 +11,17 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         TextView text = new TextView(this);
         text.setPadding(32,32,32,32);
-        setContentView(text);
+        android.widget.LinearLayout root=new android.widget.LinearLayout(this);
+        root.setOrientation(android.widget.LinearLayout.VERTICAL);
+        root.addView(text);
+        var component=new android.content.ComponentName(this,getPackageName()+".JournalActivity");
+        try {
+            getPackageManager().getActivityInfo(component,0);
+            var open=new android.widget.Button(this);open.setText("Журнал записей");
+            open.setOnClickListener(v->startActivity(new android.content.Intent().setComponent(component)));
+            root.addView(open);
+        }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+        setContentView(root);
         try (Cursor c = getContentResolver().query(Uri.parse(Probe.URI),null,null,null,null)) {
             if (c == null || !c.moveToFirst()) throw new IllegalStateException("CORE unavailable");
             text.setText("М01 — G0\nВерсия: " + getPackageManager().getPackageInfo(getPackageName(),0).versionName + "\nМаркер CORE: " + c.getString(0));
