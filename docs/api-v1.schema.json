@@ -1197,6 +1197,221 @@
           }
         }
       ]
+    },
+    "JournalQuery": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "windowStartUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "windowEndUtc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "CGM",
+              "MEAL",
+              "INJECTION"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      "required": [
+        "profileId",
+        "windowStartUtc",
+        "windowEndUtc",
+        "kinds",
+        "pageSize"
+      ],
+      "additionalProperties": false
+    },
+    "PageRequest": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "cursor"
+      ],
+      "additionalProperties": false
+    },
+    "JournalPage": {
+      "type": "object",
+      "properties": {
+        "stamp": {
+          "$ref": "#/$defs/SnapshotStamp"
+        },
+        "coverage": {
+          "$ref": "#/$defs/Coverage"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FactEnvelope"
+          },
+          "maxItems": 500
+        },
+        "nextCursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "stamp",
+        "coverage",
+        "items",
+        "nextCursor"
+      ],
+      "additionalProperties": false
+    },
+    "ChangesRequest": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "afterRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "restoreEpoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      "required": [
+        "profileId",
+        "afterRevision",
+        "restoreEpoch",
+        "pageSize"
+      ],
+      "additionalProperties": false
+    },
+    "ChangesPage": {
+      "type": "object",
+      "properties": {
+        "stamp": {
+          "$ref": "#/$defs/SnapshotStamp"
+        },
+        "afterRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "fact": {
+                "$ref": "#/$defs/FactEnvelope"
+              }
+            },
+            "required": [
+              "revision",
+              "fact"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 500
+        },
+        "nextCursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "stamp",
+        "afterRevision",
+        "changes",
+        "nextCursor"
+      ],
+      "additionalProperties": false
+    },
+    "ReceiptLookup": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "restoreEpoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "requestId",
+        "profileId",
+        "restoreEpoch"
+      ],
+      "additionalProperties": false
     }
   }
 }

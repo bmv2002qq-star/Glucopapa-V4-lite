@@ -35,6 +35,30 @@ def valid(name, value):
         return False
     if name == "Coverage":
         return utc_key(value["windowStartUtc"]) <= utc_key(value["windowEndUtc"])
+    if name == "JournalQuery":
+        return utc_key(value["windowStartUtc"]) < utc_key(value["windowEndUtc"])
+    if name == "JournalPage":
+        stamp, cover, items = value["stamp"], value["coverage"], value["items"]
+        if not valid("Coverage", cover) or utc_key(cover["windowEndUtc"]) > utc_key(stamp["asOfUtc"]):
+            return False
+        if cover["selectionComplete"] != (value["nextCursor"] is None):
+            return False
+        keys = []
+        for item in items:
+            t = utc_key(item["occurredAtUtc"])
+            if item["profileId"] != stamp["profileId"] or not utc_key(cover["windowStartUtc"]) <= t < utc_key(cover["windowEndUtc"]):
+                return False
+            keys.append((t,item["factId"]))
+        return len({i["factId"] for i in items}) == len(items) and keys == sorted(keys)
+    if name == "ChangesPage":
+        stamp, changes = value["stamp"], value["changes"]
+        if value["afterRevision"] > stamp["revision"]:
+            return False
+        revisions = [x["revision"] for x in changes]
+        if revisions != sorted(set(revisions)):
+            return False
+        return all(value["afterRevision"] < x["revision"] <= stamp["revision"] and
+                   x["fact"]["profileId"] == stamp["profileId"] for x in changes)
     if name == "RegistryEntry":
         return value["apiMin"] <= value["apiMax"]
     if name == "ModelResult":
@@ -216,6 +240,53 @@ class ContractTests(unittest.TestCase):
             self.assertFalse(valid("ModelResult",dict(m,**change)))
         self.assertTrue(valid("ModelResult",dict(m,modelId="IOB",unit="U")))
         self.assertTrue(valid("ModelResult",dict(m,modelId="CALC",unit="U",scope="TEST")))
+
+
+    def journal_fact(self, key="f", time="2026-01-01T01:00:00Z"):
+        return dict(factId=key,profileId="synthetic",ownerModuleId="M02",kind="MEAL",recordVersion=1,
+                    source="synthetic",state="CONFIRMED",occurredAtUtc=time,confirmedAtUtc=time,recordedAtUtc=time,
+                    idempotencyKey=key,payload=dict(portion=1,portionUnit="g",carbsG=None))
+
+    def journal_page(self):
+        return dict(stamp=dict(STAMP,asOfUtc="2026-01-02T00:00:00Z"),coverage=COVER,
+                    items=[self.journal_fact("a"),self.journal_fact("b")],nextCursor=None)
+
+    def test_journal_query(self):
+        q=dict(profileId="synthetic",windowStartUtc=COVER["windowStartUtc"],
+               windowEndUtc=COVER["windowEndUtc"],kinds=["CGM","MEAL"],pageSize=500)
+        self.assertTrue(valid("JournalQuery",q))
+        for change in (dict(pageSize=0),dict(pageSize=501),dict(kinds=[]),dict(kinds=["MEAL","MEAL"]),
+                       dict(kinds=["PLAN"]),dict(windowEndUtc=q["windowStartUtc"]),dict(ownerModuleId="M01")):
+            self.assertFalse(valid("JournalQuery",dict(q,**change)))
+        self.assertTrue(valid("PageRequest",dict(cursor="opaque")))
+        for x in ({},dict(cursor=""),dict(cursor="opaque",profileId="other")):
+            self.assertFalse(valid("PageRequest",x))
+
+    def test_journal_page(self):
+        p=self.journal_page()
+        self.assertTrue(valid("JournalPage",p))
+        self.assertFalse(valid("JournalPage",dict(p,items=list(reversed(p["items"])))))
+        self.assertFalse(valid("JournalPage",dict(p,items=[p["items"][0],p["items"][0]])))
+        self.assertFalse(valid("JournalPage",dict(p,items=[dict(p["items"][0],profileId="other")])))
+        self.assertFalse(valid("JournalPage",dict(p,items=[self.journal_fact(time=COVER["windowEndUtc"])])))
+        self.assertFalse(valid("JournalPage",dict(p,nextCursor="opaque")))
+        self.assertTrue(valid("JournalPage",dict(p,coverage=dict(COVER,selectionComplete=False),nextCursor="opaque")))
+        self.assertFalse(valid("JournalPage",dict(p,coverage=dict(COVER,selectionComplete=False))))
+        self.assertTrue(valid("JournalPage",dict(p,items=[])))
+        self.assertEqual(p["coverage"]["realHistoryStatus"],"NOT_PROVEN")
+
+    def test_changes_and_receipt_lookup(self):
+        q=dict(profileId="synthetic",afterRevision=1,restoreEpoch=0,pageSize=1)
+        self.assertTrue(valid("ChangesRequest",q))
+        self.assertFalse(valid("ChangesRequest",dict(q,restoreEpoch=-1)))
+        p=dict(stamp=STAMP,afterRevision=1,changes=[dict(revision=2,fact=self.journal_fact())],nextCursor=None)
+        self.assertTrue(valid("ChangesPage",p))
+        for change in (dict(afterRevision=6),dict(changes=[dict(revision=1,fact=self.journal_fact())]),
+                       dict(changes=[dict(revision=6,fact=self.journal_fact())]),dict(changes=p["changes"]*2)):
+            self.assertFalse(valid("ChangesPage",dict(p,**change)))
+        self.assertTrue(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=0)))
+        self.assertFalse(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=-1)))
+        self.assertFalse(valid("ReceiptLookup",dict(profileId="synthetic",requestId="r",restoreEpoch=0,ownerModuleId="M01")))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
