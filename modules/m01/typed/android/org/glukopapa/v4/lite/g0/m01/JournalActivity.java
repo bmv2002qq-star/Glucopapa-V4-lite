@@ -16,6 +16,8 @@ public final class JournalActivity extends Activity {
     private boolean busy,pendingOperation;
     private VoidIntent intents;
     private android.app.AlertDialog confirmation;
+    private android.app.AlertDialog editor;
+    android.app.AlertDialog activeEditor(){return editor;}
     android.app.AlertDialog activeConfirmation(){return confirmation;}
     private LinearLayout rows;
     private long generation;
@@ -45,11 +47,11 @@ public final class JournalActivity extends Activity {
         root.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         setContentView(root);
     }
-    private void button(LinearLayout parent,String title,Runnable action){
-        Button b=new Button(this);b.setText(title);b.setOnClickListener(v->action.run());parent.addView(b);
+    private Button button(LinearLayout parent,String title,Runnable action){
+        Button b=new Button(this);b.setText(title);b.setOnClickListener(v->action.run());parent.addView(b);return b;
     }
     @Override protected void onStart(){super.onStart();visible=true;exchange(true);load();}
-    @Override protected void onStop(){visible=false;generation++;if(confirmation!=null)confirmation.dismiss();rows.removeAllViews();status.setText("");super.onStop();}
+    @Override protected void onStop(){visible=false;generation++;if(confirmation!=null)confirmation.dismiss();if(editor!=null)editor.dismiss();rows.removeAllViews();status.setText("");super.onStop();}
     @Override protected void onDestroy(){executor.shutdownNow();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle b){b.putString("day",date.toString());super.onSaveInstanceState(b);}
     private void load(){
@@ -67,14 +69,43 @@ public final class JournalActivity extends Activity {
                         var row=view.rows().get(i);
                         add(row.text(),row.voided());
                         var fact=snapshot.report().rows().get(i);
-                        if(!row.voided()&&!(fact.payload() instanceof org.glukopapa.v4.lite.journal.JournalReport.Cgm))
+                        if(!row.voided()&&!(fact.payload() instanceof org.glukopapa.v4.lite.journal.JournalReport.Cgm)){
+                            button(rows,"Исправить запись",()->edit(snapshot,fact)).setTag("edit:"+fact.id());
                             button(rows,"Аннулировать запись",()->confirm(snapshot,fact));
+                        }
                     }
                 });
             }catch(Exception e){runOnUiThread(()->{
                 if(!visible||ticket!=generation||isFinishing())return;
                 rows.removeAllViews();status.setText("Журнал недоступен. Проверьте CORE и разрешения, затем обновите.");
             });}
+        });
+    }
+    private void edit(TypedJournalClient.Snapshot snapshot,org.glukopapa.v4.lite.journal.JournalReport.Fact fact){
+        if(busy||pendingOperation||editor!=null||confirmation!=null)return;
+        long ticket=generation;busy=true;
+        executor.execute(()->{
+            try{
+                var result=CorrectionDetailClient.read(this,fact.id(),snapshot.epoch(),fact.version());
+                runOnUiThread(()->{
+                    busy=false;
+                    if(!visible||ticket!=generation||isFinishing())return;
+                    if(result.detail()==null||result.detail().state()!=org.glukopapa.v4.lite.correction.CorrectionCodec.State.CONFIRMED){
+                        operation.setText("Запись недоступна для исправления: "+result.status());load();return;
+                    }
+                    editor=HistoricalEditor.show(this,result.detail(),draft->{
+                        if(!visible||busy||pendingOperation||ticket!=generation)return;
+                        busy=true;
+                        executor.execute(()->{
+                            VoidIntent.Outcome outcome;
+                            try{intents.prepareReplacement(result.detail(),draft.replacement(),draft.occurred(),Instant.now());outcome=intents.exchange(false);}
+                            catch(RuntimeException e){outcome=new VoidIntent.Outcome("UNKNOWN_OUTCOME",true);}
+                            finishOperation(outcome,true);
+                        });
+                    });
+                    editor.setOnDismissListener(d->editor=null);
+                });
+            }catch(RuntimeException e){runOnUiThread(()->{busy=false;if(visible){operation.setText("Не удалось получить подробности записи");load();}});}
         });
     }
     private void confirm(TypedJournalClient.Snapshot snapshot,org.glukopapa.v4.lite.journal.JournalReport.Fact fact){
@@ -103,18 +134,21 @@ public final class JournalActivity extends Activity {
         busy=true;
         executor.execute(()->{
             VoidIntent.Outcome outcome;
-            try{outcome=intents.exchange(lookup);}catch(RuntimeException e){outcome=new VoidIntent.Outcome("UNKNOWN_OUTCOME",true);}
-            finishOperation(outcome);
+            boolean replacement=false;
+            try{var pending=intents.pending();replacement=pending!=null&&pending.state()==org.glukopapa.v4.lite.correction.CorrectionCodec.State.CONFIRMED;
+                outcome=intents.exchange(lookup);}catch(RuntimeException e){outcome=new VoidIntent.Outcome("UNKNOWN_OUTCOME",true);}
+            finishOperation(outcome,replacement);
         });
     }
-    private void finishOperation(VoidIntent.Outcome outcome){
+    private void finishOperation(VoidIntent.Outcome outcome){finishOperation(outcome,false);}
+    private void finishOperation(VoidIntent.Outcome outcome,boolean replacement){
         runOnUiThread(()->{
             busy=false;
             pendingOperation=outcome.pending();
             if(!visible||isFinishing())return;
             operation.setText(switch(outcome.status()){
                 case "NONE"->"";
-                case "COMMITTED"->"Аннулирование подтверждено квитанцией CORE";
+                case "COMMITTED"->replacement?"Исправление подтверждено квитанцией CORE":"Аннулирование подтверждено квитанцией CORE";
                 default->"Операция не подтверждена: "+outcome.status()+". Проверьте квитанцию; не создавайте новую операцию.";
             });
             if(!"NONE".equals(outcome.status()))load();

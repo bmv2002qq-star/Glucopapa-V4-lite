@@ -24,6 +24,13 @@ public final class ArchiveGateRunner extends Instrumentation {
                 }catch(SecurityException expected){}
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
+            String inventory=args.getString("inventory");
+            if(inventory!=null){
+                var list=ModuleInventory.read(getTargetContext());
+                String states=list.stream().map(e->e.spec().id()+":"+e.status()).collect(java.util.stream.Collectors.joining(","));
+                if(!states.equals(inventory))throw new IllegalStateException("Inventory: "+states);
+                result.putString("detail",states);result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             String correction=args.getString("correction");
             if(correction!=null){
                 result.putString("digest",CorrectionFixtureProof.run(getTargetContext(),correction));

@@ -198,3 +198,5 @@
 - G0-066 PASS API36 run 47562985545. G0-067 published main at 1d09880a507a930add1377432c28253e8c6010fc; CI pending. G0-069 STAGED: same durable single correction intent for VOID and full replacement, backward-compatible void prefs, bounded binary canonical replacement, same request replay and lookup-only recovery; proof intentionally loses receipt and verifies latest timestamp and null nutrient. No real data or treatment control. Replacement editor not yet wired; wait for G0-068 acceptance.
 
 - G0-067 PASS: 47565495102, 47565495087, 47565495122, 47565495166. G0-068 and G0-069 combined for one integration run: replacement IPC plus durable single intent, additionally reject persisted replacement packet with noncanonical or altered declared totals. Acceptance unchanged until Android proof.
+
+- G0-068/069 PASS API36 47566562674 and 47566562448, SQL 47566562468, typed JVM 47566562478, correction codec 47566562488. G0-070/071 combined integration: historical explicit-value editor and trusted module inventory, including actual UI cancellation/commit, retained unknown and link, and installed/absent/foreign inventory proof. No new clinical access. Android CI pending.
