@@ -214,3 +214,5 @@
 - G0-074–076 rerun 47569895774 PASS independent update; 47569895759 compiled and reached historical editor regression, failed missing visible receipt marker before new recording screens. Likely asynchronous OnShow listener race: install custom positive handler synchronously after show, reject stale editor explicitly, add diagnostic detail/receipt/visible text on failure. Root cause not yet confirmed by rerun; no claim of new UI PASS.
 
 - G0-077/078 prepared on latest corrected main: historical synthetic CGM dashboard, source filter, real plot with gaps, stale and missing data status, isolated chart fixture and cleanup. No live CGM or treatment. Main Android rerun still pending.
+
+- G0-074–076 PASS API36 47570796907; independent update PASS 47569895774, durable intent JVM PASS 47569645853. G0-079 PASS 47570935767: M04–M06 separately installed/launched, UNKNOWN only, CORE permission denied, distinct UIDs, CORE unchanged. Combined with G0-077/078 on main; chart runtime pending. Model functions not implemented.
