@@ -68,10 +68,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 12 update proof
+      - name: Android 16 update proof
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 31
+          api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
@@ -80,6 +80,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: g0-apk-and-evidence
+          name: g0-apk-and-evidence-api-36
           path: artifacts/
           if-no-files-found: warn

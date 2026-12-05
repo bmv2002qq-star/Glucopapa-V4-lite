@@ -4,7 +4,7 @@ android {
     compileSdk 35
     defaultConfig {
         applicationId 'org.glukopapa.v4.lite.g0.core'
-        minSdk 31
+        minSdk 34
         targetSdk 35
         versionCode 1
         versionName '0.0.1-g0'
