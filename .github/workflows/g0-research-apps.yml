@@ -2,7 +2,7 @@ name: G0 isolated research APK proof
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/g0-079-research-apks, work/g0-088-model-ipc]
+    branches: [main, work/g0-079-research-apks, work/g0-088-model-ipc, work/g0-092-model-foreign]
     paths:
       - 'modules/m04/**'
       - 'modules/m05/**'
@@ -67,6 +67,13 @@ jobs:
           for module in m04 m05 m06; do
             cp "modules/$module/build/outputs/apk/debug/$module-debug.apk" "artifacts/$module.apk"
             cp "modules/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk" "artifacts/$module-test.apk"
+          done
+          KEYDIR="$(mktemp -d)"
+          trap 'rm -rf "$KEYDIR"' EXIT
+          keytool -genkeypair -keystore "$KEYDIR/foreign.p12" -storetype PKCS12 -storepass testonly -keypass testonly -alias foreign -keyalg RSA -keysize 2048 -validity 30 -dname "CN=G0 synthetic model foreign signer"
+          for apk in m04 m04-test; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KEYDIR/foreign.p12" --ks-pass pass:testonly --key-pass pass:testonly --out "artifacts/$apk-foreign.apk" "artifacts/$apk.apk"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "artifacts/$apk-foreign.apk"
           done
       - name: Enable KVM
         run: |
