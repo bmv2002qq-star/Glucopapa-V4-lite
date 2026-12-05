@@ -272,3 +272,5 @@
 
 ### G0-033 — типизированная граница записи CORE
 - IN_PROGRESS; исходный SHA `e7b88017d0d3a60a7f0e150f20fa6f959a221e5f`. G0-032 run 47551227616 и Android run 47551006070 выполняются. Независимый CORE domain: SubmitFact typed request без owner/digest, trusted caller + AccessPolicy, TEST-only, пересчёт FactCodec, проверка агрегатов тарелки, связанная квитанция/минимальный отказ, lookup только собственной операции, контракт атомарного хранилища и явной связи с едой. Синтетические тесты с fake port, не рабочий write IPC/SQLite. Файлы core/domain/... и tests/fact-service-v1, отдельный CI. Не менять активные Android входы.
+
+- 05.12.2026, G0-033: CORE FactService typed TEST-only boundary, AccessPolicy, привязка owner к trusted registry, независимый пересчёт digest/агрегатов, scoped lookup, отказ без выдачи лишних данных, UNKNOWN при ошибке или несовпадении квитанции. Fake Store проверяет replay/conflict/epoch/явную связь; реальная транзакция, Binder adapter и JSON decode ещё не реализованы. CI ожидается.
