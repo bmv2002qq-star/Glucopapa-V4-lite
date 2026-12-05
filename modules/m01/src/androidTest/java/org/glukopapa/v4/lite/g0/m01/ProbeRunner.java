@@ -7,12 +7,14 @@ import android.net.Uri;
 import android.os.Bundle;
 import org.glukopapa.v4.lite.contract.Probe;
 public final class ProbeRunner extends Instrumentation {
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    private boolean expectDenied;
+    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); start(); }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
             Context context = getTargetContext();
             try (Cursor c = context.getContentResolver().query(Uri.parse(Probe.URI),null,null,null,null)) {
+                if (expectDenied) throw new IllegalStateException("Unexpected access");
                 if (c == null || !c.moveToFirst() || c.getInt(1) != Probe.API) throw new IllegalStateException("Invalid response");
                 String marker = c.getString(0);
                 java.util.UUID.fromString(marker);
@@ -22,6 +24,11 @@ public final class ProbeRunner extends Instrumentation {
                 result.putString("result", "PASS");
             }
             finish(Activity.RESULT_OK, result);
+        } catch (SecurityException e) {
+            result.putString("result", expectDenied ? "PASS" : "FAIL");
+            result.putString("actual","DENIED");
+            result.putString("reason",e.toString());
+            finish(expectDenied ? Activity.RESULT_OK : Activity.RESULT_CANCELED,result);
         } catch (Exception e) {
             result.putString("result","FAIL");
             result.putString("error", e.toString());

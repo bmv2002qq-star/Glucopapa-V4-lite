@@ -27,6 +27,7 @@ gate() {
 gate artifacts/m01-b.apk ACCEPT forward
 gate artifacts/m01-a.apk 'Not a trusted forward update' same
 gate artifacts/core.apk 'Unexpected package' foreign
+gate artifacts/m01-foreign-signer.apk 'Unexpected signer' foreign-signer
 gate artifacts/m01-incompatible.apk 'Incompatible API' incompatible
 adb install -r artifacts/m01-b.apk
 gate artifacts/m01-a.apk 'Not a trusted forward update' downgrade
@@ -43,3 +44,26 @@ a=$(sed -n 's/^INSTRUMENTATION_RESULT: marker=//p' artifacts/evidence/a.txt | tr
 b=$(sed -n 's/^INSTRUMENTATION_RESULT: marker=//p' artifacts/evidence/b.txt | tr -d '\r')
 test -n "$a" && test "$a" = "$b"
 echo 'PASS: A→B, marker unchanged, CORE not updated, shell denied' | tee artifacts/evidence/summary.txt
+
+registry() {
+  adb shell am instrument -w -e registry "$1" "$CORE.test/$CORE.ArchiveGateRunner" | tee "artifacts/evidence/registry-$1.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/registry-$1.txt"
+}
+denied() {
+  adb shell am instrument -w -e expected DENIED "$RUNNER" | tee "artifacts/evidence/$1.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/$1.txt"
+  grep -q 'INSTRUMENTATION_RESULT: actual=DENIED' "artifacts/evidence/$1.txt"
+  grep -q "$2" "artifacts/evidence/$1.txt"
+}
+registry disabled
+denied disabled 'Module not authorized or disabled'
+registry enabled
+adb shell am instrument -w "$RUNNER" | tee artifacts/evidence/re-enabled.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/re-enabled.txt
+c=$(sed -n 's/^INSTRUMENTATION_RESULT: marker=//p' artifacts/evidence/re-enabled.txt | tr -d '\r')
+test "$a" = "$c"
+adb install -r artifacts/m01-incompatible.apk
+denied sideload-incompatible 'Incompatible module API'
+adb shell dumpsys package "$CORE" | grep -E 'versionCode=|firstInstallTime=|lastUpdateTime=' > artifacts/evidence/core-final.txt
+diff -u artifacts/evidence/core-before.txt artifacts/evidence/core-final.txt
+echo 'PASS: registry disable/re-enable, marker retained, incompatible sideload denied' | tee -a artifacts/evidence/summary.txt

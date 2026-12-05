@@ -24,6 +24,14 @@ public final class ProbeProvider extends ContentProvider {
                 || !getContext().getSharedPreferences("registry", 0).getBoolean("m01Enabled", true)) {
             throw new SecurityException("Module not authorized or disabled");
         }
+        try {
+            android.content.pm.ApplicationInfo info = pm.getApplicationInfo(Probe.M01, PackageManager.GET_META_DATA);
+            android.os.Bundle meta = info.metaData;
+            if (meta == null || !Probe.compatible(meta.getInt(Probe.META_MIN, -1), meta.getInt(Probe.META_MAX, -1)))
+                throw new SecurityException("Incompatible module API");
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new SecurityException("Module absent", e);
+        }
     }
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         verify();
