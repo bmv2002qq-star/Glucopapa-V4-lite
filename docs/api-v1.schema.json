@@ -35,7 +35,7 @@
         "asOfUtc": {
           "type": "string",
           "format": "date-time",
-          "pattern": "Z$"
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
         }
       },
       "required": [
@@ -66,12 +66,12 @@
         "windowStartUtc": {
           "type": "string",
           "format": "date-time",
-          "pattern": "Z$"
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
         },
         "windowEndUtc": {
           "type": "string",
           "format": "date-time",
-          "pattern": "Z$"
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
         },
         "reasons": {
           "type": "array",
