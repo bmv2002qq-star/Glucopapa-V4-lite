@@ -1,0 +1,29 @@
+package org.glukopapa.v4.lite.g0.m03;
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+public final class SmokeRunner extends Instrumentation {
+    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    @Override public void onStart(){
+        Bundle result=new Bundle();
+        try{
+            var context=getTargetContext();
+            if(!context.getPackageName().equals("org.glukopapa.v4.lite.g0.m03"))throw new IllegalStateException("Wrong package");
+            if(context.getPackageManager().checkPermission("org.glukopapa.v4.lite.g0.core.READ_PROBE",context.getPackageName())!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                throw new IllegalStateException("Same-signer test permission not granted");
+            for(String uri:new String[]{"content://org.glukopapa.v4.lite.g0.core.probe/marker","content://org.glukopapa.v4.lite.g0.core.synthetic/changes"}){
+                try(Cursor cursor=context.getContentResolver().query(Uri.parse(uri),null,null,null,null)){
+                    throw new IllegalStateException("Unexpected M01 endpoint access");
+                }catch(SecurityException expected){}
+            }
+            result.putString("result","PASS");
+            result.putInt("uid",android.os.Process.myUid());
+            finish(Activity.RESULT_OK,result);
+        }catch(Throwable t){
+            result.putString("result","FAIL");result.putString("reason",t.toString());
+            finish(Activity.RESULT_CANCELED,result);
+        }
+    }
+}

@@ -1,0 +1,3 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="org.glukopapa.v4.lite.g0.core.READ_PROBE"/>
+</manifest>
