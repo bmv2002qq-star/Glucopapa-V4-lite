@@ -228,3 +228,5 @@
 - G0-081 PASS runs 47572249180/47572249163/47572249218. G0-083 run 47572454871 built successfully; unified seed instrumentation PASS, shell failed because artifacts/evidence did not exist. No settings runtime verdict. Create evidence directory before tests and rerun.
 
 - G0-084/085 reconciled on corrected settings branch; explicit model input proof covers empty UNKNOWN, half-open period, basal exclusion, atomic shared revision and settings version, corrected digest, void exclusion, profile isolation and final cleanup. Private CORE input inventory only, not model IPC or numerical computation. Dedicated branch CI requested.
+
+- G0-082–085 PASS 47572857922/47572937402 (API36), published main. G0-086/087 reconciled settings editor and actual Activity proof: blank numeric defaults, invalid input rejection, stored null, external concurrent change CAS, reloaded version, no-op and reload, fixture cleanup. No therapeutic consumption. Branch CI pending.

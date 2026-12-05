@@ -32,6 +32,10 @@ public final class ArchiveGateRunner extends Instrumentation {
                 result.putString("detail",ModelInputProof.run(getTargetContext()));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
+            if("yes".equals(args.getString("settingsUi"))){
+                result.putString("detail",SettingsUiProof.run(this,getTargetContext()));
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             String settings=args.getString("settings");
             if(settings!=null){
                 result.putString("digest",SettingsFixtureProof.run(getTargetContext(),settings));

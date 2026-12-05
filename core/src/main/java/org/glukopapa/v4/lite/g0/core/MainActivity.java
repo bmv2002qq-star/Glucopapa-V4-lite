@@ -37,6 +37,11 @@ public final class MainActivity extends Activity {
             getPackageManager().getActivityInfo(dashboard,0);
             button(root,"График CGM",()->startActivity(new Intent().setComponent(dashboard)));
         }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+        var settings=new android.content.ComponentName(this,getPackageName()+".SettingsFixtureActivity");
+        try{
+            getPackageManager().getActivityInfo(settings,0);
+            button(root,"Настройки испытательного профиля",()->startActivity(new Intent().setComponent(settings)));
+        }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
         button(root, "Открыть М01", () -> {
             if (!enabled()) { show("Модуль отключён"); return; }
             if(ModuleInventory.read(this).get(0).status()!=ModuleInventory.Status.INSTALLED){show("Модуль отсутствует или не прошёл проверку");return;}
