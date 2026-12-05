@@ -9,8 +9,10 @@ import org.glukopapa.v4.lite.contract.FactIntent.Kind;
 import org.glukopapa.v4.lite.correction.CorrectionCodec;
 import org.glukopapa.v4.lite.correction.CorrectionCodec.*;
 import org.glukopapa.v4.lite.journal.JournalReport;
+import org.glukopapa.v4.lite.wire.FactWire;
+import android.util.Base64;
 
-/** One durable synthetic historical void intent. Recovery is lookup-only. */
+/** One durable synthetic historical correction intent (void or replacement). Recovery is lookup-only. */
 final class VoidIntent {
     static final String PREFS="g0_pending_void";
     private static final Uri URI=Uri.parse("content://org.glukopapa.v4.lite.g0.core.correction");
@@ -23,12 +25,26 @@ final class VoidIntent {
     Request pending(){
         synchronized(LOCK){
             if(prefs.getAll().isEmpty())return null;
-            if(!prefs.getAll().keySet().equals(java.util.Set.of("id","epoch","fact","owner","kind","version","time","digest")))
-                throw new IllegalStateException("Invalid pending intent");
+            var fields=prefs.getAll().keySet();
+            var legacy=java.util.Set.of("id","epoch","fact","owner","kind","version","time","digest");
+            var replacementFields=new java.util.HashSet<>(legacy);replacementFields.add("packet");
+            boolean replacing=fields.equals(replacementFields);
+            if(!replacing&&!fields.equals(legacy))throw new IllegalStateException("Invalid pending intent");
             var k=new Key(PROFILE,Actor.M01,prefs.getString("id",null),prefs.getLong("epoch",-1));
+            Instant confirmed=Instant.parse(prefs.getString("time",null));
+            Replacement payload=null;Instant occurred=null;
+            if(replacing){
+                String encoded=prefs.getString("packet","");
+                if(encoded.length()>((FactWire.MAX_PACKET+2)/3)*4)throw new IllegalStateException("Pending packet limit");
+                var decoded=FactWire.decodeRequest(Base64.decode(encoded,Base64.NO_WRAP));
+                if(!(decoded instanceof FactWire.Submit wire)||!k.requestId().equals(wire.requestId())||
+                    !k.profile().equals(wire.profile())||k.epoch()!=wire.epoch()||!confirmed.equals(wire.confirmed()))
+                    throw new IllegalStateException("Pending packet scope");
+                payload=payload(wire.payload());occurred=wire.occurred();
+            }
             var r=new Request(k,prefs.getString("fact",null),Actor.valueOf(prefs.getString("owner",null)),
-                Kind.valueOf(prefs.getString("kind",null)),prefs.getLong("version",-1),State.VOIDED,
-                Instant.parse(prefs.getString("time",null)),null,null);
+                Kind.valueOf(prefs.getString("kind",null)),prefs.getLong("version",-1),replacing?State.CONFIRMED:State.VOIDED,
+                confirmed,occurred,payload);
             if(!CorrectionCodec.digest(r).equals(prefs.getString("digest",null)))throw new IllegalStateException("Pending digest mismatch");
             return r;
         }
@@ -42,18 +58,47 @@ final class VoidIntent {
             boolean meal=fact.payload() instanceof JournalReport.Meal;
             var r=new Request(new Key(profile,Actor.M01,"synthetic-"+UUID.randomUUID(),epoch),fact.id(),
                 meal?Actor.M02:Actor.M03,meal?Kind.MEAL:Kind.INJECTION,fact.version(),State.VOIDED,now,null,null);
-            if(!prefs.edit().putString("id",r.key().requestId()).putLong("epoch",epoch).putString("fact",r.factId())
-                .putString("owner",r.owner().name()).putString("kind",r.kind().name()).putLong("version",r.expectedVersion())
-                .putString("time",now.toString()).putString("digest",CorrectionCodec.digest(r)).commit())
-                throw new IllegalStateException("Pending persistence failed");
-            return r;
+            return persist(r);
         }
     }
-    private static Bundle packet(Request r,boolean lookup){
+    private static Replacement payload(FactWire.Payload p){
+        if(p instanceof FactWire.MealData m)return new Meal(m.meal());
+        if(p instanceof FactWire.InjectionData i)return new Injection(i.injection());
+        throw new IllegalArgumentException("Payload");
+    }
+    private static byte[] replacementPacket(Request r){
+        FactWire.Payload p;
+        if(r.replacement() instanceof Meal m)p=new FactWire.MealData(m.payload(),m.payload().totals());
+        else if(r.replacement() instanceof Injection i)p=new FactWire.InjectionData(i.payload());
+        else throw new IllegalArgumentException("Missing replacement");
+        return FactWire.encodeRequest(new FactWire.Submit(r.key().requestId(),r.key().profile(),r.key().epoch(),
+            r.occurredAt(),r.confirmedAt(),p));
+    }
+    private Request persist(Request r){
+        var edit=prefs.edit().clear().putString("id",r.key().requestId()).putLong("epoch",r.key().epoch()).putString("fact",r.factId())
+            .putString("owner",r.owner().name()).putString("kind",r.kind().name()).putLong("version",r.expectedVersion())
+            .putString("time",r.confirmedAt().toString()).putString("digest",CorrectionCodec.digest(r));
+        if(r.state()==State.CONFIRMED)edit.putString("packet",Base64.encodeToString(replacementPacket(r),Base64.NO_WRAP));
+        if(!edit.commit())throw new IllegalStateException("Pending persistence failed");
+        return r;
+    }
+    Request prepareReplacement(CorrectionDetailClient.Detail d,Replacement payload,Instant occurred,Instant now){
+        synchronized(LOCK){
+            if(pending()!=null)throw new IllegalStateException("Existing pending intent");
+            if(!PROFILE.equals(d.profile())||d.state()!=State.CONFIRMED||!d.factId().matches("synthetic-[A-Za-z0-9_-]{1,100}")||
+                now.isBefore(d.envelope().confirmed())||now.isBefore(occurred))throw new IllegalArgumentException("Historical fact required");
+            var r=new Request(new Key(d.profile(),Actor.M01,"synthetic-"+UUID.randomUUID(),d.epoch()),d.factId(),d.owner(),
+                d.kind(),d.version(),State.CONFIRMED,now,occurred,payload);
+            return persist(r);
+        }
+    }
+    static Bundle packet(Request r,boolean lookup){
         var b=new Bundle();b.putString("requestId",r.key().requestId());b.putLong("epoch",r.key().epoch());
         if(!lookup){
             b.putString("factId",r.factId());b.putString("owner",r.owner().name());b.putString("kind",r.kind().name());
-            b.putLong("expectedVersion",r.expectedVersion());b.putString("confirmedAt",r.confirmedAt().toString());
+            b.putLong("expectedVersion",r.expectedVersion());
+            if(r.state()==State.VOIDED)b.putString("confirmedAt",r.confirmedAt().toString());
+            else b.putByteArray("packet",replacementPacket(r));
         }
         return b;
     }
@@ -71,7 +116,7 @@ final class VoidIntent {
             Request r=pending();
             if(r==null)return new Outcome("NONE",false);
             try{
-                Bundle b=context.getContentResolver().call(URI,lookup?"lookup-v1":"void-v1",null,packet(r,lookup));
+                Bundle b=context.getContentResolver().call(URI,lookup?"lookup-v1":r.state()==State.VOIDED?"void-v1":"replace-v1",null,packet(r,lookup));
                 if(b==null)return new Outcome("UNKNOWN_OUTCOME",true);
                 String status=b.getString("status","");
                 if("COMMITTED".equals(status)){

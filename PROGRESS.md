@@ -194,3 +194,5 @@
 - G0-067 STAGED: version-pinned full historical detail, state and epoch checks; wrong epoch/version denied; no write. Rebased preparation on G0-066 dialog correction; wait for main CI.
 
 - G0-068 STAGED: debug-only historical replacement IPC reuses authenticated correction gate and bounded canonical FactWire; independently validates payload identity, epoch, totals, kind, owner, expected version. Proof covers meal/injection history replacement, wrong totals, repeat, stale version, null preservation and retained link. No real data, no dosing or treatment logic, no user-facing replacement editor. Await G0-067 Android proof before integration.
+
+- G0-066 PASS API36 run 47562985545. G0-067 published main at 1d09880a507a930add1377432c28253e8c6010fc; CI pending. G0-069 STAGED: same durable single correction intent for VOID and full replacement, backward-compatible void prefs, bounded binary canonical replacement, same request replay and lookup-only recovery; proof intentionally loses receipt and verifies latest timestamp and null nutrient. No real data or treatment control. Replacement editor not yet wired; wait for G0-068 acceptance.

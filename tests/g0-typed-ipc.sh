@@ -108,6 +108,14 @@ test -n "$replacement"
 adb shell am instrument -w -e replacementIpc yes -e meal "${replacement%%:*}" -e injection "${replacement#*:}" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/replacement-ipc.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/replacement-ipc.txt
 grep -q 'historical replacements; canonical receipt; replay; stale denied; nulls and links retained' artifacts/evidence/replacement-ipc.txt
+for mode in prepare lostReceipt recover; do
+  adb shell am force-stop "$journal"
+  adb shell am force-stop "$CORE"
+  adb shell am instrument -w -e replacementIntent "$mode" -e meal "${replacement%%:*}" "$journal.test/$journal.ProbeRunner" | tee "artifacts/evidence/replacement-intent-$mode.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/replacement-intent-$mode.txt"
+done
+test "$(field detail artifacts/evidence/replacement-intent-prepare.txt)" = "$(field detail artifacts/evidence/replacement-intent-lostReceipt.txt)"
+test "$(field detail artifacts/evidence/replacement-intent-prepare.txt)" = "$(field detail artifacts/evidence/replacement-intent-recover.txt)"
 admin cleanup
 adb shell pm clear "$journal"
 client m02 disabled
