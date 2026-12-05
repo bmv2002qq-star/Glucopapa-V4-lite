@@ -9,6 +9,9 @@ on:
       - 'modules/m02/build.gradle'
       - 'modules/m03/build.gradle'
       - 'tests/g0-new-apps.sh'
+      - 'tests/g0-typed-ipc.sh'
+      - 'modules/shared/recording/android/**'
+      - 'modules/shared/recording/androidTest/**'
       - '.github/workflows/g0-new-apps.yml'
 permissions:
   contents: read
@@ -55,11 +58,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          gradle --no-daemon :core:assembleDebug :modules:m02:assembleDebug :modules:m02:assembleDebugAndroidTest :modules:m03:assembleDebug :modules:m03:assembleDebugAndroidTest
+          gradle --no-daemon :core:assembleDebug :core:assembleDebugAndroidTest :modules:m02:assembleDebug :modules:m02:assembleDebugAndroidTest :modules:m03:assembleDebug :modules:m03:assembleDebugAndroidTest
           cp core/build/outputs/apk/debug/core-debug.apk artifacts/core.apk
+          cp core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk artifacts/core-test.apk
           for module in m02 m03; do
             cp "modules/$module/build/outputs/apk/debug/$module-debug.apk" "artifacts/$module.apk"
             cp "modules/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk" "artifacts/$module-test.apk"
+          done
+          KEYDIR="$(mktemp -d)"
+          trap 'rm -rf "$KEYDIR"' EXIT
+          keytool -genkeypair -keystore "$KEYDIR/foreign.p12" -storetype PKCS12 -storepass testonly -keypass testonly -alias foreign -keyalg RSA -keysize 2048 -validity 30 -dname "CN=G0 synthetic foreign signer"
+          for apk in m02 m02-test; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KEYDIR/foreign.p12" --ks-pass pass:testonly --key-pass pass:testonly --out "artifacts/$apk-foreign.apk" "artifacts/$apk.apk"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "artifacts/$apk-foreign.apk"
           done
       - name: Enable KVM
         run: |
@@ -73,7 +84,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash tests/g0-new-apps.sh
+          script: bash tests/g0-new-apps.sh && bash tests/g0-typed-ipc.sh
       - name: Evidence and test APKs
         if: always()
         uses: actions/upload-artifact@v4

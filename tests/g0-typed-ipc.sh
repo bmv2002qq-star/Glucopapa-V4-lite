@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+CORE=org.glukopapa.v4.lite.g0.core
+core_runner="$CORE.test/$CORE.ArchiveGateRunner"
+adb install artifacts/core-test.apk
+admin(){
+  adb shell am instrument -w -e typedIpc "$1" "$core_runner" | tee "artifacts/evidence/typed-admin-$1.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/typed-admin-$1.txt"
+}
+client(){
+  local m="$1" mode="$2"; shift 2
+  local p="org.glukopapa.v4.lite.g0.$m"
+  adb shell am instrument -w -e typed "$mode" "$@" "$p.test/$p.SmokeRunner" | tee "artifacts/evidence/$m-$mode.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/$m-$mode.txt"
+}
+field(){ sed -n "s/^INSTRUMENTATION_RESULT: $1=//p" "$2" | tr -d '\r'; }
+client m02 disabled
+admin seed
+client m02 negative
+client m03 negative
+client m02 submit
+meal=$(field detail artifacts/evidence/m02-submit.txt)
+test -n "$meal"
+adb shell am force-stop org.glukopapa.v4.lite.g0.m02
+adb shell am force-stop "$CORE"
+client m02 recover
+test "$meal" = "$(field detail artifacts/evidence/m02-recover.txt)"
+test "$(field pid artifacts/evidence/m02-submit.txt)" != "$(field pid artifacts/evidence/m02-recover.txt)"
+client m03 submit -e link "$meal"
+injection=$(field detail artifacts/evidence/m03-submit.txt)
+test -n "$injection"
+adb shell am force-stop org.glukopapa.v4.lite.g0.m03
+adb shell am force-stop "$CORE"
+client m03 recover
+test "$injection" = "$(field detail artifacts/evidence/m03-recover.txt)"
+test "$(field pid artifacts/evidence/m03-submit.txt)" != "$(field pid artifacts/evidence/m03-recover.txt)"
+admin disable
+client m02 disabled
+admin enable
+admin verify
+p=org.glukopapa.v4.lite.g0.m02
+adb uninstall "$p.test"
+adb uninstall "$p"
+adb install artifacts/m02-foreign.apk
+adb install artifacts/m02-test-foreign.apk
+client m02 denied
+adb uninstall "$p.test"
+adb uninstall "$p"
+adb install artifacts/m02.apk
+adb install artifacts/m02-test.apk
+admin verify
+admin cleanup
+client m02 disabled
+adb shell "run-as $CORE sh -c 'test ! -e databases/g0_typed_fixture.db && test ! -e databases/g0_typed_fixture.db-wal && test ! -e databases/g0_typed_fixture.db-shm && test ! -e databases/g0_typed_fixture.db-journal'"
+adb shell pm clear org.glukopapa.v4.lite.g0.m02
+adb shell pm clear org.glukopapa.v4.lite.g0.m03
+echo 'PASS: real M02/M03 IPC, linked facts, durable intents, scoped denial, foreign signer denial, cleanup'

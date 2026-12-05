@@ -11,6 +11,8 @@ android {
         testInstrumentationRunner 'org.glukopapa.v4.lite.g0.m03.SmokeRunner'
     }
     sourceSets {
+        debug.java.srcDirs += ['../shared/wire/src/main/java', '../shared/recording/android']
+        androidTest.java.srcDir '../shared/recording/androidTest'
         main.java.srcDirs += ['domain/src/main/java', '../shared/recording/src/main/java']
     }
     compileOptions {

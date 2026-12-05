@@ -5,11 +5,19 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 public final class SmokeRunner extends Instrumentation {
-    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    private Bundle args;
+    @Override public void onCreate(Bundle args){super.onCreate(args);this.args=args;start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
             var context=getTargetContext();
+            String mode=args.getString("typed");
+            if(mode!=null){
+                result.putString("detail",org.glukopapa.v4.lite.recording.FixtureClientProof.run(context,"M02",mode,args.getString("link")));
+                result.putString("result","PASS");
+                result.putInt("pid",android.os.Process.myPid());
+                finish(Activity.RESULT_OK,result);return;
+            }
             if(!context.getPackageName().equals("org.glukopapa.v4.lite.g0.m02"))throw new IllegalStateException("Wrong package");
             if(context.getPackageManager().checkPermission("org.glukopapa.v4.lite.g0.core.READ_PROBE",context.getPackageName())!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                 throw new IllegalStateException("Same-signer test permission not granted");

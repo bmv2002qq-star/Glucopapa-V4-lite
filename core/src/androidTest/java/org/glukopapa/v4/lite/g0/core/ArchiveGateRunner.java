@@ -15,6 +15,12 @@ public final class ArchiveGateRunner extends Instrumentation {
         Bundle result=new Bundle();
         File staged=null;
         try {
+            String typedIpc=args.getString("typedIpc");
+            if(typedIpc!=null){
+                result.putString("detail",TypedIpcAdmin.run(getTargetContext(),typedIpc));
+                result.putString("result","PASS");
+                finish(Activity.RESULT_OK,result);return;
+            }
             String typed=args.getString("typed");
             if(typed!=null) {
                 result.putString("digest",TypedFixtureProof.run(getTargetContext(),typed));
