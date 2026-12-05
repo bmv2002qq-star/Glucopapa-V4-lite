@@ -230,3 +230,5 @@
 - G0-084/085 reconciled on corrected settings branch; explicit model input proof covers empty UNKNOWN, half-open period, basal exclusion, atomic shared revision and settings version, corrected digest, void exclusion, profile isolation and final cleanup. Private CORE input inventory only, not model IPC or numerical computation. Dedicated branch CI requested.
 
 - G0-088 STAGED: new dedicated debug-only signature permission for M04/M05 metadata-only input read, exact UID/package/signer/API, model inferred from caller, fixed synthetic profile, default-off per-model gate, strict bounded period, no payload/numeric values, UNKNOWN only. M06 and recording modules not granted permission; no existing READ_PROBE expansion. Runtime IPC proof pending.
+
+- G0-089 STAGED Android IPC proof: default-off M04/M05, enable scoped metadata read (same revision/settings), wrong model extra and wrong epoch rejected, CORE restart, revoke, M06 denied, cleanup. Existing READ_PROBE still denied. Dedicated research branch CI; foreign signer denial covered by signature permission design but explicit new-port foreign APK test remains open. No numeric payload or publication.
