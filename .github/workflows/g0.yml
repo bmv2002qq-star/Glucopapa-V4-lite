@@ -8,6 +8,7 @@ on:
       - 'core/logic/**'
       - 'core/domain/**'
       - 'core/cgm/**'
+      - 'core/chart/**'
       - 'modules/shared/wire/**'
       - 'core/build.gradle'
       - 'modules/m01/src/**'

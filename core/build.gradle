@@ -12,7 +12,7 @@ android {
     }
     sourceSets {
         main.java.srcDir 'logic/src/main/java'
-        debug.java.srcDirs += ['domain/src/main/java', 'domain/android', 'journal/android', 'cgm/src/main/java', 'cgm/android', '../modules/shared/wire/src/main/java']
+        debug.java.srcDirs += ['domain/src/main/java', 'domain/android', 'journal/android', 'cgm/src/main/java', 'cgm/android', 'chart/src/main/java', '../modules/shared/wire/src/main/java']
         androidTest.java.srcDirs += ['domain/androidTest','cgm/androidTest']
     }
     compileOptions {
