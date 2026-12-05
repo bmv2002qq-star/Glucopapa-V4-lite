@@ -1,0 +1,25 @@
+name: Journal V1 independent projection
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'modules/m01/logic/**'
+      - 'tests/journal-v1/**'
+      - '.github/workflows/journal-v1.yml'
+permissions:
+  contents: read
+jobs:
+  projection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" modules/m01/logic/src/main/java/org/glukopapa/v4/lite/journal/JournalProjection.java tests/journal-v1/JournalProjectionTest.java
+          java -cp "$out" JournalProjectionTest
