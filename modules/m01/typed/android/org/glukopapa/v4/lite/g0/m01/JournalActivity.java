@@ -4,7 +4,6 @@ import android.app.DatePickerDialog;
 import android.os.Bundle;
 import android.widget.*;
 import android.view.ViewGroup;
-import android.graphics.Paint;
 import java.time.*;
 import java.util.concurrent.*;
 import org.glukopapa.v4.lite.journal.JournalReport.Period;
@@ -19,7 +18,10 @@ public final class JournalActivity extends Activity {
     private boolean visible;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        date=state==null?LocalDate.now():LocalDate.parse(state.getString("day",LocalDate.now().toString()));
+        // Activity is non-exported, optional initial date is local navigation, never a write.
+        String initial=getIntent().getStringExtra("day");
+        date=state==null?(initial==null?LocalDate.now():LocalDate.parse(initial)):
+            LocalDate.parse(state.getString("day",LocalDate.now().toString()));
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(24,24,24,24);
         heading=new TextView(this);heading.setTextSize(23);root.addView(heading);
         LinearLayout nav=new LinearLayout(this);root.addView(nav);
@@ -61,7 +63,15 @@ public final class JournalActivity extends Activity {
     }
     private void add(String text,boolean voided){
         TextView item=new TextView(this);item.setText(text);item.setTextSize(16);item.setPadding(0,14,0,14);
-        if(voided)item.setPaintFlags(item.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG);
+        if(voided){
+            // Strike only the historical value, never the warning label.
+            int split=text.indexOf('\n');
+            if(split>0){
+                var styled=new android.text.SpannableString(text);
+                styled.setSpan(new android.text.style.StrikethroughSpan(),0,split,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                item.setText(styled);
+            }
+        }
         rows.addView(item);
     }
 }

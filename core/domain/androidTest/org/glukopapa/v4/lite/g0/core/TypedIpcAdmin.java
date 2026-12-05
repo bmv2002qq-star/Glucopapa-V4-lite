@@ -67,6 +67,9 @@ final class TypedIpcAdmin {
                             throw new IllegalStateException("Journal replacement failed");
                         return "2 corrections; revision 7";
                     }
+                case "disableJournal":
+                    if(!prefs.edit().putBoolean("M01",false).commit())throw new IllegalStateException("Journal gate");
+                    return "journal disabled";
                 case "cleanup":
                     if(!prefs.edit().clear().commit())throw new IllegalStateException("Gate cleanup");
                     c.deleteDatabase(TypedFixtureStore.DB);

@@ -62,6 +62,12 @@ adb shell am force-stop "$journal"
 adb shell am instrument -w -e correctedJournal yes -e meal "$meal" -e injection "$injection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/corrected-journal.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/corrected-journal.txt
 grep -q 'VOIDED excluded from totals; replacement counted once; legacy denied' artifacts/evidence/corrected-journal.txt
+adb shell am instrument -w -e journalUi yes "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/journal-ui.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/journal-ui.txt
+grep -q 'actual activity; corrected and voided rows; date navigation; empty day; refresh' artifacts/evidence/journal-ui.txt
+admin disableJournal
+adb shell am instrument -w -e journalUi yes -e expected DENIED "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/journal-ui-denied.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/journal-ui-denied.txt
 admin cleanup
 client m02 disabled
 adb shell "run-as $CORE sh -c 'test ! -e databases/g0_typed_fixture.db && test ! -e databases/g0_typed_fixture.db-wal && test ! -e databases/g0_typed_fixture.db-shm && test ! -e databases/g0_typed_fixture.db-journal'"
