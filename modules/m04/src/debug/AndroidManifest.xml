@@ -1,3 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="org.glukopapa.v4.lite.g0.core.READ_TEST_MODEL_INPUT"/>
+    <application><activity android:name="org.glukopapa.v4.lite.research.InputInventoryActivity" android:exported="false"/></application>
 </manifest>

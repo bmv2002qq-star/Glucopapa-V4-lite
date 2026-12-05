@@ -10,6 +10,10 @@ android {
         versionName '0.0.1-g0'
         testInstrumentationRunner 'org.glukopapa.v4.lite.g0.m04.ResearchRunner'
     }
+    sourceSets {
+        debug.java.srcDir '../shared/research/android'
+        androidTest.java.srcDir '../shared/research/androidTest'
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
