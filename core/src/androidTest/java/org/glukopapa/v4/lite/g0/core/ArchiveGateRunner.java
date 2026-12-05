@@ -15,6 +15,14 @@ public final class ArchiveGateRunner extends Instrumentation {
         Bundle result=new Bundle();
         File staged=null;
         try {
+            String typed=args.getString("typed");
+            if(typed!=null) {
+                result.putString("digest",TypedFixtureProof.run(getTargetContext(),typed));
+                result.putInt("pid",android.os.Process.myPid());
+                result.putString("result","PASS");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             String store=args.getString("store");
             if(store!=null) {
                 result.putString("digest",StoreProof.run(getTargetContext(),store));
