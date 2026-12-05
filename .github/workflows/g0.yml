@@ -10,6 +10,7 @@ on:
       - 'modules/m01/build.gradle'
       - 'contracts/**'
       - 'tests/g0-update.sh'
+      - 'tests/g0-file-ui.py'
       - '*.gradle'
       - 'gradle.properties'
       - '.github/workflows/g0.yml'

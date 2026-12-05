@@ -67,3 +67,19 @@ denied sideload-incompatible 'Incompatible module API'
 adb shell dumpsys package "$CORE" | grep -E 'versionCode=|firstInstallTime=|lastUpdateTime=' > artifacts/evidence/core-final.txt
 diff -u artifacts/evidence/core-before.txt artifacts/evidence/core-final.txt
 echo 'PASS: registry disable/re-enable, marker retained, incompatible sideload denied' | tee -a artifacts/evidence/summary.txt
+
+# Separate fresh M01 installation for real SAF/PackageInstaller test; CORE remains unchanged.
+adb uninstall "$M01.test"
+adb uninstall "$M01"
+adb install artifacts/m01-a.apk
+adb install artifacts/m01-test.apk
+python3 tests/g0-file-ui.py | tee artifacts/evidence/file-ui.txt
+grep -q 'PASS: actual SAF selection' artifacts/evidence/file-ui.txt
+adb shell am instrument -w "$RUNNER" | tee artifacts/evidence/file-ui-probe.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/file-ui-probe.txt
+grep -q 'INSTRUMENTATION_RESULT: moduleVersion=2' artifacts/evidence/file-ui-probe.txt
+d=$(sed -n 's/^INSTRUMENTATION_RESULT: marker=//p' artifacts/evidence/file-ui-probe.txt | tr -d '\r')
+test "$a" = "$d"
+adb shell dumpsys package "$CORE" | grep -E 'versionCode=|firstInstallTime=|lastUpdateTime=' > artifacts/evidence/core-file-final.txt
+diff -u artifacts/evidence/core-before.txt artifacts/evidence/core-file-final.txt
+echo 'PASS: file UI update with CORE unchanged and marker retained' | tee -a artifacts/evidence/summary.txt
