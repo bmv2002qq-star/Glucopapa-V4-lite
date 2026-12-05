@@ -351,3 +351,5 @@
 ### G0-049 — независимая проекция графика CGM
 - G0-047 PASS 15/15 HTTP + 15/15 SGV + 20/20 intake, run 47556103748/job 145786574624, SHA 80822df376d217e70abb273b04b19e25148eb57d. G0-048 Android run 47556259747 IN_PROGRESS.
 - G0-049 IN_PROGRESS; исходный SHA 9de8092068e81a6689d9b999aab6b8a61d7ef365. Independent core/chart: строго один выбранный источник и профиль, UTC interval, отсутствие соединения через пропуски/неизвестные/конфликтные точки, отдельный latest status, без искусственной интерполяции/прогноза. Ограничение графика с явным отказом без усечения, synthetic tests. Не подключать активные Android sourceSet до результата. Ни одной лечебной рекомендации.
+
+- 05.12.2026 G0-049: независимый CgmChart; фильтрация profile/source, полуоткрытый UTC интервал, сохранение канонических точек, разрывы missing interval/unknown/conflicting time, explicit latest quality/freshness, no extrapolation/history proof, max10000 fail-closed. Только synthetic JVM; UI и runtime CGM не подключены. CI pending.
