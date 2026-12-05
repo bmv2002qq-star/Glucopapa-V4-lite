@@ -226,3 +226,5 @@
 - G0-083 STAGED dedicated API36 proof: migrations v1/v2 regression and v3→v4, original receipt, CAS stale rejection, no-op, rollback at both boundaries, future/backdated denial, profile/epoch isolation, immutable history triggers, durable restart digest/PID and final cleanup. Separate CI branch; no effect on current main manager tests.
 
 - G0-081 PASS runs 47572249180/47572249163/47572249218. G0-083 run 47572454871 built successfully; unified seed instrumentation PASS, shell failed because artifacts/evidence did not exist. No settings runtime verdict. Create evidence directory before tests and rerun.
+
+- G0-086 STAGED on settings fix branch: non-exported debug-only editor of TEST settings, no numeric defaults, explicit save, CAS stale handling and reload, background SQLite, lifecycle generation guard, read/write denial when fixture missing, no clinical consumer. Timezone presentation default only. Runtime UI proof still needed, no production access. Separate branch so active migration/model tests remain unchanged.
