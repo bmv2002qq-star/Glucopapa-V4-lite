@@ -2,7 +2,7 @@ name: G0 versioned settings proof
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/g0-082-settings-store]
+    branches: [main, work/g0-082-settings-store, work/g0-085-model-input-proof]
     paths:
       - 'core/domain/android/**'
       - 'core/domain/androidTest/**'
@@ -70,7 +70,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: adb install artifacts/core.apk && adb install artifacts/core-test.apk && bash tests/g0-unified.sh && bash tests/g0-correction.sh && bash tests/g0-settings.sh
+          script: adb install artifacts/core.apk && adb install artifacts/core-test.apk && bash tests/g0-unified.sh && bash tests/g0-correction.sh && bash tests/g0-settings.sh && bash tests/g0-model-input.sh
       - name: Evidence and test APKs
         if: always()
         uses: actions/upload-artifact@v4

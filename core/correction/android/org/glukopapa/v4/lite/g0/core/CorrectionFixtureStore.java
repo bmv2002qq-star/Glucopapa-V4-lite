@@ -111,6 +111,12 @@ final class CorrectionFixtureStore {
     CurrentSnapshot current(String profile,long epoch){
         var db=store.getReadableDatabase();db.beginTransaction();
         try{
+            var snapshot=readCurrent(db,profile,epoch);
+            db.setTransactionSuccessful();return snapshot;
+        }finally{db.endTransaction();}
+    }
+    /** Caller owns transaction; usable for a model input snapshot sharing the settings revision. */
+    static CurrentSnapshot readCurrent(SQLiteDatabase db,String profile,long epoch){
             var base=UnifiedFixture.readBase(db,profile,epoch);
             var rows=new ArrayList<CurrentFact>();var revisions=new HashSet<Long>();
             for(var entry:base.cgm())revisions.add(entry.revision());
@@ -130,9 +136,7 @@ final class CorrectionFixtureStore {
                     h.occurred(),h.confirmed(),payload));
             }
             rows.sort(Comparator.comparingLong(CurrentFact::revision));
-            db.setTransactionSuccessful();
             return new CurrentSnapshot(profile,base.revision(),epoch,List.copyOf(rows),base.cgm());
-        }finally{db.endTransaction();}
     }
     private static boolean replacementAllowed(SQLiteDatabase db,UnifiedFixture.Snapshot base,Replacement p){
         if(p instanceof Meal m){
