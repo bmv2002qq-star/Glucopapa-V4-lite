@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <permission android:name="org.glukopapa.v4.lite.g0.core.READ_PROBE" android:protectionLevel="signature" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <queries><package android:name="org.glukopapa.v4.lite.g0.m01" /><package android:name="org.glukopapa.v4.lite.g0.m02" /><package android:name="org.glukopapa.v4.lite.g0.m03" /></queries>
+    <queries><package android:name="org.glukopapa.v4.lite.g0.m01" /><package android:name="org.glukopapa.v4.lite.g0.m02" /><package android:name="org.glukopapa.v4.lite.g0.m03" /><package android:name="org.glukopapa.v4.lite.g0.m04" /><package android:name="org.glukopapa.v4.lite.g0.m05" /><package android:name="org.glukopapa.v4.lite.g0.m06" /></queries>
     <application android:label="ГлюкоПапа V4 Lite — G0 CORE" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

@@ -9,6 +9,7 @@ on:
       - 'modules/m06/**'
       - 'tests/g0-research-apps.sh'
       - 'settings.gradle'
+      - 'core/src/**'
       - '.github/workflows/g0-research-apps.yml'
 permissions:
   contents: read
@@ -55,8 +56,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          gradle --no-daemon :core:assembleDebug :modules:m04:assembleDebug :modules:m04:assembleDebugAndroidTest :modules:m05:assembleDebug :modules:m05:assembleDebugAndroidTest :modules:m06:assembleDebug :modules:m06:assembleDebugAndroidTest
+          gradle --no-daemon :core:assembleDebug :core:assembleDebugAndroidTest :modules:m01:assembleDebug :modules:m02:assembleDebug :modules:m03:assembleDebug :modules:m04:assembleDebug :modules:m04:assembleDebugAndroidTest :modules:m05:assembleDebug :modules:m05:assembleDebugAndroidTest :modules:m06:assembleDebug :modules:m06:assembleDebugAndroidTest
           cp core/build/outputs/apk/debug/core-debug.apk artifacts/core.apk
+          cp core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk artifacts/core-test.apk
+          for module in m01 m02 m03; do
+            cp "modules/$module/build/outputs/apk/debug/$module-debug.apk" "artifacts/$module.apk"
+          done
           for module in m04 m05 m06; do
             cp "modules/$module/build/outputs/apk/debug/$module-debug.apk" "artifacts/$module.apk"
             cp "modules/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk" "artifacts/$module-test.apk"

@@ -80,7 +80,7 @@ public final class MainActivity extends Activity {
                 int index=ModuleInventory.SPECS.indexOf(e.spec());
                 if(index>0)button(inventory,"Установить / обновить "+e.spec().id()+" из APK",()->pickModule(index));
                 if(e.status()==ModuleInventory.Status.INSTALLED&&!e.spec().id().equals("M01")){
-                    var warning=new TextView(this);warning.setText("Испытательный модуль; рабочий доступ не подтверждён");inventory.addView(warning);
+                    var warning=new TextView(this);warning.setText(index>=3?"Исследовательский каркас: численный результат недоступен":"Испытательный модуль; рабочий доступ не подтверждён");inventory.addView(warning);
                     button(inventory,"Открыть "+e.spec().id(),()->{
                         var current=ModuleInventory.read(this).stream().filter(x->x.spec().equals(e.spec())).findFirst().orElseThrow();
                         if(current.status()!=ModuleInventory.Status.INSTALLED){show("Модуль недоступен");refresh();return;}

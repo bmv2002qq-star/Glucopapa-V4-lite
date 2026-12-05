@@ -21,7 +21,7 @@ inventory(){
   adb shell am instrument -w -e inventory "$1" "$core_runner" | tee "artifacts/evidence/inventory-$2.txt"
   grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/inventory-$2.txt"
 }
-inventory 'M01:INSTALLED,M02:INSTALLED,M03:INSTALLED' trusted
+inventory 'M01:INSTALLED,M02:INSTALLED,M03:INSTALLED,M04:ABSENT,M05:ABSENT,M06:ABSENT' trusted
 moduleGate(){
   adb push "$1" /data/local/tmp/g0-candidate.apk
   adb shell "am instrument -w -e expected '$2' -e expectedPackage '$3' $core_runner" | tee "artifacts/evidence/module-gate-$4.txt"
@@ -61,13 +61,13 @@ grep -q '5 unified records; linked facts; CGM quality preserved; writer denied' 
 p=org.glukopapa.v4.lite.g0.m02
 adb uninstall "$p.test"
 adb uninstall "$p"
-inventory 'M01:INSTALLED,M02:ABSENT,M03:INSTALLED' absent
+inventory 'M01:INSTALLED,M02:ABSENT,M03:INSTALLED,M04:ABSENT,M05:ABSENT,M06:ABSENT' absent
 moduleGate artifacts/m02.apk ACCEPT org.glukopapa.v4.lite.g0.m02 absent-m02
 moduleGate artifacts/m02-foreign.apk 'Unexpected signer' org.glukopapa.v4.lite.g0.m02 foreign-m02
 adb install artifacts/m02-foreign.apk
 adb install artifacts/m02-test-foreign.apk
 client m02 denied
-inventory 'M01:INSTALLED,M02:UNTRUSTED,M03:INSTALLED' foreign
+inventory 'M01:INSTALLED,M02:UNTRUSTED,M03:INSTALLED,M04:ABSENT,M05:ABSENT,M06:ABSENT' foreign
 adb uninstall "$p.test"
 adb uninstall "$p"
 # Reinstall through actual module picker; CORE must keep the earlier facts and installation stamp.
@@ -78,12 +78,12 @@ adb install artifacts/m02-test.apk
 p3=org.glukopapa.v4.lite.g0.m03
 adb uninstall "$p3.test"
 adb uninstall "$p3"
-inventory 'M01:INSTALLED,M02:INSTALLED,M03:ABSENT' absent-m03
+inventory 'M01:INSTALLED,M02:INSTALLED,M03:ABSENT,M04:ABSENT,M05:ABSENT,M06:ABSENT' absent-m03
 moduleGate artifacts/m03.apk ACCEPT "$p3" absent-m03
 python3 tests/g0-file-ui.py --module m03 --apk artifacts/m03.apk --version 1 | tee artifacts/evidence/file-ui-m03.txt
 grep -q 'PASS: actual SAF selection and Android confirmation installed M03 v1' artifacts/evidence/file-ui-m03.txt
 adb install artifacts/m03-test.apk
-inventory 'M01:INSTALLED,M02:INSTALLED,M03:INSTALLED' restored
+inventory 'M01:INSTALLED,M02:INSTALLED,M03:INSTALLED,M04:ABSENT,M05:ABSENT,M06:ABSENT' restored
 adb shell dumpsys package "$CORE" | grep -E 'versionCode=|firstInstallTime=|lastUpdateTime=' > artifacts/evidence/module-core-after.txt
 diff -u artifacts/evidence/module-core-before.txt artifacts/evidence/module-core-after.txt
 admin verify

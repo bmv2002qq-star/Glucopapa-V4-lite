@@ -14,7 +14,10 @@ final class ModuleInventory{
     static final List<Spec> SPECS=List.of(
         new Spec("M01","Журнал",Probe.M01),
         new Spec("M02","Моя тарелка","org.glukopapa.v4.lite.g0.m02"),
-        new Spec("M03","Инсулин","org.glukopapa.v4.lite.g0.m03"));
+        new Spec("M03","Инсулин","org.glukopapa.v4.lite.g0.m03"),
+        new Spec("M04","COB","org.glukopapa.v4.lite.g0.m04"),
+        new Spec("M05","IOB","org.glukopapa.v4.lite.g0.m05"),
+        new Spec("M06","Калькулятор","org.glukopapa.v4.lite.g0.m06"));
     static List<Entry> read(Context context){
         var pm=context.getPackageManager();
         var out=new ArrayList<Entry>();
