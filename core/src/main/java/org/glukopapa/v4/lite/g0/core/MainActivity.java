@@ -23,6 +23,7 @@ public final class MainActivity extends Activity {
     private static final int PICK = 42;
     private static final long MAX_APK = 32L * 1024 * 1024;
     private TextView status;
+    private LinearLayout inventory;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
@@ -32,6 +33,7 @@ public final class MainActivity extends Activity {
         root.addView(status);
         button(root, "Открыть М01", () -> {
             if (!enabled()) { show("Модуль отключён"); return; }
+            if(ModuleInventory.read(this).get(0).status()!=ModuleInventory.Status.INSTALLED){show("Модуль отсутствует или не прошёл проверку");return;}
             Intent intent = getPackageManager().getLaunchIntentForPackage(Probe.M01);
             if (intent == null) show("М01 не установлен"); else startActivity(intent);
         });
@@ -50,7 +52,9 @@ public final class MainActivity extends Activity {
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             startActivityForResult(intent, PICK);
         });
-        setContentView(root);
+        inventory=new LinearLayout(this);inventory.setOrientation(LinearLayout.VERTICAL);root.addView(inventory);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(root);
+        setContentView(scroll);
         refresh();
     }
     private void button(LinearLayout root, String label, Runnable action) {
@@ -61,6 +65,23 @@ public final class MainActivity extends Activity {
     private void show(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
     private void refresh() {
         if (status == null) return;
+        if(inventory!=null){
+            inventory.removeAllViews();
+            var heading=new TextView(this);heading.setText("Установленные модули");heading.setTextSize(22);inventory.addView(heading);
+            for(var e:ModuleInventory.read(this)){
+                var line=new TextView(this);line.setPadding(0,12,0,4);
+                line.setText(e.spec().id()+" · "+e.spec().title()+"\n"+ModuleInventory.label(e));inventory.addView(line);
+                if(e.status()==ModuleInventory.Status.INSTALLED&&!e.spec().id().equals("M01")){
+                    var warning=new TextView(this);warning.setText("Испытательный модуль; рабочий доступ не подтверждён");inventory.addView(warning);
+                    button(inventory,"Открыть "+e.spec().id(),()->{
+                        var current=ModuleInventory.read(this).stream().filter(x->x.spec().equals(e.spec())).findFirst().orElseThrow();
+                        if(current.status()!=ModuleInventory.Status.INSTALLED){show("Модуль недоступен");refresh();return;}
+                        var intent=getPackageManager().getLaunchIntentForPackage(e.spec().pkg());
+                        if(intent==null)show("Экран модуля недоступен");else startActivity(intent);
+                    });
+                }
+            }
+        }
         String version = "не установлен";
         try {
             PackageInfo info = getPackageManager().getPackageInfo(Probe.M01, 0);

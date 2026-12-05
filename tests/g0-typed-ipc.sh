@@ -17,6 +17,11 @@ client(){
 }
 field(){ sed -n "s/^INSTRUMENTATION_RESULT: $1=//p" "$2" | tr -d '\r'; }
 client m02 disabled
+inventory(){
+  adb shell am instrument -w -e inventory "$1" "$core_runner" | tee "artifacts/evidence/inventory-$2.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/inventory-$2.txt"
+}
+inventory 'M01:INSTALLED,M02:INSTALLED,M03:INSTALLED' trusted
 admin seed
 client m02 negative
 client m03 negative
@@ -48,9 +53,11 @@ grep -q '5 unified records; linked facts; CGM quality preserved; writer denied' 
 p=org.glukopapa.v4.lite.g0.m02
 adb uninstall "$p.test"
 adb uninstall "$p"
+inventory 'M01:INSTALLED,M02:ABSENT,M03:INSTALLED' absent
 adb install artifacts/m02-foreign.apk
 adb install artifacts/m02-test-foreign.apk
 client m02 denied
+inventory 'M01:INSTALLED,M02:UNTRUSTED,M03:INSTALLED' foreign
 adb uninstall "$p.test"
 adb uninstall "$p"
 adb install artifacts/m02.apk
