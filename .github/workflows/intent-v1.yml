@@ -1,0 +1,26 @@
+name: Fact intent V1 recordkeeping proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java'
+      - 'modules/m03/domain/**'
+      - 'tests/intent-v1/**'
+      - '.github/workflows/intent-v1.yml'
+permissions:
+  contents: read
+jobs:
+  intent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java modules/m03/domain/src/main/java/org/glukopapa/v4/lite/injection/InjectionRecord.java tests/intent-v1/FactIntentTest.java
+          java -cp "$out" FactIntentTest
