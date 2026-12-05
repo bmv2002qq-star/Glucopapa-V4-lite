@@ -24,6 +24,12 @@ public final class ArchiveGateRunner extends Instrumentation {
                 }catch(SecurityException expected){}
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
+            String correction=args.getString("correction");
+            if(correction!=null){
+                result.putString("digest",CorrectionFixtureProof.run(getTargetContext(),correction));
+                result.putInt("pid",android.os.Process.myPid());
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             String unified=args.getString("unified");
             if(unified!=null){
                 result.putString("digest",UnifiedFixtureProof.run(getTargetContext(),unified));

@@ -33,6 +33,19 @@ final class UnifiedFixtureProof{
         check(u.snapshot(P,0).equals(s),"No change");
         return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(s.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
+    /** Reconstruct the pre-correction synthetic schema for migration tests only. */
+    static void removeCorrectionSchema(android.database.sqlite.SQLiteDatabase db){
+        var names=new java.util.ArrayList<String>();
+        try(var cursor=db.rawQuery("SELECT name FROM sqlite_master WHERE type='trigger'",null)){
+            while(cursor.moveToNext())names.add(cursor.getString(0));
+        }
+        for(String name:names){
+            if(!name.matches("[A-Za-z0-9_]+"))throw new IllegalStateException("Unexpected trigger name");
+            db.execSQL("DROP TRIGGER "+name);
+        }
+        db.execSQL("DROP TABLE correction_receipt");
+        db.execSQL("DROP TABLE correction_history");
+    }
     static String run(Context c,String mode)throws Exception{
         if("seed".equals(mode)){
             c.deleteDatabase(TypedFixtureStore.DB);
@@ -40,11 +53,11 @@ final class UnifiedFixtureProof{
             Committed old;
             try(var store=new TypedFixtureStore(c)){
                 old=(Committed)new FactService(store).submit(TypedFixtureProof.caller(Module.M02,P),TypedFixtureProof.meal(P));
-                var db=store.getWritableDatabase();db.execSQL("DROP TABLE cgm_reading");db.setVersion(1);
+                var db=store.getWritableDatabase();removeCorrectionSchema(db);db.execSQL("DROP TABLE cgm_reading");db.setVersion(1);
             }
             try(var store=new TypedFixtureStore(c)){
                 var svc=new FactService(store);var u=new UnifiedFixture(store);
-                check(store.getWritableDatabase().getVersion()==2&&u.snapshot(P,0).revision()==1,"Migration");
+                check(store.getWritableDatabase().getVersion()==3&&u.snapshot(P,0).revision()==1,"Migration");
                 check(svc.lookup(TypedFixtureProof.caller(Module.M02,P),new Lookup("synthetic-meal",P,0)).equals(old),"Migration receipt");
                 try{u.append(SRC,0,List.of(raw("one","180")),T,true);throw new AssertionError("No rollback");}
                 catch(IllegalStateException e){check("Injected unified rollback".equals(e.getMessage()),"Wrong failure");}

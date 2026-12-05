@@ -12,8 +12,8 @@ android {
     }
     sourceSets {
         main.java.srcDir 'logic/src/main/java'
-        debug.java.srcDirs += ['domain/src/main/java', 'domain/android', 'journal/android', 'cgm/src/main/java', 'cgm/android', 'chart/src/main/java', 'source/src/main/java', 'source/android', '../modules/shared/wire/src/main/java']
-        androidTest.java.srcDirs += ['domain/androidTest','cgm/androidTest']
+        debug.java.srcDirs += ['domain/src/main/java', 'domain/android', 'journal/android', 'cgm/src/main/java', 'cgm/android', 'chart/src/main/java', 'source/src/main/java', 'source/android', 'correction/android', 'correction/src/main/java', '../modules/shared/wire/src/main/java']
+        androidTest.java.srcDirs += ['domain/androidTest','cgm/androidTest','correction/androidTest']
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

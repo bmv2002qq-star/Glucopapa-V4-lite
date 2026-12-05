@@ -29,7 +29,12 @@ public final class TypedJournalProvider extends ContentProvider {
             if(!context.getDatabasePath(TypedFixtureStore.DB).isFile())throw new IllegalStateException("Fixture absent");
             try(var store=new TypedFixtureStore(context)){
                 long epoch=TypedFixtureStore.state(store.getReadableDatabase())[1];
+                // Legacy IPC has no VOIDED state. Fail closed, rather than publish stale facts.
+                var current=new CorrectionFixtureStore(store).current(PROFILE,epoch);
+                if(current.facts().stream().anyMatch(f->f.version()!=1))
+                    throw new IllegalStateException("State-aware journal contract required");
                 var snapshot=new UnifiedFixture(store).snapshot(PROFILE,epoch);
+                if(snapshot.revision()!=current.revision())throw new IllegalStateException("Journal changed during projection");
                 Instant asOf=Instant.now();
                 var rows=new ArrayList<Row>();
                 for(var f:snapshot.facts()){

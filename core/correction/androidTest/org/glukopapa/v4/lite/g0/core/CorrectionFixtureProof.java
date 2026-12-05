@@ -21,6 +21,14 @@ final class CorrectionFixtureProof{
             try(var store=new TypedFixtureStore(c)){
                 var svc=new FactService(store);
                 var old=(FactService.Committed)svc.submit(TypedFixtureProof.caller(Module.M02,P),TypedFixtureProof.meal(P));
+                // Reconstruct the exact v2 synthetic schema, preserving the existing fact and receipt.
+                var db=store.getWritableDatabase();UnifiedFixtureProof.removeCorrectionSchema(db);db.setVersion(2);
+            }
+            try(var store=new TypedFixtureStore(c)){
+                var svc=new FactService(store);
+                check(store.getWritableDatabase().getVersion()==3,"v2 migration");
+                var old=(FactService.Committed)svc.lookup(TypedFixtureProof.caller(Module.M02,P),new Lookup("synthetic-meal",P,0));
+                check(old.receipt().version()==1&&old.revision()==1,"Migration original receipt");
                 var req=voidMeal(old.receipt().factId());
                 var corrections=new CorrectionFixtureStore(store);
                 for(Fault fault:new Fault[]{Fault.AFTER_HISTORY,Fault.AFTER_RECEIPT}){
@@ -34,6 +42,13 @@ final class CorrectionFixtureProof{
                 check(corrections.correct(Actor.M01,P,req,Fault.NONE).equals(done),"Replay");
                 check(corrections.correct(Actor.M03,P,req,Fault.NONE).equals(new Failure(CorrectionFixtureStore.Code.DENIED)),"Wrong actor");
                 check(svc.lookup(TypedFixtureProof.caller(Module.M02,P),new Lookup("synthetic-meal",P,0)).equals(old),"Original receipt");
+                var current=corrections.current(P,0);
+                check(current.revision()==2&&current.facts().size()==1&&current.facts().get(0).state()==State.VOIDED&&current.facts().get(0).version()==2,"Current void projection");
+                var rejected=svc.submit(TypedFixtureProof.caller(Module.M03,P),TypedFixtureProof.injection(P,old.receipt().factId()));
+                TypedFixtureProof.err(rejected,FactService.Code.INVALID_INPUT);
+                var conflictKey=new Key(P,Actor.M02,"synthetic-meal",0);
+                var conflictReq=new Request(conflictKey,old.receipt().factId(),Actor.M02,Kind.MEAL,2,State.VOIDED,C,null,null);
+                check(corrections.correct(Actor.M02,P,conflictReq,Fault.NONE).equals(new Failure(CorrectionFixtureStore.Code.CONFLICT)),"Create namespace conflict");
                 return done.receipt().operationDigest();
             }
         }
@@ -45,6 +60,7 @@ final class CorrectionFixtureProof{
                 check(corrections.correct(Actor.M01,P,voidMeal(original.receipt().factId()),Fault.NONE).equals(done),"Durable replay");
                 check(original.receipt().version()==1&&done.receipt().version()==2,"Original immutable");
                 check(TypedFixtureStore.state(store.getReadableDatabase())[0]==2,"No duplicates");
+                check(corrections.current(P,0).facts().get(0).state()==State.VOIDED,"Durable current projection");
                 return done.receipt().operationDigest();
             }finally{c.deleteDatabase(TypedFixtureStore.DB);}
         }

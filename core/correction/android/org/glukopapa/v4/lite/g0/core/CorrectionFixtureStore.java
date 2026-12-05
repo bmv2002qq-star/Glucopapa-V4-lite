@@ -9,9 +9,9 @@ import org.glukopapa.v4.lite.correction.CorrectionCodec;
 import org.glukopapa.v4.lite.correction.CorrectionCodec.*;
 import org.glukopapa.v4.lite.wire.FactWire;
 
-/** Staged TEST-only append-only correction store. No external endpoint.
- * Authorization context must originate in CORE; activation requires reciprocal create collision
- * checking, migration, and latest-version projection in UnifiedFixture.
+/** TEST-only append-only correction store. No external endpoint.
+ * Authorization context must originate in CORE. Current projection is internal until
+ * a state-aware external journal contract is implemented and verified.
  */
 final class CorrectionFixtureStore {
     private static final long MAX=9007199254740991L;
@@ -80,8 +80,13 @@ final class CorrectionFixtureStore {
                     throw new IllegalStateException("History identity");
                 byte[] payload=c.getBlob(7);
                 var decoded=FactWire.decodeRequest(payload);
-                if(!(decoded instanceof FactWire.Submit s)||!s.profile().equals(base.profile())||s.epoch()!=base.epoch()||
-                    !s.occurred().equals(Instant.parse(c.getString(5))))throw new IllegalStateException("History payload identity");
+                if(!(decoded instanceof FactWire.Submit s)||!s.requestId().equals("synthetic-history")||!s.profile().equals(base.profile())||s.epoch()!=base.epoch()||
+                    !s.occurred().equals(Instant.parse(c.getString(5)))||
+                    s.confirmed().isAfter(Instant.parse(c.getString(6)))||
+                    ("CONFIRMED".equals(c.getString(4))&&!s.confirmed().equals(Instant.parse(c.getString(6))))||
+                    ("MEAL".equals(c.getString(1))&&!(s.payload() instanceof FactWire.MealData))||
+                    ("INJECTION".equals(c.getString(1))&&!(s.payload() instanceof FactWire.InjectionData)))
+                    throw new IllegalStateException("History payload identity");
                 return new Head(id,Actor.valueOf(c.getString(0)),Kind.valueOf(c.getString(1)),c.getLong(2),c.getLong(3),
                     State.valueOf(c.getString(4)),Instant.parse(c.getString(5)),Instant.parse(c.getString(6)),payload);
             }
@@ -89,6 +94,37 @@ final class CorrectionFixtureStore {
         Replacement p=original.meal()!=null?new Meal(original.meal()):new Injection(original.injection());
         return new Head(id,Actor.valueOf(original.owner()),Kind.valueOf(original.kind()),original.version(),original.revision(),
             State.CONFIRMED,original.occurred(),original.confirmed(),encodePayload(base.profile(),base.epoch(),original.occurred(),original.confirmed(),p));
+    }
+    record CurrentFact(String id,Actor owner,Kind kind,long version,long revision,State state,
+                       Instant occurred,Instant confirmed,Replacement payload){}
+    record CurrentSnapshot(String profile,long revision,long epoch,List<CurrentFact> facts,
+                           List<UnifiedFixture.CgmEntry> cgm){}
+    /** Internal projection only; callers must not treat a VOIDED row as an active fact. */
+    CurrentSnapshot current(String profile,long epoch){
+        var db=store.getReadableDatabase();db.beginTransaction();
+        try{
+            var base=UnifiedFixture.readBase(db,profile,epoch);
+            var rows=new ArrayList<CurrentFact>();var revisions=new HashSet<Long>();
+            for(var entry:base.cgm())revisions.add(entry.revision());
+            for(var fact:base.facts()){
+                Head h=latest(db,base,fact.id());
+                if(h==null||h.revision()<1||h.revision()>base.revision()||!revisions.add(h.revision()))
+                    throw new IllegalStateException("Current revision integrity");
+                var envelope=(FactWire.Submit)FactWire.decodeRequest(h.payload());
+                Replacement payload;
+                if(envelope.payload() instanceof FactWire.MealData m){
+                    if(!m.meal().totals().equals(m.declaredTotals()))
+                        throw new IllegalStateException("History meal totals");
+                    payload=new Meal(m.meal());
+                }else if(envelope.payload() instanceof FactWire.InjectionData i)payload=new Injection(i.injection());
+                else throw new IllegalStateException("History kind");
+                rows.add(new CurrentFact(h.id(),h.owner(),h.kind(),h.version(),h.revision(),h.state(),
+                    h.occurred(),h.confirmed(),payload));
+            }
+            rows.sort(Comparator.comparingLong(CurrentFact::revision));
+            db.setTransactionSuccessful();
+            return new CurrentSnapshot(profile,base.revision(),epoch,List.copyOf(rows),base.cgm());
+        }finally{db.endTransaction();}
     }
     private static boolean replacementAllowed(SQLiteDatabase db,UnifiedFixture.Snapshot base,Replacement p){
         if(p instanceof Meal m){
@@ -115,7 +151,7 @@ final class CorrectionFixtureStore {
             if(hasCreateRequest(db,k))return fail(Code.CONFLICT);
             Receipt old=prior(db,k);
             if(old!=null)return CorrectionCodec.matches(request,old,stamp[1])?new Committed(old):fail(Code.CONFLICT);
-            var base=new UnifiedFixture(store).snapshot(k.profile(),k.epoch());
+            var base=UnifiedFixture.readBase(db,k.profile(),k.epoch());
             Head h=latest(db,base,request.factId());
             if(h==null||h.owner()!=request.owner()||h.kind()!=request.kind())return fail(Code.DENIED);
             if(h.version()!=request.expectedVersion()||h.state()!=State.CONFIRMED||stamp[0]>=MAX)return fail(Code.CONFLICT);

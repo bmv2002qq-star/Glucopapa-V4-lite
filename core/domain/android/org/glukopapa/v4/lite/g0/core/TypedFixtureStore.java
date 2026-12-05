@@ -17,7 +17,7 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
     enum Fault { NONE, AFTER_FACT, AFTER_RECEIPT }
     private final Fault fault;
     TypedFixtureStore(Context c){this(c,Fault.NONE);}
-    TypedFixtureStore(Context c,Fault fault){super(c,DB,null,2);this.fault=fault;}
+    TypedFixtureStore(Context c,Fault fault){super(c,DB,null,3);this.fault=fault;}
     @Override public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL CHECK(revision>=0),epoch INTEGER NOT NULL CHECK(epoch>=0))");
@@ -28,9 +28,11 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
         db.execSQL("CREATE TABLE injection(profile TEXT NOT NULL,id TEXT NOT NULL,medication TEXT NOT NULL,insulin_class TEXT NOT NULL,recorded_units TEXT NOT NULL,meal_id TEXT,PRIMARY KEY(profile,id),FOREIGN KEY(profile,id) REFERENCES fact(profile,id),FOREIGN KEY(profile,meal_id) REFERENCES meal(profile,id))");
         db.execSQL("CREATE TABLE receipt(profile TEXT NOT NULL,owner TEXT NOT NULL,epoch INTEGER NOT NULL,request_id TEXT NOT NULL,digest TEXT NOT NULL,fact_id TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(profile,owner,epoch,request_id),FOREIGN KEY(profile,fact_id) REFERENCES fact(profile,id))");
         UnifiedFixture.createCgmTable(db);
+        CorrectionFixtureStore.createTables(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db,int old,int next){
-        if(old==1&&next==2){UnifiedFixture.createCgmTable(db);return;}
+        if(old==1&&next>=2){UnifiedFixture.createCgmTable(db);old=2;}
+        if(old==2&&next==3){CorrectionFixtureStore.createTables(db);return;}
         throw new IllegalStateException("Unsupported fixture migration");
     }
     private static FactService.Error error(FactService.Code c){return new FactService.Error(c);}
@@ -68,7 +70,7 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
         return FactCodec.confirmedDigest(v.key(),v.kind(),draft,v.occurred(),v.confirmed()).equals(v.digest());
     }
     private static boolean mealExists(SQLiteDatabase db,FactIntent.Key k,String id){
-        try(Cursor c=db.rawQuery("SELECT 1 FROM meal m JOIN fact f ON m.profile=f.profile AND m.id=f.id WHERE m.profile=? AND m.id=? AND f.epoch=? AND f.kind='MEAL' AND f.owner='M02'",
+        try(Cursor c=db.rawQuery("SELECT 1 FROM meal m JOIN fact f ON m.profile=f.profile AND m.id=f.id WHERE m.profile=? AND m.id=? AND f.epoch=? AND f.kind='MEAL' AND f.owner='M02' AND COALESCE((SELECT h.state FROM correction_history h WHERE h.profile=f.profile AND h.id=f.id AND h.epoch=f.epoch ORDER BY h.version DESC LIMIT 1),'CONFIRMED')='CONFIRMED'",
             new String[]{k.profile(),id,Long.toString(k.epoch())})){return c.moveToFirst();}
     }
     @Override public FactService.Response commit(FactService.Validated v){
@@ -79,6 +81,8 @@ final class TypedFixtureStore extends SQLiteOpenHelper implements FactService.St
         try{
             long[] s=state(db);
             if(s[1]!=k.epoch())return error(FactService.Code.UNKNOWN_OUTCOME);
+            if(CorrectionFixtureStore.hasCorrectionRequest(db,k.profile(),k.owner(),k.epoch(),k.requestId()))
+                return error(FactService.Code.CONFLICT);
             var previous=prior(db,k);
             if(previous!=null)return previous.receipt().digest().equals(v.digest())?previous:error(FactService.Code.CONFLICT);
             if(s[0]>=MAX)throw new IllegalStateException("Revision exhausted");

@@ -76,6 +76,14 @@ final class UnifiedFixture {
         if(!profile(p))throw new IllegalArgumentException("Fixture profile");
         var db=store.getReadableDatabase();db.beginTransaction();
         try{
+            Snapshot result=readBase(db,p,expectedEpoch);
+            db.setTransactionSuccessful();
+            return result;
+        }finally{db.endTransaction();}
+    }
+    /** Caller owns the same transaction; never nest a second transaction in a correction. */
+    static Snapshot readBase(SQLiteDatabase db,String p,long expectedEpoch){
+            if(!profile(p))throw new IllegalArgumentException("Fixture profile");
             long[] stamp=TypedFixtureStore.state(db);
             if(stamp[1]!=expectedEpoch)throw new EpochChanged();
             var facts=new ArrayList<FactEntry>();var readings=new ArrayList<CgmEntry>();var revisions=new HashSet<Long>();
@@ -99,8 +107,6 @@ final class UnifiedFixture {
                     readings.add(new CgmEntry(rev,CgmFixtureStore.row(c)));
                 }
             }
-            db.setTransactionSuccessful();
             return new Snapshot(p,stamp[0],stamp[1],List.copyOf(facts),List.copyOf(readings),false);
-        }finally{db.endTransaction();}
     }
 }
