@@ -210,3 +210,5 @@
 - G0-076 STAGED: actual M02/M03 screen output verified through versioned M01 journal after CORE/M01 restart; two facts, explicit link and revision 20, no duplicate. Form blocks repeated submission even after Activity state recreation; conservative lock on ambiguous interrupted form. Existing emulator-only cleanup clears all three module stores and CORE synthetic DB. Runtime proof pending.
 
 - G0-072/073 PASS 47568735936/47568735938. G0-074–076 initial CI: durable intent JVM 47569645853 PASS; both Android builds failed compileDebugAndroidTestJavaWithJavac due to ProbeRunner args scope (47569645833/47569645850). Fixed by copying argument in onCreate like existing proof modes; Android rerun required.
+
+- G0-074–076 rerun 47569895774 PASS independent update; 47569895759 compiled and reached historical editor regression, failed missing visible receipt marker before new recording screens. Likely asynchronous OnShow listener race: install custom positive handler synchronously after show, reject stale editor explicitly, add diagnostic detail/receipt/visible text on failure. Root cause not yet confirmed by rerun; no claim of new UI PASS.

@@ -94,7 +94,10 @@ public final class JournalActivity extends Activity {
                         operation.setText("Запись недоступна для исправления: "+result.status());load();return;
                     }
                     editor=HistoricalEditor.show(this,result.detail(),draft->{
-                        if(!visible||busy||pendingOperation||ticket!=generation)return;
+                        if(!visible||busy||pendingOperation||ticket!=generation){
+                            operation.setText("Исправление не отправлено: экран или запись изменились.");
+                            throw new IllegalStateException("Editor no longer active");
+                        }
                         busy=true;
                         executor.execute(()->{
                             VoidIntent.Outcome outcome;
@@ -109,7 +112,7 @@ public final class JournalActivity extends Activity {
         });
     }
     private void confirm(TypedJournalClient.Snapshot snapshot,org.glukopapa.v4.lite.journal.JournalReport.Fact fact){
-        if(busy||pendingOperation){
+        if(busy||pendingOperation||editor!=null){
             operation.setText("Сначала завершите сохранённую операцию.");
             return;
         }

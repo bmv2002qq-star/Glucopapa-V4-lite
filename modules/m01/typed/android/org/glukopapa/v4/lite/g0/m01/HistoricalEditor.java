@@ -54,7 +54,9 @@ final class HistoricalEditor {
         EditText recordedUnits=units;var scroll=new ScrollView(a);scroll.addView(body);
         var dialog=new AlertDialog.Builder(a).setTitle("Исправить историческую запись").setView(scroll)
             .setNegativeButton("Отмена",null).setPositiveButton("Сохранить исправление",null).create();
-        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+        dialog.show();
+        // Install synchronously before exposing the dialog to its caller; OnShow is dispatched asynchronously.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
             try{
                 Instant occurred=Instant.parse(time.getText().toString().trim());
                 if(occurred.isAfter(Instant.now()))throw new IllegalArgumentException("Событие не может быть в будущем");
@@ -74,9 +76,9 @@ final class HistoricalEditor {
                     replacement=new Injection(new FactCodec.Injection(old.medicationId(),old.insulinClass(),
                         parse(recordedUnits.getText().toString(),true),old.mealFactId()));
                 }
-                dialog.dismiss();submit.accept(new Draft(occurred,replacement));
+                submit.accept(new Draft(occurred,replacement));dialog.dismiss();
             }catch(RuntimeException e){Toast.makeText(a,"Проверьте введённые значения и время UTC",Toast.LENGTH_LONG).show();}
-        }));
-        dialog.show();return dialog;
+        });
+        return dialog;
     }
 }

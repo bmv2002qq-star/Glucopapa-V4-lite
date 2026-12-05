@@ -42,7 +42,12 @@ final class HistoricalEditorProof{
             check(CorrectionDetailClient.read(c,meal,0,3).detail().snapshotRevision()==17,"Cancel no write");
             click(instr,a,meal);
             action(instr,a,android.content.DialogInterface.BUTTON_POSITIVE,"Записанные углеводы, г","0,50");
-            JournalUiProof.await(instr,a,"Исправление подтверждено квитанцией CORE");
+            try{JournalUiProof.await(instr,a,"Исправление подтверждено квитанцией CORE");}
+            catch(Exception e){
+                var current=CorrectionDetailClient.read(c,meal,0,4);
+                throw new IllegalStateException("Editor receipt marker missing; current="+current.status()+
+                    "; pending="+(new VoidIntent(c).pending()!=null)+"; visible="+JournalUiProof.texts(instr,a),e);
+            }
             JournalUiProof.await(instr,a,"Ревизия 18");
             var d=CorrectionDetailClient.read(c,meal,0,4).detail();
             var m=((FactWire.MealData)d.envelope().payload()).meal();
