@@ -184,3 +184,5 @@
 
 ### G0-015 — нативное хранилище Android
 - IN_PROGRESS; исходный SHA `32262403511582e89c65dbd9d5bf73b106ea56dd`. Цель: внутренний SQLiteOpenHelper для транзакционных записей и квитанций, изолированный debug/androidTest-контур без доступа из UI/IPC, область владельца/профиля, оптимистичная версия, отказ старой эпохе. Проверки Android 16: rollback, конфликт, повтор операции после перезапуска процесса, разделение владельцев/профилей. Файлы core/src/debug/java/.../G0Store.java, core/src/androidTest/java/.../StoreProof.java, ArchiveGateRunner.java, tests/g0-store.sh, workflow G0. Все fixture только в androidTest; не подключать к рабочей базе и не использовать реальные данные.
+
+- 05.12.2026, G0-015: нативный debug-only SQLiteOpenHelper, транзакции, scope профиля/владельца, устойчивые квитанции, rollback и optimistic version; две instrumentation-фазы с force-stop/PID и сверкой digest. Fixture отдельно в androidTest, база синтетическая и удаляется после verify. Нет экспортированного IPC, реального restore и рабочей медицинской БД. CI ожидается; 17/80 = 21,25%.

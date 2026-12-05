@@ -15,6 +15,14 @@ public final class ArchiveGateRunner extends Instrumentation {
         Bundle result=new Bundle();
         File staged=null;
         try {
+            String store=args.getString("store");
+            if(store!=null) {
+                result.putString("digest",StoreProof.run(getTargetContext(),store));
+                result.putInt("pid",android.os.Process.myPid());
+                result.putString("result","PASS");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             String registry=args.getString("registry");
             if (registry != null) {
                 if (!"enabled".equals(registry) && !"disabled".equals(registry))
