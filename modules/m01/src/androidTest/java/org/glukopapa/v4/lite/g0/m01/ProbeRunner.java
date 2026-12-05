@@ -7,12 +7,19 @@ import android.net.Uri;
 import android.os.Bundle;
 import org.glukopapa.v4.lite.contract.Probe;
 public final class ProbeRunner extends Instrumentation {
-    private boolean expectDenied;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); start(); }
+    private boolean expectDenied,journal;
+    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); journal="yes".equals(args.getString("journal")); start(); }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
             Context context = getTargetContext();
+            if(journal) {
+                String count=JournalIpcProof.run(context);
+                if(expectDenied) throw new IllegalStateException("Unexpected journal access");
+                result.putString("count",count);
+                result.putString("result","PASS");
+                finish(Activity.RESULT_OK,result); return;
+            }
             try (Cursor c = context.getContentResolver().query(Uri.parse(Probe.URI),null,null,null,null)) {
                 if (expectDenied) throw new IllegalStateException("Unexpected access");
                 if (c == null || !c.moveToFirst() || c.getInt(1) != Probe.API) throw new IllegalStateException("Invalid response");

@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
             if (intent == null) show("М01 не установлен"); else startActivity(intent);
         });
         button(root, "Включить / отключить М01", () -> {
-            getSharedPreferences("registry", 0).edit().putBoolean("m01Enabled", !enabled()).apply();
+            RegistryState.setEnabled(this,!enabled());
             refresh();
         });
         button(root, "Установить / обновить М01 из APK", () -> {
@@ -57,7 +57,7 @@ public final class MainActivity extends Activity {
         Button button = new Button(this); button.setText(label);
         button.setOnClickListener(v -> action.run()); root.addView(button);
     }
-    private boolean enabled() { return getSharedPreferences("registry", 0).getBoolean("m01Enabled", true); }
+    private boolean enabled() { return RegistryState.enabled(this); }
     private void show(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
     private void refresh() {
         if (status == null) return;

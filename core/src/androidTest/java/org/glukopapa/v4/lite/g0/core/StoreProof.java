@@ -24,6 +24,23 @@ final class StoreProof {
     }
     static String run(Context c,String mode) {
         if("read".equals(mode)) return ReadProof.run(c);
+        if("journal_seed".equals(mode)) {
+            c.deleteDatabase(G0Store.DB);
+            try(G0Store s=new G0Store(c)) {
+                var ops=new java.util.ArrayList<G0Store.Op>();
+                for(int i=0;i<500;i++) ops.add(new G0Store.Op("f"+i,0,"synthetic:a"));
+                s.write(A,"batch",0,ops,G0Store.Fault.NONE);
+                s.write(A,"tail",0,one("tail",0,"b"),G0Store.Fault.NONE);
+                s.write(B,"private",0,one("other",0,"c"),G0Store.Fault.NONE);
+                s.write(P,"profile",0,one("hidden",0,"d"),G0Store.Fault.NONE);
+                return "journal-seeded";
+            }
+        }
+        if("journal_cleanup".equals(mode)) {
+            if(c.getDatabasePath(G0Store.DB).exists() && !c.deleteDatabase(G0Store.DB))
+                throw new IllegalStateException("Cleanup failed");
+            return "journal-cleaned";
+        }
         if("crash_prepare".equals(mode)) {
             c.deleteDatabase(G0Store.DB);
             try(G0Store s=new G0Store(c)) {

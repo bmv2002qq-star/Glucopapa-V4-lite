@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider android:name=".SyntheticReadProvider" android:authorities="org.glukopapa.v4.lite.g0.core.synthetic" android:exported="true" android:readPermission="org.glukopapa.v4.lite.g0.core.READ_PROBE" android:writePermission="org.glukopapa.v4.lite.g0.core.READ_PROBE" android:grantUriPermissions="false"/>
+    </application>
+</manifest>

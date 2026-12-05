@@ -1,6 +1,7 @@
 package org.glukopapa.v4.lite.g0.core;
 
 import android.content.ContentProvider;
+import android.content.Context;
 import android.content.ContentValues;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageInfo;
@@ -28,9 +29,9 @@ public final class ProbeProvider extends ContentProvider {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray()));
         } catch(java.security.NoSuchAlgorithmException e) { throw new SecurityException("Signer unavailable",e); }
     }
-    private void verify() {
+    static PackageInfo authorize(Context context,AccessPolicy.Port port) {
         int uid=Binder.getCallingUid();
-        PackageManager pm=getContext().getPackageManager();
+        PackageManager pm=context.getPackageManager();
         String[] packages=pm.getPackagesForUid(uid);
         if(packages==null || packages.length!=1 || !Probe.M01.equals(packages[0]))
             throw new SecurityException("Module not authorized or disabled");
@@ -44,23 +45,23 @@ public final class ProbeProvider extends ContentProvider {
             android.os.Bundle meta=installed.applicationInfo.metaData;
             int min=meta==null?-1:meta.getInt(Probe.META_MIN,-1);
             int max=meta==null?-1:meta.getInt(Probe.META_MAX,-1);
-            boolean enabled=getContext().getSharedPreferences("registry",0).getBoolean("m01Enabled",true);
+            boolean enabled=RegistryState.enabled(context);
             // The only registered G0 client and scope are fixed by CORE, not request arguments.
             var domain=AccessPolicy.Domain.TEST;
-            var port=AccessPolicy.Port.READ_SNAPSHOT;
             var identity=new AccessPolicy.Identity(uid,installed.packageName,signer(installed),domain);
             var registry=new AccessPolicy.Registry(AccessPolicy.Module.M01,Probe.M01,signer(own),domain,
-                    min,max,enabled,"g0-synthetic",Set.of(port));
+                    min,max,enabled,"g0-synthetic",Set.of(AccessPolicy.Port.READ_SNAPSHOT,AccessPolicy.Port.READ_CHANGES,AccessPolicy.Port.READ_PAGE));
             var request=new AccessPolicy.Request(port,domain,"g0-synthetic",Probe.API);
             var decision=AccessPolicy.check(identity,registry,request);
             if(decision==AccessPolicy.Decision.INCOMPATIBLE_API) throw new SecurityException("Incompatible module API");
             if(decision!=AccessPolicy.Decision.ALLOW) throw new SecurityException("Module not authorized or disabled");
+            return installed;
         } catch(PackageManager.NameNotFoundException e) {
             throw new SecurityException("Module absent",e);
         }
     }
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
-        verify();
+        synchronized(RegistryState.class) { authorize(getContext(),AccessPolicy.Port.READ_SNAPSHOT); }
         if (!Probe.URI.equals(uri.toString()) || projection != null || selection != null || args != null || sort != null) {
             throw new IllegalArgumentException("Unknown probe request");
         }

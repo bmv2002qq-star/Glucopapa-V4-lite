@@ -8,11 +8,13 @@ on:
       - 'core/logic/**'
       - 'core/build.gradle'
       - 'modules/m01/src/**'
+      - 'modules/m01/logic/**'
       - 'modules/m01/build.gradle'
       - 'contracts/**'
       - 'tests/g0-update.sh'
       - 'tests/g0-store.sh'
       - 'tests/g0-ipc-reuse.sh'
+      - 'tests/g0-journal-ipc.sh'
       - 'tests/g0-file-ui.py'
       - '*.gradle'
       - 'gradle.properties'
@@ -89,7 +91,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash tests/g0-update.sh && bash tests/g0-store.sh && bash tests/g0-ipc-reuse.sh
+          script: bash tests/g0-update.sh && bash tests/g0-store.sh && bash tests/g0-ipc-reuse.sh && bash tests/g0-journal-ipc.sh
       - name: Evidence and test APKs
         if: always()
         uses: actions/upload-artifact@v4

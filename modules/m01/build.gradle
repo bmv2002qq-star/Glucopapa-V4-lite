@@ -13,6 +13,7 @@ android {
         versionName '0.0.' + moduleVersion + '-g0'
         testInstrumentationRunner 'org.glukopapa.v4.lite.g0.m01.ProbeRunner'
     }
+    sourceSets { main.java.srcDir 'logic/src/main/java' }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

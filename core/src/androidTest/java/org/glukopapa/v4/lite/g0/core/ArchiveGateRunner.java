@@ -27,9 +27,7 @@ public final class ArchiveGateRunner extends Instrumentation {
             if (registry != null) {
                 if (!"enabled".equals(registry) && !"disabled".equals(registry))
                     throw new IllegalArgumentException("Invalid registry mode");
-                if (!getTargetContext().getSharedPreferences("registry",0).edit()
-                        .putBoolean("m01Enabled","enabled".equals(registry)).commit())
-                    throw new IllegalStateException("Registry write failed");
+                RegistryState.setEnabled(getTargetContext(),"enabled".equals(registry));
                 result.putString("registry", registry);
                 result.putString("result","PASS");
                 finish(Activity.RESULT_OK,result);
