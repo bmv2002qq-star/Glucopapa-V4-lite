@@ -233,6 +233,4 @@
 
 - G0-086/087 PASS 47573524854; G0-088/089 PASS 47573666422; main v4 regression PASS 47573460772/47573460784/47573460855/47573460794. Combined settings Activity and model metadata IPC; all 6 API36 CI completed successfully on prior branches. Integrated regression pending. No numeric model output or production data. New foreign-signer test remains open.
 
-- G0-090 STAGED: private synthetic SQLite v4 consistent backup with VACUUM INTO, bounded single-file container, SHA-256, version/schema/integrity/foreign-key/projection verification, atomic replacement and fsync. No external import, no restore yet, no real data. Checksum detects damage, not authenticity of arbitrary imports. Android compatibility and crash durability still require runtime proof.
-
-- G0-091 STAGED dedicated Android backup proof with corrected fact, original linked injection and settings, stable historical snapshot after live change, force-stop/reopen digest, corruption denial without live mutation, replacement and cleanup. Actual restore remains intentionally absent pending epoch and receipt semantics. Separate branch CI requested.
+- G0-090/091 PASS API36 47575741755; G0-092 PASS 47575806728; merged regression PASS 47575593793/47575593775/47575593759/47575593776. Private backup, restart, corruption denial, foreign signer and missing DB verified. Combined both proven branches in main. Restore not yet implemented; no clinical readiness increment.

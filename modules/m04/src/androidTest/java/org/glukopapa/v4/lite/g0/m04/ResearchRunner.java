@@ -24,6 +24,12 @@ public final class ResearchRunner extends Instrumentation{
             if(mode!=null){
                 var request=new Bundle();request.putLong("epoch",0);request.putString("start","2026-01-01T00:00:00Z");request.putString("end","2026-01-01T00:01:00Z");
                 var resolver=c.getContentResolver();var uri=android.net.Uri.parse("content://org.glukopapa.v4.lite.g0.core.modelinput");
+                if("foreign".equals(mode)){
+                    if(c.checkSelfPermission("org.glukopapa.v4.lite.g0.core.READ_TEST_MODEL_INPUT")!=PackageManager.PERMISSION_DENIED)throw new IllegalStateException("Foreign signature granted");
+                    try{resolver.call(uri,"inventory-v1",null,request);throw new IllegalStateException("Foreign caller read");}
+                    catch(SecurityException expected){}
+                    result.putString("detail","foreign signature denied");result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+                }
                 var b=resolver.call(uri,"inventory-v1",null,request);
                 if(b==null)throw new IllegalStateException("Missing response");
                 if(mode.equals("enabled")){
