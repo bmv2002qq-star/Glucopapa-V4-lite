@@ -174,3 +174,6 @@
 - IN_PROGRESS; исходный SHA `26b5ee9b70bebf9aafccd601af6f8ff478be7595`. Разделить полноту выборки и конец передачи; составной ключ изменения (revision, ordinal), неизменный afterRevision в цепочке, атомарное применение пакета только после завершения чтения. Файлы docs/api-v1.schema.json, docs/API_V1.md, tests/api-v1/test_schema.py. Проверки schema CI. Затем независимый SQLite-прототип с синтетическими ID, без медицинских данных, IPC и изменений V3.
 
 - 05.12.2026, G0-013: исправлены два дефекта проекта API: selectionComplete отделён от transferComplete, изменения используют (revision, ordinal), checkpoint только по завершённой цепочке. Добавлены негативные и позитивные сценарии. CI ожидается. 17/80 = 21,25%, интеграция 3/10.
+
+### G0-014 — независимый SQLite-прототип
+- IN_PROGRESS; исходный SHA `e3cf690e69167156bb1dc611c228ce9d48211663`. Пока G0-013 CI run 47546126249 выполняется, проверить транзакционный механизм хранилища: ревизия/ordinal, стабильная квитанция, конфликт ID, rollback, optimistic version и сохранение после закрытия/открытия. Файлы tests/sqlite-v1/schema.sql, tests/sqlite-v1/test_store.py, .github/workflows/sqlite-v1.yml. Изолированный временный SQLite, только синтетические строки, не APK и не рабочая база. Не заявлять реализацию Android CORE до отдельной интеграции.
