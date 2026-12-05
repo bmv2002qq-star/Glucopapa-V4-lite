@@ -1,0 +1,27 @@
+name: Fact wire V1 bounded transport proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'modules/shared/wire/**'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java'
+      - 'tests/fact-wire-v1/**'
+      - '.github/workflows/fact-wire-v1.yml'
+permissions:
+  contents: read
+jobs:
+  wire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java modules/shared/wire/src/main/java/org/glukopapa/v4/lite/wire/FactWire.java tests/fact-wire-v1/FactWireTest.java
+          java -cp "$out" FactWireTest

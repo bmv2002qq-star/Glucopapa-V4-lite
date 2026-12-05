@@ -296,3 +296,5 @@
 
 ### G0-037 — ограниченный транспортный кодек IPC
 - IN_PROGRESS; исходный SHA `a7bef3e8dc2180bd0103720851076ebacd2d8219`. Подготовить Java-only versioned wire codec для Submit/Lookup и COMMITTED/ошибки. Строгая длина, UTF-8, enum, decimal, UTC, запрет trailing, owner/digest только в ответе, не Java serialization; CORE самостоятельно авторизует и вычисляет digest. Отдельная библиотека modules/shared/wire, без подключения к APK до интеграции. Синтетические тесты encode/decode и повреждённых пакетов; отдельный CI. Не менять входы активных Android тестов.
+
+- 05.12.2026, G0-037: подготовлен FactWire, отдельная Java библиотека не APK. Ограниченный бинарный транспорт Submit/Lookup/Committed/Error: version/tag, UTF-8, canonical decimals/UTC, bounded fields 1024 bytes и packet 128 KiB, max 500 items, строгий отказ trailing/unknown; owner/digest только в ответе. Транспорт не удостоверяет caller и не заменяет FactService. Проверки синтетические; CI ожидается. 17/80 = 21,25%.
