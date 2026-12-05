@@ -1,0 +1,25 @@
+name: CGM V1 synthetic intake proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'core/cgm/**'
+      - 'tests/cgm-v1/**'
+      - '.github/workflows/cgm-v1.yml'
+permissions:
+  contents: read
+jobs:
+  intake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java tests/cgm-v1/CgmIntakeTest.java
+          java -cp "$out" CgmIntakeTest

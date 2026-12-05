@@ -322,3 +322,5 @@
 
 ### G0-043 — независимый приём CGM (нормализация и дубли)
 - IN_PROGRESS; исходный SHA fb30d28d0ae646328abf20d99fc86be65b7e5cc4. Android CI 47553852930/47553852881 выполняются. Реализовать независимый Java компонент в core/cgm (без изменения активных sourceSet): источник и профиль определяются доверенным адаптером, raw value/unit/time сохраняются, canonical mmol/L только один раз, UNKNOWN/INVALID/UNVERIFIED_SOURCE отдельно от freshness, повтор по source/event ID, конфликт без перезаписи, запрет автоматического объединения разных источников. Проектный коэффициент mg/dL→mmol/L 18.0, явная версия и отдельная проверка соответствия xDrip перед рабочим подключением. Синтетические unit tests; без физического CGM, SQL, прогноза и лечебных расчётов.
+
+- 05.12.2026, G0-043: Java CGM intake, raw preserved, versioned one-time conversion, trust/quality/freshness separately, dedupe by profile/source/event, conflicts retain original, no cross-source merge. In-memory reference only. Engineering divisor 18.0 pending source-adapter confirmation; no real xDrip connection, persistence, clinical validation or proof of history completeness. CI pending.
