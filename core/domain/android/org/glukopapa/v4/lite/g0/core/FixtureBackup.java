@@ -97,10 +97,15 @@ final class FixtureBackup {
             }
         }
     }
-    Stamp verify(TypedFixtureStore store)throws IOException{
+    /** One verified extraction, consumed only inside CORE; no second unchecked read of the package. */
+    record Candidate(Path path,Stamp stamp) implements AutoCloseable{
+        @Override public void close()throws IOException{Files.deleteIfExists(path);}
+    }
+    Candidate extract(TypedFixtureStore store)throws IOException{
         synchronized(RegistryState.class){
             byte[] packageBytes=limited(root.resolve(NAME),MAX+512);
             Path raw=Files.createTempFile(root,"verify-",".db");
+            boolean retained=false;
             try(var in=new DataInputStream(new ByteArrayInputStream(packageBytes))){
                 if(in.readInt()!=MAGIC||in.readInt()!=FORMAT||in.readInt()!=SCHEMA)throw new IOException("Backup format");
                 String expected=in.readUTF();
@@ -113,9 +118,12 @@ final class FixtureBackup {
                 Files.write(raw,bytes,StandardOpenOption.TRUNCATE_EXISTING);
                 Stamp stamp=inspect(raw,expected,bytes);
                 if(stamp.revision()!=revision||stamp.epoch()!=epoch)throw new IOException("Backup stamp mismatch");
-                return stamp;
-            }finally{Files.deleteIfExists(raw);}
+                retained=true;return new Candidate(raw,stamp);
+            }finally{if(!retained)Files.deleteIfExists(raw);}
         }
+    }
+    Stamp verify(TypedFixtureStore store)throws IOException{
+        try(var candidate=extract(store)){return candidate.stamp();}
     }
     void cleanup()throws IOException{
         synchronized(RegistryState.class){Files.deleteIfExists(root.resolve(NAME));}

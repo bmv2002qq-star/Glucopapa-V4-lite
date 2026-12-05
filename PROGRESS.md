@@ -234,3 +234,5 @@
 - G0-086/087 PASS 47573524854; G0-088/089 PASS 47573666422; main v4 regression PASS 47573460772/47573460784/47573460855/47573460794. Combined settings Activity and model metadata IPC; all 6 API36 CI completed successfully on prior branches. Integrated regression pending. No numeric model output or production data. New foreign-signer test remains open.
 
 - G0-090/091 PASS API36 47575741755; G0-092 PASS 47575806728; merged regression PASS 47575593793/47575593775/47575593759/47575593776. Private backup, restart, corruption denial, foreign signer and missing DB verified. Combined both proven branches in main. Restore not yet implemented; no clinical readiness increment.
+
+- G0-093 STAGED: private backup extraction now returns a verified scoped candidate; restore preparation reads exact candidate, counts historical/voided facts, CGM, settings and receipts, computes monotonic next revision/epoch from live and snapshot, detects changed live stamp. Never writes live DB or rewrites receipt epochs/digests. Actual restore publication deliberately remains open: distinguish visibility generation from origin epochs before enabling writes. No clinical data.
