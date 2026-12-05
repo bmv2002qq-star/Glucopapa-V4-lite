@@ -29,6 +29,13 @@ final class FixtureRestoreProof {
         var corrections=new CorrectionFixtureStore(store);
         for(long e:new long[]{0,epoch})check(corrections.lookup(Actor.M01,P,new org.glukopapa.v4.lite.correction.CorrectionCodec.Key(P,Actor.M01,"synthetic-restore-void",e)).equals(new CorrectionFixtureStore.Failure(CorrectionFixtureStore.Code.UNKNOWN_OUTCOME)),"Historical correction denied");
         check(TypedFixtureProof.count(store,"receipt")==2&&TypedFixtureProof.count(store,"correction_receipt")==1,"Original receipt counts");
+        unknown(svc.lookup(caller,new FactService.Lookup("synthetic-after-backup",P,epoch)));
+        unknown(svc.submit(caller,new FactService.Submit("synthetic-after-backup",P,epoch,old.occurred(),old.confirmed(),old.payload())));
+        check(corrections.lookup(Actor.M01,P,new org.glukopapa.v4.lite.correction.CorrectionCodec.Key(P,Actor.M01,"synthetic-lost-correction",epoch)).equals(new CorrectionFixtureStore.Failure(CorrectionFixtureStore.Code.UNKNOWN_OUTCOME)),"Lost correction identity protected");
+        check(TypedFixtureProof.count(store,"restore_request_guard")==5,"Union of saved and lost request IDs");
+        // IDs are scoped by profile and actor, not globally.
+        check(!RestoreRequestGuard.contains(store.getReadableDatabase(),"synthetic-p2","M02","synthetic-after-backup"),"Profile scope");
+        check(!RestoreRequestGuard.contains(store.getReadableDatabase(),P,"M03","synthetic-after-backup"),"Actor scope");
         return meal.id()+":"+injection.id();
     }
     static String run(Context c,String mode)throws Exception{
@@ -47,23 +54,29 @@ final class FixtureRestoreProof {
                 check(new CorrectionFixtureStore(store).correct(Actor.M01,P,req,CorrectionFixtureStore.Fault.NONE) instanceof CorrectionFixtureStore.Committed,"Seed correction");
                 var saved=backup.create(store);check(saved.revision()==5,"Saved revision");
                 settings.commit(P,0,1,new SettingsFixtureStore.Values("Europe/London",null,null,null),T.plusSeconds(2),T.plusSeconds(2),SettingsFixtureStore.Fault.NONE);
+                var original=TypedFixtureProof.meal(P);
+                var lost=(FactService.Committed)svc.submit(TypedFixtureProof.caller(Module.M02,P),new FactService.Submit("synthetic-after-backup",P,0,original.occurred(),original.confirmed(),original.payload()));
+                var lostReq=new Request(new org.glukopapa.v4.lite.correction.CorrectionCodec.Key(P,Actor.M01,"synthetic-lost-correction",0),lost.receipt().factId(),Actor.M02,Kind.MEAL,1,State.VOIDED,T.plusSeconds(3),null,null);
+                check(new CorrectionFixtureStore(store).correct(Actor.M01,P,lostReq,CorrectionFixtureStore.Fault.NONE) instanceof CorrectionFixtureStore.Committed,"Post-backup correction");
+                check(TypedFixtureProof.count(store,"restore_request_guard")==0,"Guard initially empty");
                 var before=new CorrectionFixtureStore(store).current(P,0);
                 var beforeSettings=settings.snapshot(P,0);
                 for(var fault:List.of(FixtureRestore.Fault.AFTER_DELETE,FixtureRestore.Fault.AFTER_COPY,FixtureRestore.Fault.AFTER_STATE)){
-                    try{FixtureRestore.restore(store,backup,6,0,fault);throw new AssertionError("Fault missing");}
+                    try{FixtureRestore.restore(store,backup,8,0,fault);throw new AssertionError("Fault missing");}
                     catch(IllegalStateException e){check(e.getMessage().startsWith("Injected restore"),"Unexpected rollback "+e);}
                     check(new CorrectionFixtureStore(store).current(P,0).equals(before)&&settings.snapshot(P,0).equals(beforeSettings),"Rollback preserved live state");
+                    check(TypedFixtureProof.count(store,"restore_request_guard")==0,"Guard rollback");
                 }
                 try{FixtureRestore.restore(store,backup,5,0,FixtureRestore.Fault.NONE);throw new AssertionError("Stale accepted");}catch(IllegalStateException e){check(e.getMessage().contains("stale"),"Wrong stale error");}
-                check(FixtureRestore.restore(store,backup,6,0,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(7,1)),"Restored generation");
-                return verify(store,1,7);
+                check(FixtureRestore.restore(store,backup,8,0,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(9,1)),"Restored generation");
+                return verify(store,1,9);
             }
         }
         if("verify".equals(mode)){
             try(var store=new TypedFixtureStore(c)){
-                String id=verify(store,1,7);
-                check(FixtureRestore.restore(store,backup,7,1,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(8,2)),"Repeated restore monotonic");
-                check(verify(store,2,8).equals(id),"Repeated restored identity");
+                String id=verify(store,1,9);
+                check(FixtureRestore.restore(store,backup,9,1,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(10,2)),"Repeated restore monotonic");
+                check(verify(store,2,10).equals(id),"Repeated restored identity");
                 return id;
             }finally{backup.cleanup();c.deleteDatabase(TypedFixtureStore.DB);}
         }

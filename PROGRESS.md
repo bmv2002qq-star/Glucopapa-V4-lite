@@ -242,3 +242,5 @@
 - G0-094 CI 47579655033 failed during test compilation: ambiguous Key (CGM vs CorrectionCodec). Qualify both correction keys explicitly. No runtime verdict yet; rerun on restore branch.
 
 - G0-095 STAGED on separate branch: SQLite v5 immutable restore_request_guard. Restore unions live and candidate committed request identities and inherited guards before replacing facts in same transaction, retains guards across repeated restore, returns UNKNOWN_OUTCOME (never grants a receipt). Schema v4 DB migrates; v4 private TEST backup packages explicitly rejected by v5 format/schema gate until compatibility separately designed. No production data or import. Test lost-after-backup identities and rollback next; no promotion before PASS.
+
+- G0-096 STAGED: proof includes meal and correction committed after backup; both disappear from restored projection but their identities remain permanently blocked in the original profile/actor scope; 5 union identities, atomic rollback and repeated restore/restart. No original receipt synthesized. Dedicated branch Android proof pending. v5 migration runtime proof still required.
