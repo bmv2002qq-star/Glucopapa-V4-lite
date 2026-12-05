@@ -23,7 +23,7 @@ final class CgmFixtureStore extends SQLiteOpenHelper {
     }
     @Override public void onUpgrade(SQLiteDatabase db,int old,int next){throw new IllegalStateException("No fixture migration");}
     private static boolean fixture(String x){return x!=null&&x.matches("synthetic-[A-Za-z0-9_-]{1,100}");}
-    private static void scope(Source s,Raw raw){
+    static void scope(Source s,Raw raw){
         if(s==null||raw==null||!fixture(s.profile())||!fixture(s.id())||!fixture(raw.eventId()))throw new IllegalArgumentException("Synthetic identifiers only");
         if(raw.value()!=null&&raw.value().toString().length()>100)throw new IllegalArgumentException("Raw format limit");
         if(raw.trend()!=null&&raw.trend().length()>64)throw new IllegalArgumentException("Trend limit");
@@ -35,7 +35,7 @@ final class CgmFixtureStore extends SQLiteOpenHelper {
         }
     }
     private static BigDecimal decimal(Cursor c,int column){return c.isNull(column)?null:new BigDecimal(c.getString(column));}
-    private static Reading row(Cursor c){
+    static Reading row(Cursor c){
         var key=new Key(c.getString(0),c.getString(1),c.getString(2));
         var raw=new Raw(key.eventId(),decimal(c,3),Unit.valueOf(c.getString(4)),Instant.parse(c.getString(5)),c.getString(7));
         return new Reading(key,raw,Instant.parse(c.getString(6)),decimal(c,8),Quality.valueOf(c.getString(9)),c.getString(10));
@@ -46,7 +46,7 @@ final class CgmFixtureStore extends SQLiteOpenHelper {
         }
     }
     private static boolean equal(BigDecimal a,BigDecimal b){return a==null?b==null:b!=null&&a.compareTo(b)==0;}
-    private static boolean same(Reading a,Reading b){
+    static boolean same(Reading a,Reading b){
         return a.key().equals(b.key())&&equal(a.raw().value(),b.raw().value())&&a.raw().unit()==b.raw().unit()&&
             a.raw().measured().equals(b.raw().measured())&&Objects.equals(a.raw().trend(),b.raw().trend())&&
             a.quality()==b.quality()&&equal(a.normalizedMmolL(),b.normalizedMmolL())&&a.normalizationVersion().equals(b.normalizationVersion());

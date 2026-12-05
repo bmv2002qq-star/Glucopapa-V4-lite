@@ -15,6 +15,13 @@ public final class ArchiveGateRunner extends Instrumentation {
         Bundle result=new Bundle();
         File staged=null;
         try {
+            String unified=args.getString("unified");
+            if(unified!=null){
+                result.putString("digest",UnifiedFixtureProof.run(getTargetContext(),unified));
+                result.putInt("pid",android.os.Process.myPid());
+                result.putString("result","PASS");
+                finish(Activity.RESULT_OK,result);return;
+            }
             String cgm=args.getString("cgm");
             if(cgm!=null){
                 result.putString("digest",CgmFixtureProof.run(getTargetContext(),cgm));
