@@ -246,3 +246,5 @@
 - G0-096 STAGED: proof includes meal and correction committed after backup; both disappear from restored projection but their identities remain permanently blocked in the original profile/actor scope; 5 union identities, atomic rollback and repeated restore/restart. No original receipt synthesized. Dedicated branch Android proof pending. v5 migration runtime proof still required.
 
 - G0-093–096 PASS API36 47580469126 and 47580618919, v5 promoted main e759d960; integrated regression pending. G0-097 STAGED private legacy v4 backup compatibility: verify exact v4 schema derived from trusted v5 excluding only guard table/triggers, original header/checksum/stamp/integrity; migrate staged copy in transaction, revalidate complete v5 schema and same stamp; original package untouched. No arbitrary import. Dedicated compatibility and v4 DB migration proof needed.
+
+- G0-098 STAGED exact historical v4 fixture reconstruction, live v4→v5 migration preserves receipt/settings, private v4 package validation and restore, unsupported version/wrong schema denial, source bytes unchanged, fresh v5 backup and cleanup. Dedicated Android CI pending.
