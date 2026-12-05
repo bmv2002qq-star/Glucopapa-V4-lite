@@ -15,8 +15,44 @@ final class CorrectionFixtureProof{
     static final Key K=new Key(P,Actor.M01,"synthetic-correction",0);
     static void check(boolean b,String s){if(!b)throw new IllegalStateException(s);}
     static Request voidMeal(String id){return new Request(K,id,Actor.M02,Kind.MEAL,1,State.VOIDED,C,null,null);}
+    static void replacementAndNamespace(Context c){
+        c.deleteDatabase(TypedFixtureStore.DB);
+        try(var store=new TypedFixtureStore(c)){
+            var svc=new FactService(store);
+            var caller=TypedFixtureProof.caller(Module.M02,P);
+            var original=(FactService.Committed)svc.submit(caller,TypedFixtureProof.meal(P));
+            var F=original.receipt().factId();
+            var lines=java.util.List.of(
+                new org.glukopapa.v4.lite.contract.FactCodec.MealLine("synthetic-a","synthetic-product","synthetic-source","synthetic-v1",
+                    org.glukopapa.v4.lite.contract.FactCodec.Unit.G,TypedFixtureProof.n("1"),
+                    new org.glukopapa.v4.lite.contract.FactCodec.Nutrients(TypedFixtureProof.n("0.12"),null,null,null)),
+                new org.glukopapa.v4.lite.contract.FactCodec.MealLine("synthetic-b","synthetic-product","synthetic-source","synthetic-v1",
+                    org.glukopapa.v4.lite.contract.FactCodec.Unit.G,TypedFixtureProof.n("1"),
+                    new org.glukopapa.v4.lite.contract.FactCodec.Nutrients(TypedFixtureProof.n("0.88"),null,null,null)));
+            var replacement=new org.glukopapa.v4.lite.contract.FactCodec.Meal(lines,null);
+            var key=new Key(P,Actor.M02,"synthetic-replace",0);
+            var request=new Request(key,F,Actor.M02,Kind.MEAL,1,State.CONFIRMED,C,T,new Meal(replacement));
+            var corrections=new CorrectionFixtureStore(store);
+            var done=(CorrectionFixtureStore.Committed)corrections.correct(Actor.M02,P,request,Fault.NONE);
+            var row=corrections.current(P,0).facts().get(0);
+            check(row.version()==2&&row.revision()==2&&row.state()==State.CONFIRMED,"Replacement projection");
+            check(((Meal)row.payload()).payload().totals().carbsG().compareTo(java.math.BigDecimal.ONE)==0,"Numeric canonical total");
+            var collided=new FactService.Submit("synthetic-replace",P,0,T,T,TypedFixtureProof.meal(P).payload());
+            TypedFixtureProof.err(svc.submit(caller,collided),FactService.Code.CONFLICT);
+            check(TypedFixtureStore.state(store.getReadableDatabase())[0]==2,"Collision leaves revision");
+            check(corrections.correct(Actor.M02,P,request,Fault.NONE).equals(done),"Replacement replay");
+            var linked=(FactService.Committed)svc.submit(TypedFixtureProof.caller(Module.M03,P),TypedFixtureProof.injection(P,F));
+            check(linked.revision()==3,"Corrected confirmed meal link");
+            var voidKey=new Key(P,Actor.M01,"synthetic-void-second",0);
+            var voidRequest=new Request(voidKey,F,Actor.M02,Kind.MEAL,2,State.VOIDED,C.plusSeconds(1),null,null);
+            check(corrections.correct(Actor.M01,P,voidRequest,Fault.NONE) instanceof CorrectionFixtureStore.Committed,"Void replacement");
+            var rows=corrections.current(P,0).facts();
+            check(rows.size()==2&&rows.get(1).id().equals(F)&&rows.get(1).version()==3&&rows.get(1).state()==State.VOIDED,"Latest version and retained historical link");
+        }finally{c.deleteDatabase(TypedFixtureStore.DB);}
+    }
     static String run(Context c,String mode){
         if("seed".equals(mode)){
+            replacementAndNamespace(c);
             c.deleteDatabase(TypedFixtureStore.DB);
             try(var store=new TypedFixtureStore(c)){
                 var svc=new FactService(store);

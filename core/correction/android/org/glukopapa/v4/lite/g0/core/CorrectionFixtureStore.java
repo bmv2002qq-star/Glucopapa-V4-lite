@@ -99,6 +99,14 @@ final class CorrectionFixtureStore {
                        Instant occurred,Instant confirmed,Replacement payload){}
     record CurrentSnapshot(String profile,long revision,long epoch,List<CurrentFact> facts,
                            List<UnifiedFixture.CgmEntry> cgm){}
+    private static boolean sameNumber(java.math.BigDecimal a,java.math.BigDecimal b){
+        return a==null?b==null:b!=null&&a.compareTo(b)==0;
+    }
+    private static boolean sameTotals(org.glukopapa.v4.lite.contract.FactCodec.Nutrients a,
+                                      org.glukopapa.v4.lite.contract.FactCodec.Nutrients b){
+        return sameNumber(a.carbsG(),b.carbsG())&&sameNumber(a.proteinG(),b.proteinG())&&
+            sameNumber(a.fatG(),b.fatG())&&sameNumber(a.kcal(),b.kcal());
+    }
     /** Internal projection only; callers must not treat a VOIDED row as an active fact. */
     CurrentSnapshot current(String profile,long epoch){
         var db=store.getReadableDatabase();db.beginTransaction();
@@ -113,7 +121,7 @@ final class CorrectionFixtureStore {
                 var envelope=(FactWire.Submit)FactWire.decodeRequest(h.payload());
                 Replacement payload;
                 if(envelope.payload() instanceof FactWire.MealData m){
-                    if(!m.meal().totals().equals(m.declaredTotals()))
+                    if(!sameTotals(m.meal().totals(),m.declaredTotals()))
                         throw new IllegalStateException("History meal totals");
                     payload=new Meal(m.meal());
                 }else if(envelope.payload() instanceof FactWire.InjectionData i)payload=new Injection(i.injection());
