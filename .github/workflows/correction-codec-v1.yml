@@ -1,0 +1,27 @@
+name: Correction V1 canonical command proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'core/correction/**'
+      - 'tests/correction-codec-v1/**'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java'
+      - '.github/workflows/correction-codec-v1.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java tests/correction-codec-v1/CorrectionCodecTest.java
+          java -cp "$out" CorrectionCodecTest

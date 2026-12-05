@@ -381,3 +381,5 @@
 
 ### G0-056 — канонический контракт исправления
 - IN_PROGRESS; исходный SHA 9b1d67bfe6cd511a8d18bae16d2e5703bda51ba5. Independent core/correction typed codec: request scope, trusted actor vs immutable fact owner, expected version, VOID no payload, replacement uses existing FactCodec, domain-separated canonical operation digest, receipt verification exact key/digest/version/state/epoch, no actual correction mutation or dose calculation. Synthetic JVM tests while Android G0-053/054 active. Namespace collision remains runtime transactional responsibility.
+
+- 05.12.2026 G0-056: independent typed CorrectionCodec, distinct GP4:CORRECTION:1 digest, stable actor/profile/request/epoch/fact/owner/kind/expected version/state and confirmation/replacement, existing canonical FactCodec for payload. Receipt exact identity/digest/version/state/epoch comparison. VOID retains payload; no auth or database mutation in this library. Synthetic JVM CI pending; Android correction store and wire still open.
