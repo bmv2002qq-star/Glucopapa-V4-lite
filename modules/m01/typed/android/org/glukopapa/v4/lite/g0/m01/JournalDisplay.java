@@ -27,7 +27,7 @@ final class JournalDisplay {
             boolean voided=f.state()==State.VOIDED;
             rows.add(new Line(format.format(f.occurred())+" · "+label+"\n"+(voided?"АННУЛИРОВАНО — не включено в итоги":f.version()>1?"Исправленная запись · версия "+f.version():"Записано"),voided));
         }
-        return new View("Испытательный журнал — только синтетические записи\nПолнота реальной истории не подтверждена\nРевизия "+s.revision()+"\nЗаписанные углеводы: "+total(r.carbsG(),"г")+
+        return new View("Испытательный журнал — только синтетические записи\nПолнота реальной истории не подтверждена\nРевизия "+s.revision()+" · Эпоха "+s.epoch()+"\nЗаписанные углеводы: "+total(r.carbsG(),"г")+
             "\nЗаписанный короткий инсулин: "+total(r.rapidUnits(),"ЕД")+"\nЗаписанный длительный инсулин: "+total(r.basalUnits(),"ЕД"),List.copyOf(rows));
     }
 }

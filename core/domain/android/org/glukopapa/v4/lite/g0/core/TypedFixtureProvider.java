@@ -61,6 +61,18 @@ public final class TypedFixtureProvider extends ContentProvider {
         Context c=java.util.Objects.requireNonNull(getContext());
         synchronized(RegistryState.class){
             var actor=caller(c);
+            if("recording-epoch-v1".equals(method)){
+                if(arg!=null||extras==null||!extras.isEmpty())throw new IllegalArgumentException("Invalid epoch query");
+                var out=new Bundle();
+                var decision=AccessPolicy.check(actor.identity(),actor.registry(),new Request(Port.LOOKUP_RECEIPT,Domain.TEST,"synthetic-p1",1));
+                if(decision!=AccessPolicy.Decision.ALLOW){out.putString("status",decision.name());return out;}
+                if(!c.getDatabasePath(TypedFixtureStore.DB).isFile()){out.putString("status","NOT_AVAILABLE");return out;}
+                try(var store=new TypedFixtureStore(c)){
+                    long epoch=TypedFixtureStore.state(store.getReadableDatabase())[1];
+                    if(epoch<0||epoch>9007199254740991L)throw new IllegalStateException("Epoch");
+                    out.putString("status","AVAILABLE");out.putString("scope","TEST");out.putString("profile","synthetic-p1");out.putLong("epoch",epoch);return out;
+                }
+            }
             if(!"exchange-v1".equals(method)||arg!=null||extras==null||extras.size()!=1||!extras.containsKey("packet"))
                 throw new IllegalArgumentException("Invalid fixture call");
             Bundle out=new Bundle();

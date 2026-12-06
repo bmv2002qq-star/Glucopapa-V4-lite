@@ -37,7 +37,10 @@ public final class HistoricalRecording {
     private Result clear(String status,String id){
         return pointer.edit().clear().commit()?new Result(status,id,false):unknown();
     }
-    public Result record(FactWire.Payload payload,Instant occurred,Instant confirmed){
+    public long currentEpoch(){synchronized(LOCK){return new FixtureIpcClient(context).currentEpoch();}}
+    // Legacy test helper is deliberately pinned to zero. UI must provide its original read epoch.
+    public Result record(FactWire.Payload payload,Instant occurred,Instant confirmed){return record(payload,occurred,confirmed,0);}
+    public Result record(FactWire.Payload payload,Instant occurred,Instant confirmed,long expectedEpoch){
         synchronized(LOCK){
             if(key()!=null)return new Result("PENDING",null,true);
             FactIntent.Kind kind;String digest;
@@ -47,8 +50,10 @@ public final class HistoricalRecording {
                 kind=FactIntent.Kind.INJECTION;digest=FactCodec.injectionDigest(i.injection(),occurred);
             }else throw new IllegalArgumentException("Wrong payload");
             if(confirmed.isBefore(occurred))throw new IllegalArgumentException("Future event");
-            // This isolated fixture uses epoch zero. A different restored epoch fails closed.
-            var k=new FactIntent.Key(PROFILE,owner,"synthetic-"+UUID.randomUUID(),0);
+            // Do not create a new durable intent for a draft captured before a restore.
+            try{if(expectedEpoch<0||currentEpoch()!=expectedEpoch)return new Result("EPOCH_CHANGED",null,false);}
+            catch(RuntimeException e){return new Result("NOT_AVAILABLE",null,false);}
+            var k=new FactIntent.Key(PROFILE,owner,"synthetic-"+UUID.randomUUID(),expectedEpoch);
             var request=new FactWire.Submit(k.requestId(),k.profile(),k.epoch(),occurred,confirmed,payload);
             FactWire.encodeRequest(request);
             try{
