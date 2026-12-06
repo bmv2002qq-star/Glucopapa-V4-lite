@@ -3,9 +3,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${1:?Output directory}" "${JAVA_HOME:?}" "${ANDROID_SDK_ROOT:?}"
-: "${WORK_CORE_KEYSTORE:?}" "${WORK_CORE_ALIAS:?}" "${WORK_CORE_PASS:?}"
-: "${WORK_M01_KEYSTORE:?}" "${WORK_M01_ALIAS:?}" "${WORK_M01_PASS:?}"
-: "${WORK_CORE_VERSION_CODE:?}" "${WORK_M01_VERSION_CODE:?}"
+component="${2:-pair}"
+case "$component" in
+  core|m01|pair) ;;
+  *) echo "Component must be core, m01 or pair" >&2; exit 2 ;;
+esac
+if [[ "$component" != m01 ]]; then
+  : "${WORK_CORE_KEYSTORE:?}" "${WORK_CORE_ALIAS:?}" "${WORK_CORE_PASS:?}" "${WORK_CORE_VERSION_CODE:?}"
+fi
+if [[ "$component" != core ]]; then
+  : "${WORK_M01_KEYSTORE:?}" "${WORK_M01_ALIAS:?}" "${WORK_M01_PASS:?}" "${WORK_M01_VERSION_CODE:?}"
+fi
+if [[ "$component" != pair ]]; then
+  : "${WORK_PEER_SIGNER_SHA256:?Expected certificate of the installed companion}"
+fi
 tools="$ANDROID_SDK_ROOT/build-tools/34.0.0"
 platform="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
 mkdir -p "$1"; out="$(realpath "$1")"
@@ -15,8 +26,10 @@ trap 'rm -rf "$t"' EXIT
 pin() {
   "$JAVA_HOME/bin/keytool" -exportcert -keystore "$1" -storepass:env "$2" -alias "$3" | sha256sum | cut -d ' ' -f 1
 }
-core_pin="$(pin "$WORK_CORE_KEYSTORE" WORK_CORE_PASS "$WORK_CORE_ALIAS")"
-m01_pin="$(pin "$WORK_M01_KEYSTORE" WORK_M01_PASS "$WORK_M01_ALIAS")"
+core_pin="${WORK_PEER_SIGNER_SHA256:-}"
+m01_pin="${WORK_PEER_SIGNER_SHA256:-}"
+if [[ "$component" != m01 ]]; then core_pin="$(pin "$WORK_CORE_KEYSTORE" WORK_CORE_PASS "$WORK_CORE_ALIAS")"; fi
+if [[ "$component" != core ]]; then m01_pin="$(pin "$WORK_M01_KEYSTORE" WORK_M01_PASS "$WORK_M01_ALIAS")"; fi
 [[ "$core_pin" =~ ^[0-9a-f]{64}$ && "$m01_pin" =~ ^[0-9a-f]{64}$ ]]
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s"; }\n' "$m01_pin" > "$t/WorkPairPins.java"
 mkdir "$t/client"
@@ -40,15 +53,22 @@ sign_and_verify() {
   "$tools/apksigner" sign --ks "$2" --ks-key-alias "$3" --ks-pass "env:$4" --out "$t/$1.apk" "$t/$1-aligned.apk"
   python3 tests/work-apk/check.py "$1" "$t/$1.apk" --signer "$5" --build-tools "$tools"
 }
-package_apk core core/working/AndroidManifest.xml "$WORK_CORE_VERSION_CODE" core/working/assets \
-  contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
-  core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
-  core/working/java/org/glukopapa/v4/lite/working/*.java \
-  core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkPairPins.java"
-package_apk m01 modules/m01/working/AndroidManifest.xml "$WORK_M01_VERSION_CODE" "" \
-  modules/m01/working/android/org/glukopapa/v4/lite/m01/*.java \
-  modules/m01/working/app/org/glukopapa/v4/lite/m01/*.java "$t/client/WorkPairPins.java"
-sign_and_verify core "$WORK_CORE_KEYSTORE" "$WORK_CORE_ALIAS" WORK_CORE_PASS "$core_pin"
-sign_and_verify m01 "$WORK_M01_KEYSTORE" "$WORK_M01_ALIAS" WORK_M01_PASS "$m01_pin"
-cp "$t/core.apk" "$t/m01.apk" "$out/"
-(cd "$out"; sha256sum core.apk m01.apk > SHA256SUMS)
+files=()
+if [[ "$component" != m01 ]]; then
+  package_apk core core/working/AndroidManifest.xml "$WORK_CORE_VERSION_CODE" core/working/assets \
+    contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
+    core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
+    core/working/java/org/glukopapa/v4/lite/working/*.java \
+    core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkPairPins.java"
+  sign_and_verify core "$WORK_CORE_KEYSTORE" "$WORK_CORE_ALIAS" WORK_CORE_PASS "$core_pin"
+  files+=(core.apk)
+fi
+if [[ "$component" != core ]]; then
+  package_apk m01 modules/m01/working/AndroidManifest.xml "$WORK_M01_VERSION_CODE" "" \
+    modules/m01/working/android/org/glukopapa/v4/lite/m01/*.java \
+    modules/m01/working/app/org/glukopapa/v4/lite/m01/*.java "$t/client/WorkPairPins.java"
+  sign_and_verify m01 "$WORK_M01_KEYSTORE" "$WORK_M01_ALIAS" WORK_M01_PASS "$m01_pin"
+  files+=(m01.apk)
+fi
+for file in "${files[@]}"; do cp "$t/$file" "$out/"; done
+(cd "$out"; sha256sum "${files[@]}" > SHA256SUMS)

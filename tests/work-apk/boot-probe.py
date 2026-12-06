@@ -56,6 +56,7 @@ def click(package, label):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("apk_dir", type=pathlib.Path)
+    p.add_argument("--upgrade", action="store_true")
     args = p.parse_args()
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Requires a disposable API 36 emulator")
@@ -79,6 +80,23 @@ def main():
         node(CORE, "Доступ к журналу разрешён.")
         click(CORE, "Открыть журнал")
         node(M01, "Нет записей за этот день.")
+        if args.upgrade:
+            def version(package):
+                m = re.search(r"\bversionCode=(\d+)", adb("shell","dumpsys","package",package))
+                if not m:
+                    raise AssertionError("Missing installed versionCode")
+                return int(m[1])
+            if (version(CORE),version(M01))!=(1,1):
+                raise AssertionError("Unexpected baseline versions")
+            adb("install","-r",str(args.apk_dir / "upgrade" / "m01.apk"))
+            if (version(CORE),version(M01))!=(1,2):
+                raise AssertionError("Expected only the journal to update")
+            launch(M01_ACTIVITY)
+            node(M01,"Нет записей за этот день.")
+            launch(CORE_ACTIVITY)
+            node(CORE,"Доступ к журналу разрешён.")
+            print("PASS only M01 updated to v2; CORE v1 and owner grant retained; journal available")
+            return
         print("PASS explicit owner activation connects an empty journal")
         adb("shell", "am", "force-stop", M01)
         adb("shell", "am", "force-stop", CORE)
