@@ -1,0 +1,37 @@
+package org.glukopapa.v4.lite.working;
+
+import java.util.Set;
+import org.glukopapa.v4.lite.security.AccessPolicy;
+
+public final class WorkJournalProvider extends WorkingJournalContentPort {
+    private CoreFactLedger ledger;
+    private WorkingOwnerState owner;
+    private long portForGrant=-1;
+    private WorkingJournalPort current;
+    @Override public boolean onCreate() {
+        var context=getContext();
+        if (context==null || !"org.glukopapa.v4.lite.core".equals(context.getPackageName())) return false;
+        owner=new WorkingOwnerState(context);
+        ledger=new CoreFactLedger(context);
+        return true;
+    }
+    @Override synchronized WorkingJournalPort journal() {
+        if (owner==null) return null;
+        long grant=owner.grant();
+        if ((grant&1)==0) { current=null; portForGrant=-1; return null; }
+        if (current==null || portForGrant!=grant) {
+            var p=new AccessPolicy.Registry(AccessPolicy.Module.M01,WorkingOwnerState.M01,WorkPairPins.M01,
+                AccessPolicy.Domain.WORK,1,1,true,WorkingOwnerState.PROFILE,Set.of(AccessPolicy.Port.READ_PAGE));
+            current=WorkingJournalPort.forBinder(getContext(),
+                pkg->owner.grant()==grant && WorkingOwnerState.M01.equals(pkg)?p:null,
+                ()->{
+                    if (owner.grant()!=grant) return null;
+                    var head=ledger.head(WorkingOwnerState.PROFILE);
+                    return head==null?null:new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
+                },
+                new WorkingJournalReader(ledger));
+            portForGrant=grant;
+        }
+        return current;
+    }
+}

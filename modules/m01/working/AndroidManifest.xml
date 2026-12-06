@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.glukopapa.v4.lite.m01">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+    <queries><provider android:authorities="org.glukopapa.v4.lite.core.journal"/></queries>
+    <application android:label="ГлюкоПапа · Журнал" android:allowBackup="false">
+        <activity android:name="org.glukopapa.v4.lite.m01.WorkJournalActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

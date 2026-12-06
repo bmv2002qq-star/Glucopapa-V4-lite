@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""API 36, throwaway emulator only. Installs production-shaped APKs without instrumentation."""
+import argparse
+import pathlib
+import re
+import subprocess
+import time
+from xml.etree import ElementTree
+
+
+CORE = "org.glukopapa.v4.lite.core"
+M01 = "org.glukopapa.v4.lite.m01"
+CORE_ACTIVITY = CORE + "/org.glukopapa.v4.lite.working.WorkCoreActivity"
+M01_ACTIVITY = M01 + "/.WorkJournalActivity"
+DUMP = "/data/local/tmp/v4-work-boot-probe.xml"
+
+
+def adb(*args, check=True):
+    return subprocess.run(["adb", *args], check=check, capture_output=True, text=True, timeout=45).stdout.strip()
+
+
+def launch(component):
+    result = adb("shell", "am", "start", "-W", "-n", component)
+    if "Error:" in result or "Status: ok" not in result:
+        raise RuntimeError("Activity did not start: " + component)
+
+
+def node(package, label, require_enabled=False):
+    until = time.monotonic() + 35
+    while time.monotonic() < until:
+        adb("shell", "rm", "-f", DUMP)
+        adb("shell", "uiautomator", "dump", DUMP, check=False)
+        markup = adb("shell", "cat", DUMP, check=False)
+        try:
+            root = ElementTree.fromstring(markup)
+        except ElementTree.ParseError:
+            time.sleep(0.3)
+            continue
+        for n in root.iter("node"):
+            if n.get("package") == package and (n.get("text") or "").casefold() == label.casefold():
+                if not require_enabled or n.get("enabled") == "true":
+                    return n
+        time.sleep(0.3)
+    raise AssertionError("Expected " + package + " screen state: " + label)
+
+
+def click(package, label):
+    n = node(package, label, True)
+    coords = re.findall(r"\d+", n.get("bounds") or "")
+    if len(coords) != 4:
+        raise AssertionError("Button bounds unavailable")
+    x1, y1, x2, y2 = map(int, coords)
+    adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("apk_dir", type=pathlib.Path)
+    args = p.parse_args()
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
+        raise RuntimeError("Requires a disposable API 36 emulator")
+    for name in [CORE, M01]:
+        if adb("shell", "pm", "list", "packages", name):
+            raise RuntimeError("Refusing to touch an existing app: " + name)
+    adb("shell", "input", "keyevent", "82")
+    installed = []
+    try:
+        for name, file in [(CORE,"core.apk"),(M01,"m01.apk")]:
+            adb("install", str(args.apk_dir / file))
+            installed.append(name)
+        launch(M01_ACTIVITY)
+        node(M01, "Нет доступа к журналу.")
+        print("PASS no access by default")
+        launch(CORE_ACTIVITY)
+        node(CORE, "Локальный профиль не создан.")
+        click(CORE, "Создать локальный профиль")
+        node(CORE, "Доступ к журналу отключён.")
+        click(CORE, "Разрешить журнал")
+        node(CORE, "Доступ к журналу разрешён.")
+        click(CORE, "Открыть журнал")
+        node(M01, "Нет записей за этот день.")
+        print("PASS explicit owner activation connects an empty journal")
+        adb("shell", "am", "force-stop", M01)
+        adb("shell", "am", "force-stop", CORE)
+        launch(M01_ACTIVITY)
+        node(M01, "Нет записей за этот день.")
+        print("PASS grant survives process restart")
+        launch(CORE_ACTIVITY)
+        click(CORE, "Отключить журнал")
+        node(CORE, "Доступ к журналу отключён.")
+        adb("shell", "am", "force-stop", M01)
+        launch(M01_ACTIVITY)
+        node(M01, "Нет доступа к журналу.")
+        print("PASS revocation closes access")
+    finally:
+        adb("shell", "rm", "-f", DUMP, check=False)
+        for name in reversed(installed):
+            adb("uninstall", name, check=False)
+
+
+if __name__ == "__main__":
+    main()

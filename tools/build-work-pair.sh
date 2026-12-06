@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Assemble isolated, release-shaped candidates. Signing material must be provided out of tree.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${1:?Output directory}" "${JAVA_HOME:?}" "${ANDROID_SDK_ROOT:?}"
+: "${WORK_CORE_KEYSTORE:?}" "${WORK_CORE_ALIAS:?}" "${WORK_CORE_PASS:?}"
+: "${WORK_M01_KEYSTORE:?}" "${WORK_M01_ALIAS:?}" "${WORK_M01_PASS:?}"
+: "${WORK_CORE_VERSION_CODE:?}" "${WORK_M01_VERSION_CODE:?}"
+tools="$ANDROID_SDK_ROOT/build-tools/34.0.0"
+platform="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
+mkdir -p "$1"; out="$(realpath "$1")"
+[[ ! -e "$out/core.apk" && ! -e "$out/m01.apk" ]]
+t="$(mktemp -d)"
+trap 'rm -rf "$t"' EXIT
+pin() {
+  "$JAVA_HOME/bin/keytool" -exportcert -keystore "$1" -storepass:env "$2" -alias "$3" | sha256sum | cut -d ' ' -f 1
+}
+core_pin="$(pin "$WORK_CORE_KEYSTORE" WORK_CORE_PASS "$WORK_CORE_ALIAS")"
+m01_pin="$(pin "$WORK_M01_KEYSTORE" WORK_M01_PASS "$WORK_M01_ALIAS")"
+[[ "$core_pin" =~ ^[0-9a-f]{64}$ && "$m01_pin" =~ ^[0-9a-f]{64}$ ]]
+printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s"; }\n' "$m01_pin" > "$t/WorkPairPins.java"
+mkdir "$t/client"
+printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
+
+package_apk() {
+  local comp="$1" manifest="$2" version="$3" assets="$4"; shift 4
+  [[ "$version" =~ ^[1-9][0-9]{0,8}$ ]]
+  mkdir -p "$t/$comp/classes" "$t/$comp/dex"
+  "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$platform" -d "$t/$comp/classes" "$@"
+  "$JAVA_HOME/bin/jar" cf "$t/$comp.jar" -C "$t/$comp/classes" .
+  "$tools/d8" --release --min-api 34 --lib "$platform" --output "$t/$comp/dex" "$t/$comp.jar"
+  local extra=()
+  if [[ -n "$assets" ]]; then extra=(-A "$assets"); fi
+  "$tools/aapt2" link -I "$platform" --manifest "$manifest" --version-code "$version" --version-name "0.1.$version" \
+    "${extra[@]}" -o "$t/$comp-unsigned.apk"
+  (cd "$t/$comp/dex" && zip -q "$t/$comp-unsigned.apk" classes*.dex)
+  "$tools/zipalign" -f 4 "$t/$comp-unsigned.apk" "$t/$comp-aligned.apk"
+}
+sign_and_verify() {
+  "$tools/apksigner" sign --ks "$2" --ks-key-alias "$3" --ks-pass "env:$4" --out "$t/$1.apk" "$t/$1-aligned.apk"
+  python3 tests/work-apk/check.py "$1" "$t/$1.apk" --signer "$5" --build-tools "$tools"
+}
+package_apk core core/working/AndroidManifest.xml "$WORK_CORE_VERSION_CODE" core/working/assets \
+  contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
+  core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
+  core/working/java/org/glukopapa/v4/lite/working/*.java \
+  core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkPairPins.java"
+package_apk m01 modules/m01/working/AndroidManifest.xml "$WORK_M01_VERSION_CODE" "" \
+  modules/m01/working/android/org/glukopapa/v4/lite/m01/*.java \
+  modules/m01/working/app/org/glukopapa/v4/lite/m01/*.java "$t/client/WorkPairPins.java"
+sign_and_verify core "$WORK_CORE_KEYSTORE" "$WORK_CORE_ALIAS" WORK_CORE_PASS "$core_pin"
+sign_and_verify m01 "$WORK_M01_KEYSTORE" "$WORK_M01_ALIAS" WORK_M01_PASS "$m01_pin"
+cp "$t/core.apk" "$t/m01.apk" "$out/"
+(cd "$out"; sha256sum core.apk m01.apk > SHA256SUMS)

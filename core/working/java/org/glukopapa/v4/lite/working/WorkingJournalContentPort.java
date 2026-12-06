@@ -6,18 +6,20 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 
-/** call-only adapter; intentionally absent from the product manifest. */
+/** call-only adapter; registered explicitly by the selected build. */
 public abstract class WorkingJournalContentPort extends ContentProvider {
     abstract WorkingJournalPort journal();
     @Override public final Bundle call(String method, String arg, Bundle extras) {
         var result = new Bundle();
-        if (!"readPage.v1".equals(method) || arg != null || extras == null || journal() == null) {
+        if (!"readPage.v1".equals(method) || arg != null || extras == null) {
             result.putString("code","DENIED");
             return result;
         }
+        var port=journal();
+        if (port==null) { result.putString("code","DENIED"); return result; }
         WorkingJournalPort.Reply reply;
         try {
-            reply = journal().read(extras.getInt("api",0),extras.getString("profile"),
+            reply = port.read(extras.getInt("api",0),extras.getString("profile"),
                 extras.getString("from"),extras.getString("to"),extras.getInt("limit",0),extras.getString("cursor"));
         } catch (android.os.BadParcelableException | ClassCastException e) {
             result.putString("code","BAD_QUERY");
