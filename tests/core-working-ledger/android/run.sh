@@ -17,6 +17,7 @@ if [[ "$mode" == build ]]; then
   mkdir -p "$tmp/classes" "$tmp/dex"
   "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
+    core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
     core/working/java/org/glukopapa/v4/lite/working/*.java "$testdir"/*Instrument.java
   "$JAVA_HOME/bin/jar" cf "$tmp/test.jar" -C "$tmp/classes" .
   "$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/test.jar"
