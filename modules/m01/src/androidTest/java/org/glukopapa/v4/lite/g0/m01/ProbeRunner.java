@@ -11,7 +11,8 @@ public final class ProbeRunner extends Instrumentation {
     private String correction,voidIntent,replacementIntent;
     private boolean voidUi,correctionDetail,replacementIpc,historicalEditor,uiRecordJournal;
     private String meal,injection,pageMode,pageToken;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); journal="yes".equals(args.getString("journal")); typedJournal="yes".equals(args.getString("typedJournal")); correctedJournal="yes".equals(args.getString("correctedJournal")); journalUi="yes".equals(args.getString("journalUi")); correction=args.getString("correction"); voidIntent=args.getString("voidIntent"); replacementIntent=args.getString("replacementIntent"); voidUi="yes".equals(args.getString("voidUi")); correctionDetail="yes".equals(args.getString("correctionDetail")); replacementIpc="yes".equals(args.getString("replacementIpc")); historicalEditor="yes".equals(args.getString("historicalEditor")); uiRecordJournal="yes".equals(args.getString("uiRecordJournal")); meal=args.getString("meal"); injection=args.getString("injection"); pageMode=args.getString("pageMode");pageToken=args.getString("pageToken");start(); }
+    private boolean freshUiRecordJournal;
+    @Override public void onCreate(Bundle args) { super.onCreate(args); expectDenied="DENIED".equals(args.getString("expected")); journal="yes".equals(args.getString("journal")); typedJournal="yes".equals(args.getString("typedJournal")); correctedJournal="yes".equals(args.getString("correctedJournal")); journalUi="yes".equals(args.getString("journalUi")); correction=args.getString("correction"); voidIntent=args.getString("voidIntent"); replacementIntent=args.getString("replacementIntent"); voidUi="yes".equals(args.getString("voidUi")); correctionDetail="yes".equals(args.getString("correctionDetail")); replacementIpc="yes".equals(args.getString("replacementIpc")); historicalEditor="yes".equals(args.getString("historicalEditor")); uiRecordJournal="yes".equals(args.getString("uiRecordJournal")); freshUiRecordJournal="yes".equals(args.getString("freshUiRecordJournal")); meal=args.getString("meal"); injection=args.getString("injection"); pageMode=args.getString("pageMode");pageToken=args.getString("pageToken");start(); }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
@@ -20,8 +21,8 @@ public final class ProbeRunner extends Instrumentation {
                 result.putString("detail",pageMode.startsWith("changes-")?JournalChangeIndexProof.run(context,pageMode.substring(8),pageToken):JournalPagesProof.run(context,pageMode,pageToken));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
-            if(uiRecordJournal){
-                result.putString("detail",UiRecordJournalProof.run(context,meal,injection));
+            if(uiRecordJournal||freshUiRecordJournal){
+                result.putString("detail",UiRecordJournalProof.run(context,meal,injection,freshUiRecordJournal?2:20,freshUiRecordJournal));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
             if(historicalEditor){

@@ -16,6 +16,15 @@ public final class SmokeRunner extends Instrumentation {
                 result.putString("detail",org.glukopapa.v4.lite.recording.RecordingEpochProof.run(context,"M02",epoch));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
+            if("yes".equals(args.getString("plateEdit"))){
+                result.putString("detail",PlateEditorProof.run(this,context));
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
+            String catalog=args.getString("catalog");
+            if(catalog!=null){
+                result.putString("detail",CatalogStoreProof.run(context,catalog));
+                result.putInt("pid",android.os.Process.myPid());result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             if("yes".equals(args.getString("recordUi"))){
                 result.putString("detail",org.glukopapa.v4.lite.recording.RecordingUiProof.run(this,context,"M02",args.getString("link")));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
