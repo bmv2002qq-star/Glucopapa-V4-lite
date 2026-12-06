@@ -27,6 +27,7 @@ def launch(component):
 
 def node(package, label, require_enabled=False):
     until = time.monotonic() + 35
+    last = []
     while time.monotonic() < until:
         adb("shell", "rm", "-f", DUMP)
         adb("shell", "uiautomator", "dump", DUMP, check=False)
@@ -36,12 +37,14 @@ def node(package, label, require_enabled=False):
         except ElementTree.ParseError:
             time.sleep(0.3)
             continue
+        last = [(n.get("text"),n.get("bounds"),n.get("enabled")) for n in root.iter("node")
+                if n.get("package")==package and n.get("text")]
         for n in root.iter("node"):
             if n.get("package") == package and (n.get("text") or "").casefold() == label.casefold():
                 if not require_enabled or n.get("enabled") == "true":
                     return n
         time.sleep(0.3)
-    raise AssertionError("Expected " + package + " screen state: " + label)
+    raise AssertionError(f"Expected {package} state {label!r}; visible nodes: {last!r}")
 
 
 def click(package, label):
@@ -50,7 +53,11 @@ def click(package, label):
     if len(coords) != 4:
         raise AssertionError("Button bounds unavailable")
     x1, y1, x2, y2 = map(int, coords)
-    adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+    x,y=(x1+x2)//2,(y1+y2)//2
+    if n.get("clickable") != "true" or x1 >= x2 or y1 >= y2:
+        raise AssertionError(f"Not an enabled clickable control: {label}, bounds {coords}")
+    print(f"UI action: {label} ({x},{y})",flush=True)
+    adb("shell", "input", "tap", str(x), str(y))
 
 
 def main():
@@ -63,6 +70,7 @@ def main():
     for name in [CORE, M01]:
         if adb("shell", "pm", "list", "packages", name):
             raise RuntimeError("Refusing to touch an existing app: " + name)
+    print("Display: "+adb("shell","wm","size"),flush=True)
     adb("shell", "input", "keyevent", "82")
     installed = []
     try:
@@ -95,8 +103,7 @@ def main():
             node(M01,"Нет записей за этот день.")
             launch(CORE_ACTIVITY)
             node(CORE,"Доступ к журналу разрешён.")
-            print("PASS only M01 updated to v2; CORE v1 and owner grant retained; journal available")
-            return
+            print("PASS only M01 updated to v2; CORE v1 and owner grant retained; journal available",flush=True)
         print("PASS explicit owner activation connects an empty journal")
         adb("shell", "am", "force-stop", M01)
         adb("shell", "am", "force-stop", CORE)
@@ -110,6 +117,9 @@ def main():
         launch(M01_ACTIVITY)
         node(M01, "Нет доступа к журналу.")
         print("PASS revocation closes access")
+    except Exception:
+        print(adb("logcat","-d","-b","crash","-t","40",check=False),flush=True)
+        raise
     finally:
         adb("shell", "rm", "-f", DUMP, check=False)
         for name in reversed(installed):

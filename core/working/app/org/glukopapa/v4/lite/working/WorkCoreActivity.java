@@ -23,6 +23,11 @@ public final class WorkCoreActivity extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(18*getResources().getDisplayMetrics().density);
         panel.setPadding(pad,pad,pad,pad);
+        panel.setOnApplyWindowInsetsListener((view,insets)->{
+            var bars=insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            view.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);
+            return insets;
+        });
         status=new TextView(this); panel.addView(status);
         profile=button(panel,"Создать локальный профиль",()->{
             try (var ledger=new CoreFactLedger(this)) {
@@ -45,6 +50,7 @@ public final class WorkCoreActivity extends Activity {
             }
         });
         setContentView(panel);
+        panel.requestApplyInsets();
     }
     @Override protected void onResume() { super.onResume(); refresh(); }
     private Button button(LinearLayout parent,String text,Runnable action) {

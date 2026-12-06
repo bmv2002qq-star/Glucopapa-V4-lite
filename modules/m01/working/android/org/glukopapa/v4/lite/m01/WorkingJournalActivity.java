@@ -48,6 +48,11 @@ public abstract class WorkingJournalActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
         layout.setPadding(pad,pad,pad,pad);
+        layout.setOnApplyWindowInsetsListener((view,insets)->{
+            var bars=insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            view.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);
+            return insets;
+        });
         heading=new TextView(this); heading.setTextSize(22); layout.addView(heading);
         var nav=new LinearLayout(this); layout.addView(nav);
         button(nav,"Предыдущий день",()->{day=day.minusDays(1);load(false);});
@@ -61,6 +66,7 @@ public abstract class WorkingJournalActivity extends Activity {
         scroll.addView(rows); layout.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         more=button(layout,"Следующая страница",()->load(true)); more.setTag("journal-more");
         setContentView(layout);
+        layout.requestApplyInsets();
     }
 
     private Button button(LinearLayout parent,String title,Runnable action) {
