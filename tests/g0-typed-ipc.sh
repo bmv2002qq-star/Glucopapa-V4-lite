@@ -227,6 +227,13 @@ recordEpoch m02 recover
 recordEpoch m03 recover
 admin verifyRecordingEpoch
 admin cleanup
+admin seed
+admin seedChangeScope
+pages changes-scope
+scopeToken=$(field detail artifacts/evidence/journal-pages-changes-scope.txt)
+admin restoreChangeScope
+pages changes-restoredScope -e pageToken "$scopeToken"
+admin cleanup
 admin seedModelInput
 admin enable
 client m02 settingsPresent

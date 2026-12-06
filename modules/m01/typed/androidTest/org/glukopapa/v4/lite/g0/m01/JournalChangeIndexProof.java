@@ -8,12 +8,13 @@ final class JournalChangeIndexProof{
     record Event(long revision,String id,String owner,String kind,long version,String state){}
     record Page(List<Event> rows,long revision,String asOf,int offset,int limit,String next,boolean complete,boolean refresh){}
     static void check(boolean ok,String message){if(!ok)throw new IllegalStateException(message);}
-    static Page read(Context c,String q,long after){
+    static Page read(Context c,String q,long after){return read(c,q,after,0);}
+    static Page read(Context c,String q,long after,long epoch){
         try(var cursor=c.getContentResolver().query(Uri.parse(BASE+q),null,null,null,null)){
             check(cursor!=null,"Null changes");
             check(Arrays.equals(cursor.getColumnNames(),new String[]{"revision","ordinal","id","owner","kind","version","state"}),"Metadata columns");
             var b=cursor.getExtras();
-            check(b.getInt("schemaVersion")==1&&"TEST".equals(b.getString("scope"))&&"synthetic-p1".equals(b.getString("profile"))&&b.getLong("epoch")==0&&b.getLong("afterRevision")==after&&"NOT_PROVEN".equals(b.getString("realHistoryStatus")),"Change stamp");
+            check(b.getInt("schemaVersion")==1&&"TEST".equals(b.getString("scope"))&&"synthetic-p1".equals(b.getString("profile"))&&b.getLong("epoch")==epoch&&b.getLong("afterRevision")==after&&"NOT_PROVEN".equals(b.getString("realHistoryStatus")),"Change stamp");
             var list=new ArrayList<Event>();while(cursor.moveToNext()){
                 check(cursor.getInt(1)==0,"Ordinal");
                 list.add(new Event(cursor.getLong(0),cursor.getString(2),cursor.getString(3),cursor.getString(4),cursor.getLong(5),cursor.getString(6)));
@@ -26,6 +27,25 @@ final class JournalChangeIndexProof{
         check(rejected,"Unexpected change access "+q);
     }
     static String run(Context c,String mode,String token){
+        if(mode.equals("scope")||mode.equals("restoredScope")){
+            long epoch=mode.equals("scope")?0:1,head=epoch==0?5:6;
+            String prefix="?epoch="+epoch+"&afterRevision=";
+            var all=read(c,prefix+"0&limit=500",0,epoch);
+            check(all.revision()==head&&all.complete()&&all.rows().size()==2&&all.rows().get(0).revision()==1&&all.rows().get(1).revision()==5,"Other profile and settings not exposed");
+            check(all.rows().get(0).kind().equals("MEAL")&&all.rows().get(1).kind().equals("CGM"),"Scoped types");
+            var gaps=read(c,prefix+"1&limit=500",1,epoch);
+            check(gaps.complete()&&gaps.rows().size()==1&&gaps.rows().get(0).revision()==5&&gaps.refresh(),"Gap not missing data claim");
+            var first=read(c,prefix+"0&limit=1",0,epoch);
+            check(first.next()!=null&&!first.complete(),"Scoped page");
+            if(epoch==0)return first.next();
+            denied(c,Q+"&cursor="+token);
+            denied(c,prefix+"0&cursor="+token);
+            var second=read(c,prefix+"0&cursor="+first.next(),0,epoch);
+            check(second.complete()&&second.rows().equals(all.rows().subList(1,2))&&second.asOf().equals(first.asOf()),"New epoch chain");
+            var noEvents=read(c,prefix+"5&limit=1",5,epoch);
+            check(noEvents.rows().isEmpty()&&noEvents.refresh()&&noEvents.complete(),"Restore revision without event still needs full read");
+            return "scope gaps excluded; restore invalidates checkpoint; new epoch complete";
+        }
         if(mode.equals("disabled")){denied(c,Q+"&limit=2");return "disabled denied";}
         if(mode.equals("denied")){denied(c,Q+"&cursor="+token);return "old change token denied";}
         if(mode.endsWith("Token")){var p=read(c,Q+"&limit=1",0);check(p.next()!=null,"Continuation required");return p.next();}

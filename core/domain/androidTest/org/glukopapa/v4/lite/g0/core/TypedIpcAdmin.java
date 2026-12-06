@@ -31,6 +31,35 @@ final class TypedIpcAdmin {
                         if(TypedFixtureStore.state(store.getReadableDatabase())[0]!=3)throw new IllegalStateException("Model fixture seed");
                     }
                     return "model fixture seeded";
+                case "seedChangeScope":
+                    // Called after the normal empty seed. Interleave other-profile and settings revisions.
+                    try(var store=new TypedFixtureStore(c)){
+                        var svc=new org.glukopapa.v4.lite.core.FactService(store);
+                        var actor=org.glukopapa.v4.lite.security.AccessPolicy.Module.M02;
+                        for(String p:java.util.List.of("synthetic-p1","synthetic-p2")){
+                            if(!(svc.submit(TypedFixtureProof.caller(actor,p),TypedFixtureProof.meal(p)) instanceof org.glukopapa.v4.lite.core.FactService.Committed))
+                                throw new IllegalStateException("Change scope meal");
+                        }
+                        var t=TypedFixtureProof.T;
+                        for(String p:java.util.List.of("synthetic-p1","synthetic-p2")){
+                            if(new SettingsFixtureStore(store).commit(p,0,0,new SettingsFixtureStore.Values("UTC",null,null,null),t,t,SettingsFixtureStore.Fault.NONE).status()!=SettingsFixtureStore.Status.COMMITTED)
+                                throw new IllegalStateException("Change scope settings");
+                        }
+                        var source=new org.glukopapa.v4.lite.cgm.CgmIntake.Source("synthetic-p1","synthetic-scope",true);
+                        var raw=new org.glukopapa.v4.lite.cgm.CgmIntake.Raw("synthetic-scope-event",null,org.glukopapa.v4.lite.cgm.CgmIntake.Unit.MMOL_L,t,null);
+                        new UnifiedFixture(store).append(source,0,java.util.List.of(raw),t,false);
+                        if(TypedFixtureStore.state(store.getReadableDatabase())[0]!=5)throw new IllegalStateException("Change scope revision");
+                    }
+                    return "scoped change events at revisions 1 and 5";
+                case "restoreChangeScope":
+                    try(var store=new TypedFixtureStore(c)){
+                        var backup=new FixtureBackup(c);var saved=backup.create(store);
+                        try{
+                            if(!FixtureRestore.restore(store,backup,saved,5,0,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(6,1)))
+                                throw new IllegalStateException("Change scope restore stamp");
+                        }finally{backup.cleanup();}
+                    }catch(java.io.IOException e){throw new IllegalStateException(e);}
+                    return "change scope restored";
                 case "restoreRecordingEmpty":
                     try(var store=new TypedFixtureStore(c)){
                         var backup=new FixtureBackup(c);var saved=backup.create(store);
