@@ -1,0 +1,116 @@
+package org.glukopapa.v4.lite.working;
+
+import android.database.sqlite.SQLiteDatabase;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/** In-process journal projection. Caller must independently authorize the active profile.
+ * Continuations are local objects; do not serialize them as public IPC tokens.
+ */
+final class WorkingJournalReader {
+    private static final DateTimeFormatter ORDER = new DateTimeFormatterBuilder().appendInstant(9).toFormatter();
+    private static final Duration MAX_PERIOD = Duration.ofDays(93);
+    enum Status { OK, ABSENT, STALE_EPOCH, STALE_SNAPSHOT, WRONG_CONTINUATION, DAMAGED_RECORD }
+    record ReadScope(String profile, long epoch) {
+        ReadScope { new CoreFactLedger.Scope(profile, "M02", epoch, "scope-check"); }
+    }
+    record Query(Instant fromInclusive, Instant toExclusive, int limit) {
+        Query {
+            if (fromInclusive == null || toExclusive == null || !fromInclusive.isBefore(toExclusive) ||
+                Duration.between(fromInclusive, toExclusive).compareTo(MAX_PERIOD) > 0 || limit < 1 || limit > 50)
+                throw new IllegalArgumentException("Invalid bounded journal query");
+            order(fromInclusive);
+            order(toExclusive);
+        }
+    }
+    record Fact(String id, long revision, Instant occurred, Instant confirmed,
+                WorkingFactPayload.Payload payload) {}
+    record Page(Status status, long revision, List<Fact> facts, Continuation next) {
+        Page { facts = List.copyOf(facts); }
+        private static Page denied(Status status) { return new Page(status, 0, List.of(), null); }
+    }
+    static final class Continuation {
+        private final ReadScope scope;
+        private final Query query;
+        private final long revision;
+        private final String when, id;
+        private Continuation(ReadScope scope, Query query, long revision, String when, String id) {
+            this.scope = scope; this.query = query; this.revision = revision; this.when = when; this.id = id;
+        }
+    }
+    private final CoreFactLedger ledger;
+    WorkingJournalReader(CoreFactLedger ledger) { this.ledger = Objects.requireNonNull(ledger); }
+
+    Page page(ReadScope scope, Query query, Continuation continuation) {
+        Objects.requireNonNull(scope);
+        Objects.requireNonNull(query);
+        if (continuation != null && (!scope.equals(continuation.scope) || !query.equals(continuation.query)))
+            return Page.denied(Status.WRONG_CONTINUATION);
+        var d = ledger.getWritableDatabase();
+        d.beginTransactionNonExclusive();
+        try {
+            long epoch;
+            long revision;
+            try (var c = d.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",
+                    new String[]{scope.profile()})) {
+                if (!c.moveToFirst()) return Page.denied(Status.ABSENT);
+                epoch = c.getLong(0);
+                revision = c.getLong(1);
+            }
+            if (epoch != scope.epoch()) return Page.denied(Status.STALE_EPOCH);
+            if (continuation != null && continuation.revision != revision)
+                return Page.denied(Status.STALE_SNAPSHOT);
+            return read(d, scope, query, revision, continuation);
+        } finally { d.endTransaction(); }
+    }
+
+    private Page read(SQLiteDatabase d, ReadScope scope, Query query, long revision, Continuation continuation) {
+        var args = new ArrayList<>(List.of(scope.profile(), order(query.fromInclusive()), order(query.toExclusive())));
+        String indexClause = "";
+        if (continuation != null) {
+            indexClause = " AND (occurred_order_utc > ? OR (occurred_order_utc = ? AND fact_id > ?))";
+            args.add(continuation.when); args.add(continuation.when); args.add(continuation.id);
+        }
+        args.add(Integer.toString(query.limit()+1));
+        var rows = new ArrayList<Fact>(query.limit());
+        boolean more;
+        try (var c = d.rawQuery("SELECT fact_id,revision,occurred_at_utc,confirmed_at_utc,kind,meal_fact_id,payload,occurred_order_utc" +
+            " FROM core_fact WHERE profile_id=? AND occurred_order_utc>=? AND occurred_order_utc<?" +
+            indexClause + " ORDER BY occurred_order_utc,fact_id LIMIT ?",args.toArray(String[]::new))) {
+            more = c.moveToFirst();
+            while (more && rows.size() < query.limit()) {
+                try {
+                    var occurred = Instant.parse(c.getString(2));
+                    var confirmed = Instant.parse(c.getString(3));
+                    long rowRevision = c.getLong(1);
+                    String mealId = c.getString(5);
+                    var payload = WorkingFactPayload.decode(c.getBlob(6));
+                    if (!order(occurred).equals(c.getString(7)) || occurred.isAfter(confirmed) ||
+                        rowRevision < 1 || rowRevision > revision ||
+                        !(("MEAL".equals(c.getString(4)) && mealId == null && payload instanceof WorkingFactPayload.MealFact) ||
+                        ("INJECTION".equals(c.getString(4)) && payload instanceof WorkingFactPayload.InjectionFact i &&
+                        Objects.equals(mealId, i.injection().mealFactId()))))
+                        return Page.denied(Status.DAMAGED_RECORD);
+                    rows.add(new Fact(c.getString(0),rowRevision,occurred,confirmed,payload));
+                } catch (java.time.DateTimeException | IllegalArgumentException e) {
+                    return Page.denied(Status.DAMAGED_RECORD);
+                }
+                more = c.moveToNext();
+            }
+        }
+        var last = rows.isEmpty() ? null : rows.get(rows.size()-1);
+        var next = more ? new Continuation(scope,query,revision,order(last.occurred()),last.id()) : null;
+        return new Page(Status.OK,revision,rows,next);
+    }
+
+    private static String order(Instant value) {
+        String key = ORDER.format(value);
+        if (key.length() != 30 || key.startsWith("0000")) throw new IllegalArgumentException("Date outside supported UTC range");
+        return key;
+    }
+}

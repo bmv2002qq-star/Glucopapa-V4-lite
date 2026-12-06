@@ -6,4 +6,6 @@
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
     <instrumentation android:name="org.glukopapa.v4.lite.working.TypedWriterInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
+    <instrumentation android:name="org.glukopapa.v4.lite.working.JournalReadInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
 </manifest>

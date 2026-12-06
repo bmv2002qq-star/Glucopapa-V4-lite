@@ -14,6 +14,12 @@ CREATE TABLE core_fact (
     epoch INTEGER NOT NULL CHECK(typeof(epoch)='integer' AND epoch BETWEEN 0 AND 9007199254740991),
     revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 1 AND 9007199254740991),
     occurred_at_utc TEXT NOT NULL CHECK(length(occurred_at_utc) BETWEEN 20 AND 30),
+    occurred_order_utc TEXT GENERATED ALWAYS AS (
+        substr(occurred_at_utc,1,19) || '.' ||
+        substr(CASE WHEN length(occurred_at_utc)=20 THEN ''
+                    ELSE substr(occurred_at_utc,21,length(occurred_at_utc)-21)
+               END || '000000000',1,9) || 'Z'
+    ) VIRTUAL,
     confirmed_at_utc TEXT NOT NULL CHECK(length(confirmed_at_utc) BETWEEN 20 AND 30),
     meal_fact_id TEXT CHECK(meal_fact_id IS NULL OR (kind='INJECTION' AND length(meal_fact_id)=36)),
     payload BLOB NOT NULL CHECK(typeof(payload)='blob' AND length(payload) BETWEEN 1 AND 131072),
@@ -23,6 +29,8 @@ CREATE TABLE core_fact (
     FOREIGN KEY(profile_id) REFERENCES core_profile(profile_id),
     FOREIGN KEY(profile_id,meal_fact_id) REFERENCES core_fact(profile_id,fact_id)
 ) WITHOUT ROWID;
+-- @statement
+CREATE INDEX core_fact_period ON core_fact(profile_id,occurred_order_utc,fact_id);
 -- @statement
 CREATE TRIGGER core_fact_check_insert BEFORE INSERT ON core_fact BEGIN
     SELECT CASE WHEN EXISTS (
