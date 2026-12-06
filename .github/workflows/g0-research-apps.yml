@@ -2,7 +2,7 @@ name: G0 isolated research APK proof
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/g0-079-research-apks, work/g0-088-model-ipc, work/g0-092-model-foreign, work/g0-100-model-input-ui, work/g0-104-model-epoch]
+    branches: [main, work/g0-079-research-apks, work/g0-088-model-ipc, work/g0-092-model-foreign, work/g0-100-model-input-ui, work/g0-104-model-epoch, work/g0-108-model-provenance]
     paths:
       - 'modules/m04/**'
       - 'modules/m05/**'

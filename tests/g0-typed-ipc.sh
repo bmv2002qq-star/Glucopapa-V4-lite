@@ -87,7 +87,21 @@ inventory 'M01:INSTALLED,M02:INSTALLED,M03:INSTALLED,M04:ABSENT,M05:ABSENT,M06:A
 adb shell dumpsys package "$CORE" | grep -E 'versionCode=|firstInstallTime=|lastUpdateTime=' > artifacts/evidence/module-core-after.txt
 diff -u artifacts/evidence/module-core-before.txt artifacts/evidence/module-core-after.txt
 admin verify
+pages(){
+  local mode="$1";shift
+  adb shell am instrument -w -e pageMode "$mode" "$@" "$journal.test/$journal.ProbeRunner" | tee "artifacts/evidence/journal-pages-$mode.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/journal-pages-$mode.txt"
+}
+pages full
+pages restartToken
+restartToken=$(field detail artifacts/evidence/journal-pages-restartToken.txt)
+adb shell am force-stop "$CORE"
+pages restartDenied -e pageToken "$restartToken"
+pages staleToken
+staleToken=$(field detail artifacts/evidence/journal-pages-staleToken.txt)
 admin correctJournal
+pages staleDenied -e pageToken "$staleToken"
+pages corrected
 adb shell am force-stop "$CORE"
 adb shell am force-stop "$journal"
 adb shell am instrument -w -e correctedJournal yes -e meal "$meal" -e injection "$injection" "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/corrected-journal.txt
@@ -97,6 +111,7 @@ adb shell am instrument -w -e journalUi yes "$journal.test/$journal.ProbeRunner"
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/journal-ui.txt
 grep -q 'actual activity; corrected and voided rows; date navigation; empty day; refresh' artifacts/evidence/journal-ui.txt
 admin disableJournal
+pages disabled
 adb shell am instrument -w -e journalUi yes -e expected DENIED "$journal.test/$journal.ProbeRunner" | tee artifacts/evidence/journal-ui-denied.txt
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/journal-ui-denied.txt
 correction(){

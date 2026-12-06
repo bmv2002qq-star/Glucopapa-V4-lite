@@ -15,6 +15,8 @@ import org.glukopapa.v4.lite.security.AccessPolicy;
 public final class TypedJournalProvider extends ContentProvider {
     static final String URI="content://org.glukopapa.v4.lite.g0.core.typedjournal/snapshot";
     static final String URI_V2=URI+"-v2";
+    static final String URI_V3=URI+"-v3";
+    private final JournalPageSession pages=new JournalPageSession();
     private static final String PROFILE="synthetic-p1";
     record Row(long revision,Object[] values){}
     static String decimal(BigDecimal n){return n==null?null:n.toPlainString();}
@@ -24,17 +26,38 @@ public final class TypedJournalProvider extends ContentProvider {
             var context=Objects.requireNonNull(getContext());
             ProbeProvider.authorize(context,AccessPolicy.Port.READ_SNAPSHOT);
             boolean v2=URI_V2.equals(uri.toString());
-            if((!v2&&!URI.equals(uri.toString()))||projection!=null||selection!=null||args!=null||sort!=null)
+            boolean v3=URI_V3.equals(uri.buildUpon().clearQuery().build().toString());
+            if((!v2&&!v3&&!URI.equals(uri.toString()))||projection!=null||selection!=null||args!=null||sort!=null)
                 throw new IllegalArgumentException("Unknown typed journal query");
+            int uid=android.os.Binder.getCallingUid(),limit=0;
+            String token=null;
+            if(v3){
+                var names=uri.getQueryParameterNames();
+                if(names.equals(Set.of("limit"))&&uri.getQueryParameters("limit").size()==1){
+                    String raw=uri.getQueryParameter("limit");
+                    if(raw==null||!raw.matches("[1-9][0-9]{0,2}"))throw new IllegalArgumentException("Page size");
+                    limit=Integer.parseInt(raw);
+                    if(limit>500)throw new IllegalArgumentException("Page size");
+                }else if(names.equals(Set.of("cursor"))&&uri.getQueryParameters("cursor").size()==1){
+                    token=uri.getQueryParameter("cursor");
+                    if(token==null||!token.matches("[a-f0-9]{64}"))throw new IllegalArgumentException("Page cursor");
+                }else throw new IllegalArgumentException("Page query");
+            }
             if(!context.getSharedPreferences(TypedFixtureProvider.PREFS,0).getBoolean("M01",false))
                 throw new SecurityException("Typed journal disabled");
             if(!context.getDatabasePath(TypedFixtureStore.DB).isFile())throw new IllegalStateException("Fixture absent");
             try(var store=new TypedFixtureStore(context)){
                 long epoch=TypedFixtureStore.state(store.getReadableDatabase())[1];
                 var snapshot=new CorrectionFixtureStore(store).current(PROFILE,epoch);
-                if(!v2&&snapshot.facts().stream().anyMatch(f->f.version()!=1))
+                if(!v2&&!v3&&snapshot.facts().stream().anyMatch(f->f.version()!=1))
                     throw new IllegalStateException("State-aware journal contract required");
                 Instant asOf=Instant.now();
+                JournalPageSession.Position pos=null;
+                if(v3){
+                    pos=token==null?pages.start(uid,PROFILE,snapshot.epoch(),snapshot.revision(),asOf,limit):
+                        pages.resume(token,uid,PROFILE,snapshot.epoch(),snapshot.revision());
+                    asOf=pos.asOf();
+                }
                 var rows=new ArrayList<Row>();
                 for(var f:snapshot.facts()){
                     var m=f.payload() instanceof org.glukopapa.v4.lite.correction.CorrectionCodec.Meal x?x.payload():null;
@@ -52,13 +75,22 @@ public final class TypedJournalProvider extends ContentProvider {
                 }
                 rows.sort(Comparator.comparingLong(Row::revision));
                 String[] columns={"id","profile","owner","kind","version","occurred","revision","carbs","insulin_class","recorded_units","meal_id","normalized_mmol_l","quality","freshness","source","state"};
-                var out=new MatrixCursor(v2?columns:Arrays.copyOf(columns,15));
-                for(Row row:rows)out.addRow(v2?row.values():Arrays.copyOf(row.values(),15));
+                var out=new MatrixCursor(v2||v3?columns:Arrays.copyOf(columns,15));
+                int offset=v3?pos.offset():0;
+                if(offset>rows.size())throw new IllegalStateException("Page position");
+                int end=v3?Math.min(rows.size(),offset+pos.limit()):rows.size();
+                for(int idx=offset;idx<end;idx++){
+                    Row row=rows.get(idx);out.addRow(v2||v3?row.values():Arrays.copyOf(row.values(),15));
+                }
                 Bundle extras=new Bundle();
-                if(v2)extras.putInt("schemaVersion",2);
+                if(v2||v3)extras.putInt("schemaVersion",v3?3:2);
                 extras.putString("profile",PROFILE);extras.putLong("revision",snapshot.revision());extras.putLong("epoch",snapshot.epoch());
                 extras.putString("asOfUtc",asOf.toString());
-                extras.putBoolean("selectionComplete",true);extras.putBoolean("transferComplete",true);
+                extras.putBoolean("selectionComplete",true);extras.putBoolean("transferComplete",end==rows.size());
+                if(v3){
+                    extras.putInt("pageSize",pos.limit());extras.putInt("offset",offset);
+                    extras.putString("nextCursor",end==rows.size()?null:pages.next(pos,end));
+                }
                 extras.putString("realHistoryStatus","NOT_PROVEN");
                 out.setExtras(extras);return out;
             }
