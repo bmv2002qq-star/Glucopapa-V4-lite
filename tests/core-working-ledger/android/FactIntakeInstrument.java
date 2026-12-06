@@ -64,7 +64,7 @@ public final class FactIntakeInstrument extends Instrumentation {
             finish(Activity.RESULT_OK,result);
         } catch(Exception|AssertionError e) {
             context.deleteDatabase(CoreFactLedger.DB);
-            result.putString("result","FAIL");result.putString("reason",e.toString());
+            result.putString("result","FAIL");result.putString("reason",android.util.Log.getStackTraceString(e));
             finish(Activity.RESULT_CANCELED,result);
         }
     }

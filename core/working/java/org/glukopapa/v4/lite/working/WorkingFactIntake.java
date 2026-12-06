@@ -44,7 +44,7 @@ final class WorkingFactIntake {
             if((op==Operation.COMMIT_MEAL && !(fact instanceof WorkingFactPayload.MealFact))
                 || (op==Operation.COMMIT_INJECTION && !(fact instanceof WorkingFactPayload.InjectionFact)))
                 return Reply.empty(Code.INVALID);
-            if(!lease.equals(allowed(op,profile,api))) return Reply.empty(Code.RESTART);
+            if(!sameLease(lease,allowed(op,profile,api))) return Reply.empty(Code.RESTART);
             if(fact instanceof WorkingFactPayload.MealFact m)
                 return result(writer.confirmMeal(lease.scope(),request,occurred,confirmed,m.meal()));
             var i=(WorkingFactPayload.InjectionFact)fact;
@@ -59,7 +59,7 @@ final class WorkingFactIntake {
         if(!validId(request)) return Reply.empty(Code.INVALID);
         try {
             var answer=writer.receipt(lease.scope(),request);
-            if(!lease.equals(allowed(Operation.RECEIPT,profile,api))) return Reply.empty(Code.RESTART);
+            if(!sameLease(lease,allowed(Operation.RECEIPT,profile,api))) return Reply.empty(Code.RESTART);
             return result(answer);
         } catch(android.database.sqlite.SQLiteException e) { return Reply.empty(Code.UNAVAILABLE); }
     }
@@ -73,6 +73,11 @@ final class WorkingFactIntake {
         return l;
     }
 
+    private static boolean sameLease(Lease expected,Lease seen) {
+        return seen!=null && expected.uid()==seen.uid() && expected.epoch()==seen.epoch()
+            && expected.grant()==seen.grant() && expected.role()==seen.role()
+            && expected.profile().equals(seen.profile());
+    }
     private static boolean validId(String value) {
         return value!=null && value.length()<=128 && value.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}");
     }
