@@ -98,6 +98,34 @@ public final class TypedJournalProvider extends ContentProvider {
             }
         }
     }
+    /** Read-only freshness acknowledgement; not a delta feed or proof of real history. */
+    @Override public Bundle call(String method,String arg,Bundle extras){
+        synchronized(RegistryState.class){
+            var context=Objects.requireNonNull(getContext());
+            ProbeProvider.authorize(context,AccessPolicy.Port.READ_SNAPSHOT);
+            ProbeProvider.authorize(context,AccessPolicy.Port.READ_CHANGES);
+            if(!context.getSharedPreferences(TypedFixtureProvider.PREFS,0).getBoolean("M01",false))
+                throw new SecurityException("Typed journal disabled");
+            if(!"revision-status-v1".equals(method)||arg!=null||extras==null||
+               !extras.keySet().equals(Set.of("epoch","revision"))||
+               !(extras.get("epoch") instanceof Long epoch)||epoch<0||epoch>9007199254740991L||
+               !(extras.get("revision") instanceof Long revision)||revision<0||revision>9007199254740991L)
+                throw new IllegalArgumentException("Invalid revision status request");
+            var out=new Bundle();
+            if(!context.getDatabasePath(TypedFixtureStore.DB).isFile()){
+                out.putString("status","NOT_AVAILABLE");return out;
+            }
+            try(var store=new TypedFixtureStore(context)){
+                long[] stamp=TypedFixtureStore.state(store.getReadableDatabase());
+                if(stamp[0]<0||stamp[1]<0||stamp[0]>9007199254740991L||stamp[1]>9007199254740991L)
+                    throw new IllegalStateException("Invalid current stamp");
+                // A different epoch never authorizes reuse of previous-generation rows.
+                out.putString("status",stamp[1]!=epoch?"RESTORE_CHANGED":stamp[0]==revision?"UNCHANGED":
+                    stamp[0]>revision?"REFRESH_REQUIRED":"INVALID_CHECKPOINT");
+                return out;
+            }
+        }
+    }
     @Override public String getType(Uri u){return null;}
     @Override public Uri insert(Uri u,ContentValues v){throw new UnsupportedOperationException();}
     @Override public int update(Uri u,ContentValues v,String s,String[] a){throw new UnsupportedOperationException();}

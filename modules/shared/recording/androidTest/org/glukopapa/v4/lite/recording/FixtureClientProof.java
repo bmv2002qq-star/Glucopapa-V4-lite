@@ -37,6 +37,28 @@ public final class FixtureClientProof {
             catch(SecurityException e){return "denied";}
             throw new IllegalStateException("Foreign caller accepted");
         }
+        if(mode.startsWith("settings")){
+            var uri=android.net.Uri.parse("content://org.glukopapa.v4.lite.g0.core.typed");
+            var b=context.getContentResolver().call(uri,"settings-status-v1",null,new android.os.Bundle());
+            if(module.equals("M03")){
+                check(b.size()==1&&"DENIED".equals(b.getString("status")),"M03 settings denied");return "settings denied";
+            }
+            if(mode.equals("settingsDisabled")){
+                check(b.size()==1&&"DISABLED".equals(b.getString("status")),"Disabled settings");return "settings disabled";
+            }
+            if(mode.equals("settingsMissing")){
+                check(b.size()==1&&"NOT_AVAILABLE".equals(b.getString("status")),"Missing fixture");return "settings missing";
+            }
+            boolean present=mode.equals("settingsPresent");
+            check(b.keySet().equals(java.util.Set.of("status","scope","profile","epoch","revision","settingsVersion","recordStatus","evidence"))&&
+                "UNKNOWN".equals(b.getString("status"))&&"TEST".equals(b.getString("scope"))&&PROFILE.equals(b.getString("profile"))&&
+                b.getLong("epoch")==0&&b.getLong("revision")== (present?3:0)&&b.getLong("settingsVersion")== (present?1:0)&&
+                (present?"RECORDED":"ABSENT").equals(b.getString("recordStatus"))&&"SETTINGS_NOT_PROVEN".equals(b.getString("evidence")),"Settings metadata");
+            var forged=new android.os.Bundle();forged.putString("profile","synthetic-p2");
+            var bad=context.getContentResolver().call(uri,"settings-status-v1",null,forged);
+            check(bad.size()==1&&"INVALID_INPUT".equals(bad.getString("status")),"Settings spoof");
+            return "settings metadata only";
+        }
         if(mode.equals("negative")){
             try(android.database.Cursor ignored=context.getContentResolver().query(android.net.Uri.parse("content://org.glukopapa.v4.lite.g0.core.typedjournal/snapshot"),null,null,null,null)){
                 throw new IllegalStateException("Recording module accessed journal port");

@@ -40,7 +40,7 @@ public final class TypedFixtureProvider extends ContentProvider {
         AccessPolicy.Module module;
         Set<Port> ports;
         if(p.equals("org.glukopapa.v4.lite.g0.m02")){
-            module=AccessPolicy.Module.M02;ports=Set.of(Port.SUBMIT_MEAL_FACT,Port.LOOKUP_RECEIPT);
+            module=AccessPolicy.Module.M02;ports=Set.of(Port.SUBMIT_MEAL_FACT,Port.LOOKUP_RECEIPT,Port.EFFECTIVE_SETTINGS);
         }else if(p.equals("org.glukopapa.v4.lite.g0.m03")){
             module=AccessPolicy.Module.M03;ports=Set.of(Port.SUBMIT_INJECTION_FACT,Port.LOOKUP_RECEIPT);
         }else throw new SecurityException("Fixture caller denied");
@@ -61,6 +61,12 @@ public final class TypedFixtureProvider extends ContentProvider {
         Context c=java.util.Objects.requireNonNull(getContext());
         synchronized(RegistryState.class){
             var actor=caller(c);
+            if("settings-status-v1".equals(method)){
+                var decision=AccessPolicy.check(actor.identity(),actor.registry(),new Request(Port.EFFECTIVE_SETTINGS,Domain.TEST,"synthetic-p1",1));
+                if(decision!=AccessPolicy.Decision.ALLOW)return SettingsMetadata.status(decision.name());
+                if(arg!=null||extras==null||!extras.isEmpty())return SettingsMetadata.status("INVALID_INPUT");
+                return SettingsMetadata.read(c);
+            }
             if("recording-epoch-v1".equals(method)){
                 if(arg!=null||extras==null||!extras.isEmpty())throw new IllegalArgumentException("Invalid epoch query");
                 var out=new Bundle();

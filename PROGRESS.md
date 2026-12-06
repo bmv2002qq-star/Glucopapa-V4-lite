@@ -276,3 +276,7 @@
 - G0-112 STAGED independent cursor revocation binding to registry generation and installed module identity; READ_PAGE permission checked explicitly on v3. Fixture admin gate resets/revocation/re-enable bump generation before mutation, so earlier cursors cannot survive a gate cycle or fixture reseed. Actual M01 token before disable/re-enable must fail even without fact changes. No production data. Branch Android CI pending.
 
 - G0-108–110 integrated five Android CI PASS 47618143001/47618142952/47618142914/47618142922/47618142996 plus JVM proofs 47618142960/47618142928. G0-111 complete-chain reader PASS 47618227619; G0-112 revocation PASS 47618323952. Merge both branches with both test paths preserved. Integrated regression pending; 22/80 unchanged.
+
+- G0-114 STAGED independently: TEST settings status metadata for M02/M04/M05, M03 denied via EFFECTIVE_SETTINGS; strict empty request, caller and gate checks, consistent current settings epoch/revision/version, absent/recorded/future-confirmed distinguished, evidence always SETTINGS_NOT_PROVEN, no values or treatment output. M02 absent/recorded/disabled/missing/spoof and M04/M05 enabled/disabled/missing tests. No full effectiveSettings payload or clinical authorization. Android CI pending.
+
+- G0-111/112 integrated Android regression PASS 47629292519/534/557/521/530. G0-113 freshness PASS 47629385607; G0-114 scoped settings metadata PASS 47629522399/395. Both branches merged; integrated CI required. 22/80 unchanged. No full effectiveSettings or delta contract claimed.
