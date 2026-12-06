@@ -31,6 +31,10 @@ moduleGate artifacts/m02.apk 'Not a trusted forward update' org.glukopapa.v4.lit
 moduleGate artifacts/m03.apk 'Unexpected package' org.glukopapa.v4.lite.g0.m02 wrong-module
 moduleGate artifacts/core.apk 'Unexpected package' org.glukopapa.v4.lite.g0.core core-forbidden
 admin seed
+plate=org.glukopapa.v4.lite.g0.m02
+adb shell am instrument -w -e plateEdit yes "$plate.test/$plate.SmokeRunner" | tee artifacts/evidence/plate-editor.txt
+grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/plate-editor.txt
+grep -q 'two editable portions; reorder; remove; unknown totals; preview invalidation; no record' artifacts/evidence/plate-editor.txt
 client m02 settingsAbsent
 client m03 settingsAbsent
 client m02 negative
