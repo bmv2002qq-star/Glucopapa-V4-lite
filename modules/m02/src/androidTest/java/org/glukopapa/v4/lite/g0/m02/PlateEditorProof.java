@@ -30,6 +30,13 @@ final class PlateEditorProof{
                 check(preview(a).contains("Позиции: 2")&&preview(a).contains("0.2 г; неизвестных: 1"),"Unknown subtotal");
                 var m=(FactWire.MealData)a.payload();
                 check(m.meal().items().size()==2&&m.meal().totals().carbsG()==null,"Unknown total");
+                var saved=a.saveDraft();
+                var digest=org.glukopapa.v4.lite.contract.FactCodec.mealDigest(m.meal(),java.time.Instant.parse("2026-01-01T00:00:00Z"));
+                fields(a,"Название тестового продукта").get(0).setText("Изменённая строка");
+                a.restoreDraft(saved);
+                check(fields(a,"Название тестового продукта").get(0).getText().toString().equals("Строка A"),"Draft restored");
+                check(org.glukopapa.v4.lite.contract.FactCodec.mealDigest(((FactWire.MealData)a.payload()).meal(),java.time.Instant.parse("2026-01-01T00:00:00Z")).equals(digest),"Draft identity preserved");
+                check(preview(a).contains("не рассчитаны"),"Restored preview invalidated");
                 click(a,"Выше",1);
                 check(fields(a,"Название тестового продукта").get(0).getText().toString().equals("Строка B"),"Reorder");
                 check(preview(a).contains("не рассчитаны"),"Reorder invalidates preview");
@@ -42,6 +49,9 @@ final class PlateEditorProof{
                 click(a,"Рассчитать пищевую ценность",0);
                 check(preview(a).contains("Углеводы: 0.6 г"),"Recalculated portion");
                 check(((FactWire.MealData)a.payload()).meal().totals().carbsG().compareTo(new BigDecimal("0.6"))==0,"Payload rederived");
+                a.restoreDraft(new android.os.Bundle());
+                boolean denied=false;try{a.payload();}catch(IllegalStateException expected){denied=true;}
+                check(denied,"Malformed saved draft denied");
             });
             check(!new org.glukopapa.v4.lite.recording.HistoricalRecording(c,"M02").hasPending(),"No intent from preview");
             return "two editable portions; reorder; remove; unknown totals; preview invalidation; no record";

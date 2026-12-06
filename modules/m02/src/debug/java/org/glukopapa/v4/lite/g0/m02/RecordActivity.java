@@ -1,6 +1,7 @@
 package org.glukopapa.v4.lite.g0.m02;
 import android.widget.*;
 import android.text.*;
+import android.os.Bundle;
 import java.util.*;
 import java.math.BigDecimal;
 import org.glukopapa.v4.lite.contract.FactCodec;
@@ -17,6 +18,58 @@ public final class RecordActivity extends RecordingActivity {
     private LinearLayout items;
     private TextView preview;
     private Button add;
+    private boolean corruptDraft;
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        time.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
+        if(state!=null&&state.containsKey("plateDraft"))restoreDraft(state.getBundle("plateDraft"));
+    }
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        state.putBundle("plateDraft",saveDraft());
+    }
+    Bundle saveDraft(){
+        var out=new Bundle();out.putString("time",time.getText().toString());
+        out.putBoolean("corrupt",corruptDraft);
+        var saved=new ArrayList<Bundle>();
+        for(var row:rows){
+            var b=new Bundle();b.putString("id",row.id());b.putInt("unit",row.unit().getSelectedItemPosition());
+            b.putStringArray("fields",new String[]{row.name().getText().toString(),row.source().getText().toString(),
+                row.quantity().getText().toString(),row.carbs().getText().toString(),row.protein().getText().toString(),
+                row.fat().getText().toString(),row.kcal().getText().toString()});
+            saved.add(b);
+        }
+        out.putParcelableArrayList("rows",saved);return out;
+    }
+    void restoreDraft(Bundle state){
+        try{
+            if(state==null||state.getBoolean("corrupt",false)||!state.keySet().equals(Set.of("time","corrupt","rows")))
+                throw new IllegalArgumentException("Draft");
+            String when=state.getString("time");
+            var saved=state.getParcelableArrayList("rows",Bundle.class);
+            if(when==null||when.length()>40||saved==null||saved.isEmpty()||saved.size()>10)throw new IllegalArgumentException("Draft size");
+            var ids=new HashSet<String>();
+            for(var b:saved){
+                if(b==null||!b.keySet().equals(Set.of("id","unit","fields")))throw new IllegalArgumentException("Row");
+                String id=b.getString("id");int unit=b.getInt("unit",-1);String[] v=b.getStringArray("fields");
+                if(id==null||!id.matches("synthetic-[a-f0-9-]{36}")||!ids.add(id)||unit<0||unit>1||v==null||v.length!=7)
+                    throw new IllegalArgumentException("Row shape");
+                for(int j=0;j<v.length;j++)if(v[j]==null||v[j].length()>(j<2?100:20))throw new IllegalArgumentException("Field size");
+            }
+            rows.clear();items.removeAllViews();time.setText(when);
+            for(var b:saved){
+                addRow(b.getString("id"));
+                var row=rows.get(rows.size()-1);row.unit().setSelection(b.getInt("unit"));
+                var f=new EditText[]{row.name(),row.source(),row.quantity(),row.carbs(),row.protein(),row.fat(),row.kcal()};
+                var values=b.getStringArray("fields");
+                for(int j=0;j<f.length;j++)f[j].setText(values[j]);
+            }
+            corruptDraft=false;renderRows();
+        }catch(RuntimeException ex){
+            corruptDraft=true;
+            preview.setText("Черновик не восстановлен. Закройте форму и проверьте журнал.");
+        }
+    }
     @Override protected String owner(){return "M02";}
     @Override protected String title(){return "Моя тарелка — фактическая тестовая еда";}
     @Override protected void fields(){
@@ -33,6 +86,7 @@ public final class RecordActivity extends RecordingActivity {
     private EditText input(LinearLayout parent,String label,String value,boolean numeric){
         var t=new TextView(this);t.setText(label);parent.addView(t);
         var e=new EditText(this);e.setContentDescription(label);e.setSingleLine(true);e.setText(value);
+        e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(numeric?20:100)});
         if(numeric)e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
         e.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence x,int start,int count,int after){}
@@ -41,7 +95,8 @@ public final class RecordActivity extends RecordingActivity {
         });
         parent.addView(e);return e;
     }
-    private void addRow(){
+    private void addRow(){addRow("synthetic-"+UUID.randomUUID());}
+    private void addRow(String id){
         if(rows.size()>=10)return;
         var panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(0,12,0,12);
         var label=new TextView(this);panel.addView(label);
@@ -58,7 +113,6 @@ public final class RecordActivity extends RecordingActivity {
         var f=input(panel,"Жир на 100 г/мл","",true);
         var k=input(panel,"Ккал на 100 г/мл","",true);
         var controls=new LinearLayout(this);panel.addView(controls);
-        String id="synthetic-"+UUID.randomUUID();
         var up=button(controls,"Выше",()->move(id,-1));var down=button(controls,"Ниже",()->move(id,1));
         var remove=button(controls,"Удалить",()->remove(id));
         panel.setTag(id);
@@ -87,6 +141,7 @@ public final class RecordActivity extends RecordingActivity {
         return v;
     }
     private List<PortionLedger.Portion> portions(){
+        if(corruptDraft)throw new IllegalStateException("Invalid restored draft");
         var portions=new ArrayList<PortionLedger.Portion>();
         for(var row:rows){
             var unit=PortionLedger.Unit.valueOf(row.unit().getSelectedItem().toString());
