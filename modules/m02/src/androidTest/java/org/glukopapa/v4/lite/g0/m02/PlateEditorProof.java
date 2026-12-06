@@ -29,7 +29,7 @@ final class PlateEditorProof{
                 click(a,"Рассчитать пищевую ценность",0);
                 check(preview(a).contains("Позиции: 2")&&preview(a).contains("0.2 г; неизвестных: 1"),"Unknown subtotal");
                 var m=(FactWire.MealData)a.payload();
-                check(m.meal().lines().size()==2&&m.meal().totals().carbsG()==null,"Unknown total");
+                check(m.meal().items().size()==2&&m.meal().totals().carbsG()==null,"Unknown total");
                 click(a,"Выше",1);
                 check(fields(a,"Название тестового продукта").get(0).getText().toString().equals("Строка B"),"Reorder");
                 check(preview(a).contains("не рассчитаны"),"Reorder invalidates preview");
