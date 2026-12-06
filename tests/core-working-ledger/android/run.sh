@@ -7,6 +7,8 @@ tools="$sdk/build-tools/34.0.0"
 api="$sdk/platforms/android-35/android.jar"
 mode="${1:-build}"
 out="${2:-artifacts}"
+runner="${3:-LedgerInstrument}"
+case "$runner" in LedgerInstrument|TypedWriterInstrument) ;; *) exit 2 ;; esac
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 testdir=tests/core-working-ledger/android
 if [[ "$mode" == build ]]; then
@@ -14,7 +16,8 @@ if [[ "$mode" == build ]]; then
   trap 'rm -rf "$tmp"' EXIT
   mkdir -p "$tmp/classes" "$tmp/dex"
   "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
-    core/working/java/org/glukopapa/v4/lite/working/CoreFactLedger.java "$testdir/LedgerInstrument.java"
+    contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
+    core/working/java/org/glukopapa/v4/lite/working/*.java "$testdir"/*Instrument.java
   "$JAVA_HOME/bin/jar" cf "$tmp/test.jar" -C "$tmp/classes" .
   "$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/test.jar"
   "$tools/aapt2" link -o "$tmp/unsigned.apk" -I "$api" -A core/working/assets --manifest "$testdir/AndroidManifest.xml"
@@ -27,7 +30,7 @@ if [[ "$mode" == build ]]; then
   "$tools/apksigner" verify "$out/ledger-probe.apk"
 elif [[ "$mode" == test ]]; then
   adb install "$out/ledger-probe.apk"
-  adb shell am instrument -w org.glukopapa.v4.lite.core.ledgerprobe/org.glukopapa.v4.lite.working.LedgerInstrument \
+  adb shell am instrument -w org.glukopapa.v4.lite.core.ledgerprobe/org.glukopapa.v4.lite.working."$runner" \
     | tee "$out/android-ledger-evidence.txt"
   grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$out/android-ledger-evidence.txt"
 else
