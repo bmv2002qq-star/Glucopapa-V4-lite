@@ -2,7 +2,7 @@ name: G0 independent M02 M03 scaffolds
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, work/g0-105-recording-epoch]
     paths:
       - 'modules/m02/src/**'
       - 'modules/m03/src/**'

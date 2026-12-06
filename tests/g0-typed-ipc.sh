@@ -173,6 +173,26 @@ adb shell am instrument -w -e cgmDashboard yes "$core_runner" | tee artifacts/ev
 grep -q 'INSTRUMENTATION_RESULT: result=PASS' artifacts/evidence/cgm-dashboard.txt
 grep -q 'actual CGM activity; four points; three segments; unknown and interval gaps; source separation; empty day' artifacts/evidence/cgm-dashboard.txt
 admin cleanup
+admin seed
+admin restoreRecordingEmpty
+recordEpoch(){
+  local m="$1" mode="$2" p="org.glukopapa.v4.lite.g0.$1"
+  adb shell am instrument -w -e recordEpoch "$mode" "$p.test/$p.SmokeRunner" | tee "artifacts/evidence/record-epoch-$m-$mode.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/record-epoch-$m-$mode.txt"
+}
+recordEpoch m02 stale
+recordEpoch m03 stale
+recordUi m02
+restoredMeal=$(field detail artifacts/evidence/record-ui-m02.txt)
+recordUi m03 -e link "$restoredMeal"
+recordEpoch m02 pending
+recordEpoch m03 pending
+adb shell am force-stop org.glukopapa.v4.lite.g0.m02
+adb shell am force-stop org.glukopapa.v4.lite.g0.m03
+recordEpoch m02 recover
+recordEpoch m03 recover
+admin verifyRecordingEpoch
+admin cleanup
 adb shell rm -f /data/local/tmp/g0-candidate.apk
 adb shell pm clear "$journal"
 client m02 disabled

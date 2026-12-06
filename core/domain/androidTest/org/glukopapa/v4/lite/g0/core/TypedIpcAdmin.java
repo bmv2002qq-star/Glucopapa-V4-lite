@@ -29,6 +29,23 @@ final class TypedIpcAdmin {
                         if(TypedFixtureStore.state(store.getReadableDatabase())[0]!=3)throw new IllegalStateException("Model fixture seed");
                     }
                     return "model fixture seeded";
+                case "restoreRecordingEmpty":
+                    try(var store=new TypedFixtureStore(c)){
+                        var backup=new FixtureBackup(c);var saved=backup.create(store);
+                        try{
+                            if(!FixtureRestore.restore(store,backup,saved,0,0,FixtureRestore.Fault.NONE).equals(new FixtureRestore.Stamp(1,1)))throw new IllegalStateException("Recording restore stamp");
+                        }finally{backup.cleanup();}
+                    }catch(java.io.IOException e){throw new IllegalStateException(e);}
+                    return "empty recording fixture restored";
+                case "verifyRecordingEpoch":
+                    try(var store=new TypedFixtureStore(c)){
+                        var snapshot=new CorrectionFixtureStore(store).current("synthetic-p1",1);
+                        if(snapshot.revision()!=3||snapshot.facts().size()!=2||TypedFixtureProof.count(store,"receipt")!=2)throw new IllegalStateException("Restored recording counts");
+                        var meal=snapshot.facts().stream().filter(f->f.kind()==org.glukopapa.v4.lite.contract.FactIntent.Kind.MEAL).findFirst().orElseThrow();
+                        var injection=snapshot.facts().stream().filter(f->f.kind()==org.glukopapa.v4.lite.contract.FactIntent.Kind.INJECTION).findFirst().orElseThrow();
+                        if(!((org.glukopapa.v4.lite.correction.CorrectionCodec.Injection)injection.payload()).payload().mealFactId().equals(meal.id()))throw new IllegalStateException("Restored link");
+                    }
+                    return "two current-generation records; old drafts denied; linked";
                 case "restoreModelInput":
                     try(var store=new TypedFixtureStore(c)){
                         var backup=new FixtureBackup(c);var saved=backup.create(store);

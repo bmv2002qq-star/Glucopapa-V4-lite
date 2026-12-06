@@ -79,7 +79,11 @@ public final class HistoricalRecording {
                 var k=key();if(k==null)return new Result("NONE",null,false);
                 var store=store();var i=store.recover(k);
                 if(i==null)return unknown();
-                if(i.phase()==FactIntent.Phase.RECORDED)return clear("COMMITTED",i.recordedFactId());
+                if(i.phase()==FactIntent.Phase.RECORDED){
+                    // A locally saved receipt from an old generation is not a current CORE receipt.
+                    if(currentEpoch()!=k.epoch())return unknown();
+                    return clear("COMMITTED",i.recordedFactId());
+                }
                 if(i.phase()==FactIntent.Phase.DRAFT||i.phase()==FactIntent.Phase.CANCELLED)return unknown();
                 return resolve(store,i,new FixtureIpcClient(context).exchange(new FactWire.Lookup(k.requestId(),k.profile(),k.epoch())));
             }catch(Exception e){return unknown();}
