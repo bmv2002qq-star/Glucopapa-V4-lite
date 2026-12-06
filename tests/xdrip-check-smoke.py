@@ -8,17 +8,24 @@ def shell(*args):
     return subprocess.check_output(["adb", "shell", *args], text=True)
 
 def node(text):
+    expected = text.casefold()
+    observed = []
     for _ in range(20):
         try:
             shell("uiautomator", "dump", "/sdcard/source-check.xml")
             root = ET.fromstring(shell("cat", "/sdcard/source-check.xml"))
+            observed = []
             for item in root.iter("node"):
-                if text in (item.get("text"), item.get("content-desc")):
+                if item.get("package") != "org.glukopapa.v4.lite.core.sourcecheck":
+                    continue
+                labels = [item.get("text", ""), item.get("content-desc", "")]
+                observed.extend(label for label in labels if label)
+                if any(label.casefold() == expected for label in labels):
                     return item
         except (ET.ParseError, subprocess.CalledProcessError):
             pass
         time.sleep(0.4)
-    raise AssertionError(f"UI element absent: {text}")
+    raise AssertionError(f"UI element absent: {text}; emulator screen labels: {observed}")
 
 def tap(text):
     b = [int(v) for v in re.findall(r"\d+", node(text).attrib["bounds"])]
