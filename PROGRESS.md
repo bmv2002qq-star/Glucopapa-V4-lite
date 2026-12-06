@@ -4,18 +4,18 @@
 
 | Модуль | Подготовка /2 | Доноры /1 | API /1 | Код /3 | Тесты /2 | APK /1 | Всего /10 | % | Δ п.п. |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| [M00 CORE](core/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 1 | 3 | 30% | +10 |
+| [M00 CORE](core/MODULE.md) | 2 | 0 | 0 | 0 | 1 | 1 | 4 | 40% | +10 |
 | [M01 Журнал](modules/m01/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 1 | 3 | 30% | +10 |
 | [M02 Моя тарелка](modules/m02/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 1 | 3 | 30% | +10 |
 | [M03 Инсулин](modules/m03/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 1 | 3 | 30% | +10 |
 | [M04 COB](modules/m04/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 20% | база |
 | [M05 IOB](modules/m05/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 20% | база |
 | [M06 Калькулятор](modules/m06/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 20% | база |
-| **Всего модули** | **14/14** | **0/7** | **0/7** | **0/21** | **0/14** | **4/7** | **18/70** | **25,71%** | +5,71 |
+| **Всего модули** | **14/14** | **0/7** | **0/7** | **0/21** | **1/14** | **4/7** | **19/70** | **27,14%** | +1,43 |
 
 - Интеграция: 3/10 (30%).
-- Общий технический план (включая подготовку): 21/80 = 26,25% (+5 п.п. после аудита APK).
-- Техническое выполнение без подготовки: 7/66 = 10,61%.
+- Общий технический план (включая подготовку): 22/80 = 27,50% (+1,25 п.п. после аудита TC-UPD).
+- Техническое выполнение без подготовки: 8/66 = 12,12%.
 - Испытательный запуск: 7/7 APK (M04–M06 только UNKNOWN-каркасы); рабочая сборка: 0/7 APK; клинический допуск: не получен, отдельно, не входит в проценты.
 - Один закрытый критерий: +10 п.п. модуля, +1,25 п.п. общего плана. При изменении знаменателя отразить это в журнале. Засчитывать только проверяемое доказательство; при регрессии снять отметку.
 
@@ -264,3 +264,5 @@
 - G0-105 STAGED while merged CORE/research CI runs: authenticated TEST recording epoch metadata endpoint with existing caller/permission/gate/API check, no fact payload. M02/M03 forms bind draft to read epoch and retain it across recreation, compare before durable new intent, old epoch denied by CORE on race; pending recovery uses original key only. Changed generation blocks old form; explicit fresh form after journal review. Journal displays snapshot epoch. No production data/auto replay. Android proof pending.
 
 - G0-106 STAGED cross-APK proof: restored empty fixture epoch1; stale epoch0 draft blocked before intent; actual fresh M02/M03 UI records one linked pair; old unresolved local pointer remains original across restart and prevents new submission, lookup only. Locally recorded old-epoch receipt cannot be reported as current. Final CORE count/revision and cleanup. Branch CI pending.
+
+- G0-107 AUDIT PASS: integrated G0-103/104 regression 47591309253/248/335/259/241 and G0-105/106 47591502682 PASS. Main fast-forward 95cbee1c. Close only M00-09 local TC-UPD using exact test script and 47591309248 evidence. All specified cases covered, including actual SAF, incompatible sideload and unchanged CORE marker. M00-03 rights inventory open; -04 API incomplete (paging/changes/effectiveSettings/model publication); -05 V3 import missing; -06 physical xDrip and illness/activity context open; -07 full registry/working IPC incomplete; -08 real-source TC-CORE not complete. INT-07 metadata-only is not complete model input contract. No other criteria credited. 22/80=27.50%, CORE 4/10, integration 3/10; no denominator change. No real data or clinical readiness.
