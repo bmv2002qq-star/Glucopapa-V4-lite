@@ -67,12 +67,13 @@ public final class InputInventoryActivity extends Activity{
            !(b.get("revision") instanceof Long rev)||rev<0||rev>9007199254740991L||
            !(b.get("settingsVersion") instanceof Long ver)||ver<0||ver>rev||
            !(b.get("availableCount") instanceof Integer count)||count<0||count>1000||
-           !(b.get("reasons") instanceof String[] reasons)||reasons.length<2||reasons.length>4)
+           !(b.get("reasons") instanceof String[] reasons)||reasons.length<3||reasons.length>6)
             return "Недоступно: неподтверждённый ответ";
-        var allowed=Set.of("HISTORY_NOT_PROVEN","SETTINGS_NOT_PROVEN","MODEL_NOT_PROVEN","UNKNOWN_NUTRIENT");
+        var allowed=Set.of("HISTORY_NOT_PROVEN","SETTINGS_NOT_PROVEN","MODEL_NOT_PROVEN","UNKNOWN_NUTRIENT","SETTINGS_ABSENT","FUTURE_CONFIRMED_HEAD");
         var unique=new HashSet<String>();
         for(String reason:reasons)if(reason==null||!allowed.contains(reason)||!unique.add(reason))return "Недоступно: неподтверждённый ответ";
-        if(!unique.containsAll(List.of("HISTORY_NOT_PROVEN","MODEL_NOT_PROVEN")))return "Недоступно: неподтверждённый ответ";
+        if(!unique.containsAll(List.of("HISTORY_NOT_PROVEN","MODEL_NOT_PROVEN","SETTINGS_NOT_PROVEN"))||
+           (unique.contains("SETTINGS_ABSENT")!=(ver==0))||(unique.contains("FUTURE_CONFIRMED_HEAD")&&count!=0))return "Недоступно: неподтверждённый ответ";
         return "Статус: UNKNOWN\nСнимок на момент чтения (не текущий прогноз)\nРевизия: "+rev+"\nЭпоха: "+actualEpoch+"\nВерсия настроек: "+ver+"\nДоступных записей: "+count+"\nПричины: "+String.join(", ",reasons);
     }
 }

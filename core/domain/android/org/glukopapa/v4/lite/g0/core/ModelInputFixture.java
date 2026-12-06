@@ -8,7 +8,7 @@ import org.glukopapa.v4.lite.contract.FactIntent.Kind;
 
 /** TEST-only, private CORE input inventory. Not a model or proof of coverage. */
 final class ModelInputFixture {
-    enum Reason{HISTORY_NOT_PROVEN,SETTINGS_NOT_PROVEN,MODEL_NOT_PROVEN,UNKNOWN_NUTRIENT}
+    enum Reason{HISTORY_NOT_PROVEN,SETTINGS_NOT_PROVEN,MODEL_NOT_PROVEN,UNKNOWN_NUTRIENT,SETTINGS_ABSENT,FUTURE_CONFIRMED_HEAD}
     record Entry(String factId,long version,long revision,Instant occurred,String payloadDigest){}
     record Input(ResultStamp.Model model,String profile,long epoch,long revision,long settingsVersion,
                  Instant start,Instant end,List<Entry> available,List<Reason> reasons,ResultStamp.Status status){}
@@ -22,11 +22,18 @@ final class ModelInputFixture {
             var settings=SettingsFixtureStore.read(db,profile,epoch);
             if(current.revision()!=settings.revision()||current.epoch()!=settings.epoch())throw new IllegalStateException("Inconsistent snapshot");
             long version=settings.effective()==null?0:settings.effective().version();
-            var reasons=new ArrayList<Reason>(List.of(Reason.HISTORY_NOT_PROVEN,Reason.MODEL_NOT_PROVEN));
-            if(version==0)reasons.add(Reason.SETTINGS_NOT_PROVEN);
+            var reasons=new ArrayList<Reason>(List.of(Reason.HISTORY_NOT_PROVEN,Reason.MODEL_NOT_PROVEN,Reason.SETTINGS_NOT_PROVEN));
+            if(version==0)reasons.add(Reason.SETTINGS_ABSENT);
+            // This is a current-head inventory, not reconstruction of historical as-of state.
+            // A clock rollback or future confirmation invalidates the current head for the query.
+            boolean future=settings.effective()!=null&&settings.effective().confirmedAt().isAfter(now);
             var rows=new ArrayList<Entry>();
             boolean missing=false;
             for(var fact:current.facts()){
+                if(fact.confirmed().isAfter(now)){
+                    future=true;
+                    continue;
+                }
                 if(fact.state()!=State.CONFIRMED||fact.occurred().isBefore(start)||!fact.occurred().isBefore(end))continue;
                 String digest;
                 if(model==ResultStamp.Model.COB&&fact.kind()==Kind.MEAL&&fact.payload() instanceof Meal m){
@@ -39,6 +46,11 @@ final class ModelInputFixture {
                 rows.add(new Entry(fact.id(),fact.version(),fact.revision(),fact.occurred(),digest));
             }
             if(missing)reasons.add(Reason.UNKNOWN_NUTRIENT);
+            if(future){
+                reasons.add(Reason.FUTURE_CONFIRMED_HEAD);
+                // Do not expose a mixed-time partial inventory as a coherent input set.
+                rows.clear();
+            }
             rows.sort(Comparator.comparing(Entry::occurred).thenComparing(Entry::factId));
             var input=new Input(model,profile,epoch,current.revision(),version,start,end,List.copyOf(rows),List.copyOf(reasons),ResultStamp.Status.UNKNOWN);
             db.setTransactionSuccessful();return input;

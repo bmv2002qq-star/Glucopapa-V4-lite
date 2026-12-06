@@ -27,7 +27,7 @@ public final class InputInventoryProof{
                 ((Button)root.findViewWithTag("read")).performClick();
             });
             if("enabled".equals(mode)||"restored".equals(mode)){
-                await(i,a,"Статус: UNKNOWN");await(i,a,"Доступных записей: 1");
+                await(i,a,"Статус: UNKNOWN");await(i,a,"Доступных записей: 1");await(i,a,"SETTINGS_NOT_PROVEN");
                 await(i,a,"restored".equals(mode)?"Эпоха: 1":"Эпоха: 0");
                 await(i,a,"restored".equals(mode)?"Ревизия: 4":"Ревизия: 3");
                 var forged=new Bundle();forged.putString("status","MODEL_ESTIMATE");forged.putDouble("value",42);
