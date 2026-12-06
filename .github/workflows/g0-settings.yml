@@ -2,7 +2,7 @@ name: G0 versioned settings proof
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/g0-082-settings-store, work/g0-085-model-input-proof, work/g0-087-settings-ui-proof]
+    branches: [main, work/g0-082-settings-store, work/g0-085-model-input-proof, work/g0-087-settings-ui-proof, work/g0-108-model-provenance]
     paths:
       - 'core/domain/android/**'
       - 'core/domain/androidTest/**'
