@@ -24,7 +24,12 @@ final class JournalPagesProof{
         check(rejected,"Invalid cursor accepted");
     }
     static String run(Context c,String mode,String token){
-        if(mode.equals("disabled")){denied(c,"?limit=2");return "disabled denied";}
+        if(mode.equals("disabled")){
+            denied(c,"?limit=2");
+            boolean blocked=false;
+            try{TypedJournalClient.revisionStatus(c,0,7);}catch(SecurityException expected){blocked=true;}
+            check(blocked,"Revision port disabled");return "disabled denied";
+        }
         if(mode.equals("restartDenied")||mode.equals("staleDenied")||mode.equals("revokedDenied")){
             check(token!=null&&token.matches("[a-f0-9]{64}"),"Test token");
             denied(c,"?cursor="+token);return mode;
@@ -50,6 +55,10 @@ final class JournalPagesProof{
         check(p.complete()&&ids.size()==5&&new HashSet<>(ids).size()==5,"All unique rows");
         for(int i=1;i<revs.size();i++)check(revs.get(i)>revs.get(i-1),"Ordered revisions");
         var whole=read(c,"?limit=500");check(whole.complete()&&whole.next()==null&&whole.ids().equals(ids)&&whole.revisions().equals(revs),"Equivalent full snapshot");
+        check(TypedJournalClient.revisionStatus(c,first.epoch(),first.revision()).equals("UNCHANGED"),"Current checkpoint");
+        check(TypedJournalClient.revisionStatus(c,first.epoch(),first.revision()-1).equals("REFRESH_REQUIRED"),"Changed checkpoint");
+        check(TypedJournalClient.revisionStatus(c,first.epoch()+1,first.revision()).equals("RESTORE_CHANGED"),"Different epoch");
+        check(TypedJournalClient.revisionStatus(c,first.epoch(),first.revision()+1).equals("INVALID_CHECKPOINT"),"Future checkpoint");
         var period=new org.glukopapa.v4.lite.journal.JournalReport.Period(java.time.Instant.parse("2025-12-31T00:00:00Z"),java.time.Instant.parse("2026-01-02T00:00:00Z"));
         var calls=new java.util.concurrent.atomic.AtomicInteger();
         var report=TypedJournalClient.readPages(period,2,uri->{calls.incrementAndGet();return c.getContentResolver().query(uri,null,null,null,null);});

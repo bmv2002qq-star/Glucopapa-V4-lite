@@ -15,7 +15,22 @@ final class TypedJournalClient {
     private static final Uri PAGED=Uri.parse("content://org.glukopapa.v4.lite.g0.core.typedjournal/snapshot-v3");
     interface PageReader{Cursor query(Uri uri);}
     static Snapshot read(Context context,Period period){
-        return readPages(period,100,uri->context.getContentResolver().query(uri,null,null,null,null));
+        var snapshot=readPages(period,100,uri->context.getContentResolver().query(uri,null,null,null,null));
+        requireCurrent(context,snapshot);
+        return snapshot;
+    }
+    static String revisionStatus(Context context,long epoch,long revision){
+        var request=new android.os.Bundle();request.putLong("epoch",epoch);request.putLong("revision",revision);
+        var result=context.getContentResolver().call(PAGED,"revision-status-v1",null,request);
+        if(result==null||!result.keySet().equals(Set.of("status"))||
+           !(result.get("status") instanceof String status)||
+           !Set.of("UNCHANGED","REFRESH_REQUIRED","RESTORE_CHANGED","INVALID_CHECKPOINT","NOT_AVAILABLE").contains(status))
+            throw new IllegalStateException("Invalid revision status");
+        return status;
+    }
+    static void requireCurrent(Context context,Snapshot snapshot){
+        if(!"UNCHANGED".equals(revisionStatus(context,snapshot.epoch(),snapshot.revision())))
+            throw new IllegalStateException("Journal snapshot no longer current");
     }
     static Snapshot readPages(Period period,int limit,PageReader reader){
         if(limit<1||limit>500)throw new IllegalArgumentException("Page size");
