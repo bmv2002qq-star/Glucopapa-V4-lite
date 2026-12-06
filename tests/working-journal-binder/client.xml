@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="org.glukopapa.v4.lite.m01">
+  <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
+  <queries><provider android:authorities="org.glukopapa.v4.lite.core.portprobe.journal" /></queries>
+  <application android:allowBackup="false" android:label="M01 journal test only" />
+  <instrumentation android:name="org.glukopapa.v4.lite.working.JournalBinderInstrument"
+    android:targetPackage="org.glukopapa.v4.lite.m01" />
+</manifest>

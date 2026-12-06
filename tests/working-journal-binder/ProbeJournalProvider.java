@@ -1,0 +1,31 @@
+package org.glukopapa.v4.lite.working;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import org.glukopapa.v4.lite.contract.FactCodec;
+import static org.glukopapa.v4.lite.security.AccessPolicy.*;
+
+public final class ProbeJournalProvider extends WorkingJournalContentPort {
+    private WorkingJournalPort port;
+    @Override WorkingJournalPort journal() { return port; }
+    @Override public boolean onCreate() {
+        var context = getContext();
+        if (context == null || !context.getPackageName().equals("org.glukopapa.v4.lite.core.portprobe")) return false;
+        var ledger = new CoreFactLedger(context);
+        ledger.initializeProfile("probe");
+        var writer = new ConfirmedFactWriter(ledger);
+        var owner = new ConfirmedFactWriter.VerifiedScope("probe",0,ConfirmedFactWriter.Role.M02);
+        var t = Instant.parse("2026-01-01T00:00:00Z");
+        var meal = new FactCodec.Meal(List.of(new FactCodec.MealLine("row","fixture","source","v1",
+            FactCodec.Unit.G,BigDecimal.ONE,new FactCodec.Nutrients(null,BigDecimal.ZERO,null,null))),null);
+        writer.confirmMeal(owner,"first",t,t,meal);
+        writer.confirmMeal(owner,"second",t.plusSeconds(1),t.plusSeconds(1),meal);
+        String pkg = "org.glukopapa.v4.lite.m01";
+        var entry = new Registry(org.glukopapa.v4.lite.security.AccessPolicy.Module.M01,pkg,ProbePin.SHA,Domain.WORK,1,1,true,"probe",Set.of(Port.READ_PAGE));
+        port = WorkingJournalPort.forBinder(context,p -> pkg.equals(p) ? entry : null,
+            () -> new WorkingJournalReader.ReadScope("probe",0),new WorkingJournalReader(ledger));
+        return true;
+    }
+}

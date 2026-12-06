@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="org.glukopapa.v4.lite.core.portprobe">
+  <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
+  <queries><package android:name="org.glukopapa.v4.lite.m01" /></queries>
+  <application android:allowBackup="false" android:label="CORE journal test only">
+    <provider android:name="org.glukopapa.v4.lite.working.ProbeJournalProvider"
+      android:authorities="org.glukopapa.v4.lite.core.portprobe.journal"
+      android:exported="true" android:grantUriPermissions="false" />
+  </application>
+</manifest>
