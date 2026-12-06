@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 base=tests/working-journal-binder
+variant="${3:-binder}"
+[[ "$variant" == binder || "$variant" == ui ]]
 mkdir -p "$2"; out="$(realpath "$2")"
 if [[ "$1" == test ]]; then
   target=org.glukopapa.v4.lite.m01
@@ -12,6 +14,12 @@ if [[ "$1" == test ]]; then
   [[ -z "$(adb shell pm list packages "$provider" | tr -d '\r')" ]]
   trap 'adb uninstall "$target" >/dev/null 2>&1 || true; adb uninstall "$provider" >/dev/null 2>&1 || true' EXIT
   adb install "$out/core.apk"
+  if [[ "$variant" == ui ]]; then
+    adb install "$out/client-ui.apk"
+    adb shell am instrument -w "$target/org.glukopapa.v4.lite.m01.JournalScreenInstrument" | tee "$out/screen.txt"
+    grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$out/screen.txt"
+    exit 0
+  fi
   for kind in denied permitted; do
     adb install "$out/client-$kind.apk"
     adb shell am instrument -w -e case "$kind" "$target/org.glukopapa.v4.lite.working.JournalBinderInstrument" | tee "$out/$kind.txt"
@@ -28,7 +36,9 @@ platform="$sdk/platforms/android-35/android.jar"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export JOURNAL_TEST_PASS=temporary-journal-binder-probe
-for key in core allowed other; do
+keys=(core allowed)
+if [[ "$variant" == binder ]]; then keys+=(other); fi
+for key in "${keys[@]}"; do
   "$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -keystore "$tmp/$key.p12" \
     -storetype PKCS12 -storepass:env JOURNAL_TEST_PASS -alias probe -dname "CN=Test only $key" -validity 1 >/dev/null
 done
@@ -55,7 +65,15 @@ compile server "$base/core.xml" core/working/assets \
   contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
   core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
   core/working/java/org/glukopapa/v4/lite/working/*.java "$base/ProbeJournalProvider.java" "$tmp/ProbePin.java"
-compile client "$base/client.xml" "" "$base/JournalBinderInstrument.java"
 sign server core core
-sign client allowed client-permitted
-sign client other client-denied
+if [[ "$variant" == ui ]]; then
+  core_pin="$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/core.p12" -storepass:env JOURNAL_TEST_PASS -alias probe | sha256sum | cut -d ' ' -f 1)"
+  [[ "$core_pin" =~ ^[0-9a-f]{64}$ ]]
+  printf 'package org.glukopapa.v4.lite.m01; final class ProbeServerPin { static final String SHA="%s"; }\n' "$core_pin" > "$tmp/ProbeServerPin.java"
+  compile client "$base/client-ui.xml" "" modules/m01/working/android/org/glukopapa/v4/lite/m01/*.java     "$base/ProbeJournalActivity.java" "$base/JournalScreenInstrument.java" "$tmp/ProbeServerPin.java"
+  sign client allowed client-ui
+else
+  compile client "$base/client.xml" "" "$base/JournalBinderInstrument.java"
+  sign client allowed client-permitted
+  sign client other client-denied
+fi
