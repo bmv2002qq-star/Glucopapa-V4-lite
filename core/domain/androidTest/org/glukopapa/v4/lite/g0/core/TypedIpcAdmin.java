@@ -8,6 +8,7 @@ final class TypedIpcAdmin {
         synchronized(RegistryState.class){
             switch(mode){
                 case "seed":
+                    RegistryState.setEnabled(c,RegistryState.enabled(c));
                     if(!prefs.edit().clear().commit())throw new IllegalStateException("Gate reset");
                     c.deleteDatabase(TypedFixtureStore.DB);
                     try(var store=new TypedFixtureStore(c)){store.getWritableDatabase();}
@@ -18,6 +19,7 @@ final class TypedIpcAdmin {
                     if(!prefs.edit().putBoolean("M02",mode.equals("enable")).commit())throw new IllegalStateException("Gate update");
                     return mode;
                 case "seedModelInput":
+                    RegistryState.setEnabled(c,RegistryState.enabled(c));
                     if(!prefs.edit().clear().commit())throw new IllegalStateException("Gate reset");
                     c.deleteDatabase(TypedFixtureStore.DB);
                     try(var store=new TypedFixtureStore(c)){
@@ -60,6 +62,7 @@ final class TypedIpcAdmin {
                     if(!prefs.edit().putBoolean("M04_INPUT",mode.equals("enableModelInput")).putBoolean("M05_INPUT",mode.equals("enableModelInput")).commit())throw new IllegalStateException("Model input gate");
                     return mode;
                 case "seedChart":
+                    RegistryState.setEnabled(c,RegistryState.enabled(c));
                     c.deleteDatabase(TypedFixtureStore.DB);
                     try(var store=new TypedFixtureStore(c)){
                         var u=new UnifiedFixture(store);
@@ -158,9 +161,12 @@ final class TypedIpcAdmin {
                     if(!prefs.edit().putBoolean(CorrectionFixtureProvider.GATE,false).commit())throw new IllegalStateException("Correction gate");
                     return "correction disabled";
                 case "disableJournal":
-                    if(!prefs.edit().putBoolean("M01",false).commit())throw new IllegalStateException("Journal gate");
-                    return "journal disabled";
+                case "enableJournal":
+                    RegistryState.setEnabled(c,RegistryState.enabled(c));
+                    if(!prefs.edit().putBoolean("M01",mode.equals("enableJournal")).commit())throw new IllegalStateException("Journal gate");
+                    return mode;
                 case "cleanup":
+                    RegistryState.setEnabled(c,RegistryState.enabled(c));
                     if(!prefs.edit().clear().commit())throw new IllegalStateException("Gate cleanup");
                     c.deleteDatabase(TypedFixtureStore.DB);
                     if(c.getDatabasePath(TypedFixtureStore.DB).exists())throw new IllegalStateException("Fixture remains");

@@ -25,7 +25,7 @@ final class JournalPagesProof{
     }
     static String run(Context c,String mode,String token){
         if(mode.equals("disabled")){denied(c,"?limit=2");return "disabled denied";}
-        if(mode.equals("restartDenied")||mode.equals("staleDenied")){
+        if(mode.equals("restartDenied")||mode.equals("staleDenied")||mode.equals("revokedDenied")){
             check(token!=null&&token.matches("[a-f0-9]{64}"),"Test token");
             denied(c,"?cursor="+token);return mode;
         }

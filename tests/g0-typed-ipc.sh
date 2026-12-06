@@ -93,6 +93,11 @@ pages(){
   grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/journal-pages-$mode.txt"
 }
 pages full
+pages revokedToken
+revokedToken=$(field detail artifacts/evidence/journal-pages-revokedToken.txt)
+admin disableJournal
+admin enableJournal
+pages revokedDenied -e pageToken "$revokedToken"
 pages restartToken
 restartToken=$(field detail artifacts/evidence/journal-pages-restartToken.txt)
 adb shell am force-stop "$CORE"
