@@ -24,11 +24,12 @@ public final class InputInventoryProof{
             i.runOnMainSync(()->{
                 var root=a.getWindow().getDecorView();
                 ((EditText)root.findViewWithTag("date")).setText("2026-01-01");
-                ((EditText)root.findViewWithTag("epoch")).setText("0");
                 ((Button)root.findViewWithTag("read")).performClick();
             });
-            if("enabled".equals(mode)){
-                await(i,a,"Статус: UNKNOWN");await(i,a,"Доступных записей: 1");await(i,a,"Ревизия: 3");
+            if("enabled".equals(mode)||"restored".equals(mode)){
+                await(i,a,"Статус: UNKNOWN");await(i,a,"Доступных записей: 1");
+                await(i,a,"restored".equals(mode)?"Эпоха: 1":"Эпоха: 0");
+                await(i,a,"restored".equals(mode)?"Ревизия: 4":"Ревизия: 3");
                 var forged=new Bundle();forged.putString("status","MODEL_ESTIMATE");forged.putDouble("value",42);
                 check(InputInventoryActivity.render(forged,"COB",0,"a","b").contains("неподтверждённый"),"Unexpected numerical result");
             }else{await(i,a,"Недоступно: DISABLED");}

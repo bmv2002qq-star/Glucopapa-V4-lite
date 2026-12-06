@@ -256,3 +256,7 @@
 - G0-102 STAGED actual backup Activity instrumentation: create, displayed SHA, cancel with no mutation, stale live confirmation denied, re-inspect and explicit restore, exact resulting epoch/revision/fact, cleanup. Dedicated Android CI requested.
 
 - G0-097–099 integrated five Android CI PASS 47581755064/47581755054/47581755001/47581755124/47581754992. G0-100 PASS 47581504036; G0-101/102 PASS 47581883636. Combined verified backup UI and model metadata UI into main; integrated regression pending. No numerical models or working clinical build.
+
+- G0-103 STAGED current-generation private CORE reads in one DB transaction. Settings editor binds writes to epoch actually read, rejects stale draft even when version coincides; explicit reload required. CGM chart reads restored current generation. Actual Android restore-while-editor-open proof, old draft denial, new explicit edit and restored chart. Other module recording clients remain fail-closed; no automatic replay. Separate branch CI pending.
+
+- G0-100–102 integrated five API36 CI PASS 47582344837/829/755/820/812. G0-103 PASS 47582446316; G0-104 current epoch metadata and restored model screens PASS 47582510527. Combine independent branches; main regression pending. Recording clients and clinical models remain unavailable for work use.

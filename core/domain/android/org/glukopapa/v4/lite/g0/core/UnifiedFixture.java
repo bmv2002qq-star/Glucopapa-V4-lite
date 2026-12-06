@@ -72,6 +72,11 @@ final class UnifiedFixture {
             return new FactCodec.Injection(c.getString(0),FactCodec.InsulinClass.valueOf(c.getString(1)),decimal(c,2),c.getString(3));
         }
     }
+    Snapshot current(String p){
+        var db=store.getReadableDatabase();db.beginTransaction();
+        try{var result=readBase(db,p,TypedFixtureStore.state(db)[1]);db.setTransactionSuccessful();return result;}
+        finally{db.endTransaction();}
+    }
     Snapshot snapshot(String p,long expectedEpoch){
         if(!profile(p))throw new IllegalArgumentException("Fixture profile");
         var db=store.getReadableDatabase();db.beginTransaction();

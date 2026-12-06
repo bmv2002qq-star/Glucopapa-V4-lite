@@ -46,18 +46,26 @@ public final class ModelInputProvider extends ContentProvider {
         Context c=Objects.requireNonNull(getContext());
         synchronized(RegistryState.class){
             var model=caller(c);
-            if(!"inventory-v1".equals(method)||arg!=null||extras==null||!extras.keySet().equals(Set.of("epoch","start","end")))return status("INVALID_INPUT");
+            boolean current="inventory-current-v1".equals(method);
+            if((!current&&!"inventory-v1".equals(method))||arg!=null||extras==null||
+               !extras.keySet().equals(current?Set.of("start","end"):Set.of("epoch","start","end")))return status("INVALID_INPUT");
             if(!c.getSharedPreferences(TypedFixtureProvider.PREFS,0).getBoolean(model==ResultStamp.Model.COB?"M04_INPUT":"M05_INPUT",false))return status("DISABLED");
             if(!c.getDatabasePath(TypedFixtureStore.DB).isFile())return status("NOT_AVAILABLE");
             final long epoch;final Instant start,end,now=Instant.now();
             try{
-                Object e=extras.get("epoch");
-                if(!(e instanceof Long n)||n<0||n>9007199254740991L)throw new IllegalArgumentException("Epoch");
-                epoch=n;start=instant(extras,"start");end=instant(extras,"end");
+                if(current)epoch=-1;
+                else{
+                    Object e=extras.get("epoch");
+                    if(!(e instanceof Long n)||n<0||n>9007199254740991L)throw new IllegalArgumentException("Epoch");
+                    epoch=n;
+                }
+                start=instant(extras,"start");end=instant(extras,"end");
                 if(!start.isBefore(end)||end.isAfter(now)||Duration.between(start,end).compareTo(Duration.ofDays(7))>0)throw new IllegalArgumentException("Period");
             }catch(RuntimeException e){return status("INVALID_INPUT");}
             try(var store=new TypedFixtureStore(c)){
-                var input=ModelInputFixture.read(store,model,PROFILE,epoch,start,end,now);
+                // Registry lock also serializes fixture restore; stale explicit epochs remain rejected.
+                long actualEpoch=current?TypedFixtureStore.state(store.getReadableDatabase())[1]:epoch;
+                var input=ModelInputFixture.read(store,model,PROFILE,actualEpoch,start,end,now);
                 // Bounded metadata only; no payloads, medication, glucose, numeric settings or results.
                 Bundle out=status("UNKNOWN");out.putString("scope","TEST");out.putString("model",model.name());
                 out.putString("profile",PROFILE);out.putLong("epoch",input.epoch());out.putLong("revision",input.revision());

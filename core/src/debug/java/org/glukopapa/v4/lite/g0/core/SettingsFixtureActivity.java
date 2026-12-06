@@ -16,7 +16,7 @@ public final class SettingsFixtureActivity extends Activity {
     private EditText zone,target,ratio,sensitivity;
     private TextView status;
     private Button save,reload;
-    private long generation,version;
+    private long generation,version,epoch;
     private boolean visible,busy,loaded;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -58,7 +58,7 @@ public final class SettingsFixtureActivity extends Activity {
     private void clearFields(){for(var e:new EditText[]{zone,target,ratio,sensitivity})e.setText("");}
     private void apply(SettingsFixtureStore.Snapshot snap,String label){
         var current=snap.effective();
-        version=current==null?0:current.version();clearFields();
+        version=current==null?0:current.version();epoch=snap.epoch();clearFields();
         // Timezone is a presentation default only; no numeric settings are inferred.
         zone.setText(current==null?ZoneId.systemDefault().getId():current.values().zone());
         if(current!=null){
@@ -66,7 +66,7 @@ public final class SettingsFixtureActivity extends Activity {
             ratio.setText(decimal(current.values().carbsGPerUnit()));
             sensitivity.setText(decimal(current.values().sensitivityMmolLPerUnit()));
         }
-        loaded=true;busy=false;status.setText(label+" · Версия "+version+" · Ревизия "+snap.revision());updateButtons();
+        loaded=true;busy=false;status.setText(label+" · Версия "+version+" · Ревизия "+snap.revision()+" · Эпоха "+epoch);updateButtons();
     }
     private boolean fixtureExists(){return getDatabasePath(TypedFixtureStore.DB).isFile();}
     private void load(){
@@ -76,7 +76,7 @@ public final class SettingsFixtureActivity extends Activity {
             try{
                 if(!fixtureExists())throw new IllegalStateException("No fixture");
                 SettingsFixtureStore.Snapshot snap;
-                try(var db=new TypedFixtureStore(this)){snap=new SettingsFixtureStore(db).snapshot(PROFILE,0);}
+                try(var db=new TypedFixtureStore(this)){snap=new SettingsFixtureStore(db).current(PROFILE);}
                 runOnUiThread(()->{if(visible&&ticket==generation&&!isFinishing())apply(snap,snap.effective()==null?"Не задано":"Прочитано из CORE");});
             }catch(Exception e){fail(ticket);}
         });
@@ -91,13 +91,13 @@ public final class SettingsFixtureActivity extends Activity {
         final SettingsFixtureStore.Values values;
         try{values=new SettingsFixtureStore.Values(zone.getText().toString().strip(),readNumber(target),readNumber(ratio),readNumber(sensitivity));}
         catch(RuntimeException e){status.setText("Проверьте формат. Изменения не отправлены.");return;}
-        long ticket=++generation,expected=version;busy=true;updateButtons();status.setText("Сохранение…");
+        long ticket=++generation,expected=version,expectedEpoch=epoch;busy=true;updateButtons();status.setText("Сохранение…");
         worker.execute(()->{
             try{
                 if(!fixtureExists())throw new IllegalStateException("No fixture");
                 SettingsFixtureStore.Result result;
                 Instant now=Instant.now();
-                try(var db=new TypedFixtureStore(this)){result=new SettingsFixtureStore(db).commit(PROFILE,0,expected,values,now,now,SettingsFixtureStore.Fault.NONE);}
+                try(var db=new TypedFixtureStore(this)){result=new SettingsFixtureStore(db).commit(PROFILE,expectedEpoch,expected,values,now,now,SettingsFixtureStore.Fault.NONE);}
                 runOnUiThread(()->{
                     if(!visible||ticket!=generation||isFinishing())return;
                     if(result.snapshot()==null){fail(ticket);return;}

@@ -59,7 +59,7 @@ public final class CgmDashboardActivity extends Activity {
                 if(!start.isBefore(end))throw new IllegalArgumentException("Future period");
                 var store=new TypedFixtureStore(this);
                 UnifiedFixture.Snapshot snapshot;
-                try(store){snapshot=new UnifiedFixture(store).snapshot("synthetic-p1",0);}
+                try(store){snapshot=new UnifiedFixture(store).current("synthetic-p1");}
                 var graph=CgmChart.project("synthetic-p1",source,start,end,now,Duration.ofMinutes(10),Duration.ofMinutes(5),
                     snapshot.cgm().stream().map(UnifiedFixture.CgmEntry::reading).toList());
                 final Instant last=end;
@@ -69,7 +69,7 @@ public final class CgmDashboardActivity extends Activity {
                     var latest=graph.latest();
                     String label=latest==null?"Нет измерений за период":latest.mmolL()==null?"Последняя запись без достоверного значения":
                         latest.mmolL().stripTrailingZeros().toPlainString()+" ммоль/л · "+latest.freshness().name();
-                    summary.setText("Только синтетические данные · полнота истории не подтверждена\nРевизия "+snapshot.revision()+" · "+source+"\n"+label+
+                    summary.setText("Только синтетические данные · полнота истории не подтверждена\nРевизия "+snapshot.revision()+" · Эпоха "+snapshot.epoch()+" · "+source+"\n"+label+
                         "\nТочек: "+graph.segments().stream().mapToInt(List::size).sum()+" · разрывов: "+graph.gaps().size());
                 });
             }catch(Exception e){runOnUiThread(()->{if(visible&&ticket==generation&&!isFinishing()){plot.clear();summary.setText("CGM недоступен. Нет подтверждённых данных.");}});}
