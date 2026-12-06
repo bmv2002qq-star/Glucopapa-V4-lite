@@ -17,7 +17,7 @@ public final class ProbeRunner extends Instrumentation {
         try {
             Context context = getTargetContext();
             if(pageMode!=null){
-                result.putString("detail",JournalPagesProof.run(context,pageMode,pageToken));
+                result.putString("detail",pageMode.startsWith("changes-")?JournalChangeIndexProof.run(context,pageMode.substring(8),pageToken):JournalPagesProof.run(context,pageMode,pageToken));
                 result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
             }
             if(uiRecordJournal){

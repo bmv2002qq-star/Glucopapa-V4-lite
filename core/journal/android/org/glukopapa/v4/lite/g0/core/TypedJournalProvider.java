@@ -17,6 +17,7 @@ public final class TypedJournalProvider extends ContentProvider {
     static final String URI_V2=URI+"-v2";
     static final String URI_V3=URI+"-v3";
     private final JournalPageSession pages=new JournalPageSession();
+    private final JournalChangeIndex changes=new JournalChangeIndex();
     private static final String PROFILE="synthetic-p1";
     record Row(long revision,Object[] values){}
     static String decimal(BigDecimal n){return n==null?null:n.toPlainString();}
@@ -25,6 +26,18 @@ public final class TypedJournalProvider extends ContentProvider {
         synchronized(RegistryState.class){
             var context=Objects.requireNonNull(getContext());
             var installed=ProbeProvider.authorize(context,AccessPolicy.Port.READ_SNAPSHOT);
+            if(JournalChangeIndex.URI.equals(uri.buildUpon().clearQuery().build().toString())){
+                if(projection!=null||selection!=null||args!=null||sort!=null)throw new IllegalArgumentException("Change query shape");
+                ProbeProvider.authorize(context,AccessPolicy.Port.READ_CHANGES);
+                ProbeProvider.authorize(context,AccessPolicy.Port.READ_PAGE);
+                if(!context.getSharedPreferences(TypedFixtureProvider.PREFS,0).getBoolean("M01",false))
+                    throw new SecurityException("Typed journal disabled");
+                if(!context.getDatabasePath(TypedFixtureStore.DB).isFile())throw new IllegalStateException("Fixture absent");
+                String authority=RegistryState.generation(context)+":"+installed.firstInstallTime+":"+installed.lastUpdateTime+":"+installed.getLongVersionCode();
+                try(var store=new TypedFixtureStore(context)){
+                    return changes.read(store,uri,android.os.Binder.getCallingUid(),PROFILE,authority);
+                }
+            }
             boolean v2=URI_V2.equals(uri.toString());
             boolean v3=URI_V3.equals(uri.buildUpon().clearQuery().build().toString());
             if((!v2&&!v3&&!URI.equals(uri.toString()))||projection!=null||selection!=null||args!=null||sort!=null)
