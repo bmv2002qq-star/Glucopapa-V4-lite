@@ -22,6 +22,7 @@ jobs:
           java-version: '17'
       - run: |
           out="$(mktemp -d)"
-          javac --release 17 -d "$out" core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java core/source/src/main/java/org/glukopapa/v4/lite/source/XdripDisplayContract.java core/source/src/main/java/org/glukopapa/v4/lite/source/ProviderReadGate.java tests/source-v1/XdripDisplayContractTest.java tests/source-v1/ProviderReadGateTest.java
+          javac --release 17 -d "$out" core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java core/source/src/main/java/org/glukopapa/v4/lite/source/XdripDisplayContract.java core/source/src/main/java/org/glukopapa/v4/lite/source/ProviderReadGate.java tests/source-v1/XdripDisplayContractTest.java tests/source-v1/ProviderReadGateTest.java core/source/src/main/java/org/glukopapa/v4/lite/source/DisplaySourceStatus.java tests/source-v1/DisplaySourceStatusTest.java
           java -cp "$out" XdripDisplayContractTest
           java -cp "$out" ProviderReadGateTest
+          java -cp "$out" DisplaySourceStatusTest
