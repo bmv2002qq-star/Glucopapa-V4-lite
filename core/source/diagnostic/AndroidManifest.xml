@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.glukopapa.v4.lite.core.sourcecheck"
+    android:versionCode="1" android:versionName="0.1-sourcecheck">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
+    <queries>
+        <package android:name="com.eveningoutpost.dexdrip" />
+    </queries>
+    <application android:allowBackup="false" android:label="V4 Lite · Проверка xDrip"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name="org.glukopapa.v4.lite.source.SourceCheckActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
