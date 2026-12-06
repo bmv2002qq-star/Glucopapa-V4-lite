@@ -1,0 +1,106 @@
+package org.glukopapa.v4.lite.working;
+
+import android.content.Context;
+import android.os.Binder;
+import android.os.SystemClock;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.LongSupplier;
+import static org.glukopapa.v4.lite.working.WorkingJournalReader.*;
+import org.glukopapa.v4.lite.security.AccessPolicy.Decision;
+
+/** Narrow journal summary port. Does not export a component or accept an epoch from a client. */
+final class WorkingJournalPort {
+    private static final long TTL_MS = 120_000;
+    private static final int MAX_CURSORS = 64;
+    interface ActiveProfile { ReadScope current(); }
+    interface Authorization { int authorizedUid(String profile, int api); }
+    enum Code { OK, DENIED, BAD_QUERY, RESTART, UNAVAILABLE }
+    record Entry(String id, Instant occurred, String kind) {}
+    record Reply(Code code, List<Entry> entries, String next) {
+        Reply { entries = List.copyOf(entries); }
+        static Reply empty(Code code) { return new Reply(code,List.of(),null); }
+    }
+    private record Ticket(int uid, ReadScope scope, Query query, Continuation position, long expiry) {}
+
+    private final ActiveProfile active;
+    private final Authorization auth;
+    private final WorkingJournalReader reader;
+    private final LongSupplier elapsed;
+    private final SecureRandom random = new SecureRandom();
+    private final LinkedHashMap<String,Ticket> issued = new LinkedHashMap<>();
+
+    static WorkingJournalPort forBinder(Context context, WorkingIpcGate.RegistryStore registry,
+            ActiveProfile active, WorkingJournalReader reader) {
+        return new WorkingJournalPort(active,(profile,api) -> {
+            int uid = Binder.getCallingUid();
+            return AndroidWorkingCaller.check(context,registry,WorkingIpcGate.PortOfCall.READ_JOURNAL,profile,api)
+                == Decision.ALLOW ? uid : -1;
+        },reader,SystemClock::elapsedRealtime);
+    }
+
+    WorkingJournalPort(ActiveProfile active, Authorization auth, WorkingJournalReader reader, LongSupplier elapsed) {
+        this.active = Objects.requireNonNull(active);
+        this.auth = Objects.requireNonNull(auth);
+        this.reader = Objects.requireNonNull(reader);
+        this.elapsed = Objects.requireNonNull(elapsed);
+    }
+
+    synchronized Reply read(int api, String profile, String from, String to, int limit, String cursor) {
+        int uid = auth.authorizedUid(profile,api);
+        if (uid <= 0) return Reply.empty(Code.DENIED);
+        ReadScope scope = active.current();
+        if (scope == null || !scope.profile().equals(profile)) return Reply.empty(Code.DENIED);
+        Query query;
+        try {
+            if (from == null || to == null || from.length() > 35 || to.length() > 35 ||
+                (cursor != null && (cursor.length() != 48 || !cursor.matches("[0-9a-f]{48}"))))
+                return Reply.empty(Code.BAD_QUERY);
+            query = new Query(Instant.parse(from),Instant.parse(to),limit);
+        } catch (java.time.DateTimeException | IllegalArgumentException e) {
+            return Reply.empty(Code.BAD_QUERY);
+        }
+        long now = elapsed.getAsLong();
+        issued.values().removeIf(ticket -> ticket.expiry() <= now || !ticket.scope().equals(scope));
+        Continuation position = null;
+        if (cursor != null) {
+            Ticket ticket = issued.get(cursor);
+            if (ticket == null || ticket.uid() != uid || !ticket.query().equals(query))
+                return Reply.empty(Code.RESTART);
+            issued.remove(cursor);
+            position = ticket.position();
+        }
+        try {
+            Page page = reader.page(scope,query,position);
+            if (!scope.equals(active.current()) || auth.authorizedUid(profile,api) != uid)
+                return Reply.empty(Code.DENIED);
+            return switch (page.status()) {
+                case OK -> {
+                    List<Entry> entries = page.facts().stream().map(f -> new Entry(f.id(),f.occurred(),
+                        f.payload() instanceof WorkingFactPayload.MealFact ? "MEAL" : "INJECTION")).toList();
+                    yield new Reply(Code.OK,entries,page.next() == null ? null : issue(uid,scope,query,page.next()));
+                }
+                case WRONG_CONTINUATION, STALE_EPOCH, STALE_SNAPSHOT -> Reply.empty(Code.RESTART);
+                case ABSENT, DAMAGED_RECORD -> Reply.empty(Code.UNAVAILABLE);
+            };
+        } catch (android.database.sqlite.SQLiteException e) {
+            return Reply.empty(Code.UNAVAILABLE);
+        }
+    }
+
+    private String issue(int uid, ReadScope scope, Query query, Continuation position) {
+        byte[] bytes = new byte[24];
+        String token;
+        do {
+            random.nextBytes(bytes);
+            token = HexFormat.of().formatHex(bytes);
+        } while (issued.containsKey(token));
+        if (issued.size() >= MAX_CURSORS) issued.remove(issued.keySet().iterator().next());
+        issued.put(token,new Ticket(uid,scope,query,position,elapsed.getAsLong()+TTL_MS));
+        return token;
+    }
+}
