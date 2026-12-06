@@ -37,6 +37,8 @@ final class JournalChangeIndexProof{
             check(gaps.complete()&&gaps.rows().size()==1&&gaps.rows().get(0).revision()==5&&gaps.refresh(),"Gap not missing data claim");
             var first=read(c,prefix+"0&limit=1",0,epoch);
             check(first.next()!=null&&!first.complete(),"Scoped page");
+            var checked=JournalChangeClient.read(c,epoch,0,1);
+            check(checked.events().size()==2&&checked.revision()==head&&checked.refreshRequired(),"Actual scoped client");
             if(epoch==0)return first.next();
             denied(c,Q+"&cursor="+token);
             denied(c,prefix+"0&cursor="+token);
@@ -69,6 +71,24 @@ final class JournalChangeIndexProof{
         check(empty.complete()&&empty.rows().isEmpty()&&!empty.refresh(),"Unchanged checkpoint");
         var cross=read(c,Q+"&limit=1",0);denied(c,"?epoch=0&afterRevision=1&cursor="+cross.next());
         var snapshot=JournalPagesProof.read(c,"?limit=1");denied(c,Q+"&cursor="+snapshot.next());
-        return "ordered immutable change index; original and corrected versions; pinned pages; strict checkpoint and cursor isolation";
+        var checked=JournalChangeClient.read(c,0,0,2);
+        check(checked.events().size()==events.size()&&checked.revision()==head&&checked.refreshRequired(),"Complete checked index");
+        for(int n=0;n<events.size();n++){
+            var a=events.get(n);var b=checked.events().get(n);
+            check(a.revision()==b.revision()&&a.id().equals(b.id())&&a.owner().equals(b.owner())&&a.kind().equals(b.kind())&&a.version()==b.version()&&a.state().equals(b.state()),"Checked event parity");
+        }
+        var checkedSuffix=JournalChangeClient.read(c,0,5,1);
+        check(checkedSuffix.events().size()==events.size()-5,"Suffix permits earlier unseen versions");
+        var checkedEmpty=JournalChangeClient.read(c,0,head,1);
+        check(checkedEmpty.events().isEmpty()&&!checkedEmpty.refreshRequired(),"Empty unchanged");
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        boolean rejected=false;
+        try{JournalChangeClient.readPages(0,0,2,u->{
+            if(calls.incrementAndGet()==2)throw new IllegalStateException("Injected missing page");
+            return c.getContentResolver().query(u,null,null,null,null);
+        });}catch(IllegalStateException expected){rejected=true;}
+        check(rejected&&calls.get()==2,"No partial publication");
+        JournalChangeClientNegativeProof.run();
+        return "ordered immutable change index; checked complete chain; forged pages and partial chain rejected; cursor isolation";
     }
 }
