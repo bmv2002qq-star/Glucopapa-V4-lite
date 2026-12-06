@@ -1,0 +1,77 @@
+name: V4 Lite focused journal preview
+on:
+  push:
+    branches: [work/dot-v4-journal-preview]
+
+permissions:
+  contents: read
+concurrency:
+  group: v4-journal-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK"
+          export ANDROID_SDK_ROOT="$SDK"
+          if [[ -x "$SDK/cmdline-tools/16.0/bin/sdkmanager" ]]; then
+            MANAGER="$SDK/cmdline-tools/16.0/bin/sdkmanager"
+          elif [[ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          else
+            MANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          fi
+          test -x "$MANAGER"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          printf '%s\n' "$(dirname "$MANAGER")" "$SDK/platform-tools" "$SDK/emulator" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$MANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$MANAGER" 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'emulator'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build independent application fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          gradle --no-daemon :core:assembleDebug :core:assembleDebugAndroidTest :modules:m01:assembleDebug :modules:m01:assembleDebugAndroidTest :modules:m02:assembleDebug :modules:m02:assembleDebugAndroidTest :modules:m03:assembleDebug :modules:m03:assembleDebugAndroidTest
+          cp core/build/outputs/apk/debug/core-debug.apk artifacts/core.apk
+          cp core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk artifacts/core-test.apk
+          for module in m01 m02 m03; do
+            cp "modules/$module/build/outputs/apk/debug/$module-debug.apk" "artifacts/$module.apk"
+            cp "modules/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk" "artifacts/$module-test.apk"
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 16 independent app proof
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash tests/g0-journal-preview.sh
+      - name: Evidence and test APKs
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v4-journal-preview-api-36
+          path: artifacts/
+          if-no-files-found: warn

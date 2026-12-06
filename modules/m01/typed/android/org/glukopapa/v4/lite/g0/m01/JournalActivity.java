@@ -55,6 +55,8 @@ public final class JournalActivity extends Activity {
     @Override protected void onDestroy(){executor.shutdownNow();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle b){b.putString("day",date.toString());super.onSaveInstanceState(b);}
     private void load(){
+        if(confirmation!=null)confirmation.dismiss();
+        if(editor!=null)editor.dismiss();
         long ticket=++generation;LocalDate requested=date;ZoneId zone=ZoneId.systemDefault();
         heading.setText("Журнал · "+requested);rows.removeAllViews();status.setText("Чтение записей…");
         executor.execute(()->{
@@ -101,6 +103,9 @@ public final class JournalActivity extends Activity {
                         busy=true;
                         executor.execute(()->{
                             VoidIntent.Outcome outcome;
+                            try{
+                                TypedJournalClient.requireCurrent(this,snapshot);
+                            }catch(RuntimeException e){finishStaleDraft();return;}
                             try{intents.prepareReplacement(result.detail(),draft.replacement(),draft.occurred(),Instant.now());outcome=intents.exchange(false);}
                             catch(RuntimeException e){outcome=new VoidIntent.Outcome("UNKNOWN_OUTCOME",true);}
                             finishOperation(outcome,true);
@@ -117,13 +122,16 @@ public final class JournalActivity extends Activity {
             return;
         }
         if(confirmation!=null&&confirmation.isShowing())return;
+        long ticket=generation;
         confirmation=new android.app.AlertDialog.Builder(this).setTitle("Аннулировать историческую запись?")
             .setMessage("Запись останется в истории и будет исключена из итогов. Это не отменяет фактически выполненный укол и не является лечебным действием.")
             .setNegativeButton("Отмена",null).setPositiveButton("Аннулировать",(d,w)->{
-                if(busy||pendingOperation||!visible)return;
+                if(busy||pendingOperation||!visible||ticket!=generation)return;
                 busy=true;
                 executor.execute(()->{
                     VoidIntent.Outcome outcome;
+                    try{TypedJournalClient.requireCurrent(this,snapshot);}
+                    catch(RuntimeException e){finishStaleDraft();return;}
                     try{intents.prepare(snapshot.profile(),snapshot.epoch(),fact,Instant.now());outcome=intents.exchange(false);}
                     catch(RuntimeException e){outcome=new VoidIntent.Outcome("UNKNOWN_OUTCOME",true);}
                     finishOperation(outcome);
@@ -141,6 +149,14 @@ public final class JournalActivity extends Activity {
             try{var pending=intents.pending();replacement=pending!=null&&pending.state()==org.glukopapa.v4.lite.correction.CorrectionCodec.State.CONFIRMED;
                 outcome=intents.exchange(lookup);}catch(RuntimeException e){outcome=new VoidIntent.Outcome("UNKNOWN_OUTCOME",true);}
             finishOperation(outcome,replacement);
+        });
+    }
+    private void finishStaleDraft(){
+        runOnUiThread(()->{
+            busy=false;
+            if(!visible||isFinishing())return;
+            operation.setText("Снимок изменился или недоступен. Исправление не отправлено. Проверьте обновлённый журнал.");
+            load();
         });
     }
     private void finishOperation(VoidIntent.Outcome outcome){finishOperation(outcome,false);}

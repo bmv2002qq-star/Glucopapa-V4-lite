@@ -68,6 +68,19 @@ final class JournalUiProof {
             click(instr,a,"Аннулировать запись");dialogClick(instr,a,android.content.DialogInterface.BUTTON_NEGATIVE,"Отмена");
             if(TypedJournalClient.read(c,period).revision()!=11||new VoidIntent(c).pending()!=null)
                 throw new IllegalStateException("Cancel mutated history");
+            // A date/refresh transition invalidates the open confirmation before any intent is created.
+            click(instr,a,"Аннулировать запись");
+            instr.runOnMainSync(()->{
+                if(((JournalActivity)a).activeConfirmation()==null)throw new AssertionError("Confirmation absent");
+                if(!tap(a.getWindow().getDecorView(),"Обновить"))throw new AssertionError("Refresh absent");
+            });
+            await(instr,a,"Ревизия 11");
+            instr.runOnMainSync(()->{
+                var d=((JournalActivity)a).activeConfirmation();
+                if(d!=null&&d.isShowing())throw new AssertionError("Stale dialog visible");
+            });
+            if(TypedJournalClient.read(c,period).revision()!=11||new VoidIntent(c).pending()!=null)
+                throw new IllegalStateException("Refresh created stale intent");
             click(instr,a,"Аннулировать запись");dialogClick(instr,a,android.content.DialogInterface.BUTTON_POSITIVE,"Аннулировать");
             await(instr,a,"Аннулирование подтверждено квитанцией CORE");
             await(instr,a,"Ревизия 12");
