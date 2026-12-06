@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Narrow packaging gate for CORE/M01. Not a clinical or runtime validation."""
+import argparse
+import hashlib
+import pathlib
+import re
+import subprocess
+import sys
+import zipfile
+
+PACKAGE = {x: "org.glukopapa.v4.lite." + x for x in ("core", "m01")}
+SHA = re.compile(r"[0-9a-f]{64}")
+SIGNER = re.compile(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", re.M)
+NON_WORK = re.compile(r"(?:\.g0\.|[./_-](?:qa|demo|fixture|testdata|synthetic)[./_-]|portprobe|ledgerprobe|sourcecheck|ProbeJournal|JournalScreenInstrument|TypedFixtureStore)", re.I)
+DEX_CLASS = re.compile(rb"Lorg/glukopapa/v4/lite/[^;\x00]{1,180};")
+INITIAL_DB = re.compile(r"\.(?:db|sqlite3?|db-wal|db-shm)$", re.I)
+
+
+def cmd(tool, *args):
+    completed = subprocess.run([str(tool), *map(str, args)], check=True,
+                               capture_output=True, text=True, timeout=45)
+    return completed.stdout
+
+
+def check(apk, comp, expected, tools):
+    if not SHA.fullmatch(expected):
+        raise ValueError("expected a pinned SHA-256 certificate")
+    if not apk.is_file() or apk.stat().st_size > 256 * 1024 * 1024:
+        raise ValueError("missing APK or beyond inspection limit")
+    signed = cmd(tools / "apksigner", "verify", "--min-sdk-version", "34", "--max-sdk-version", "36",
+                 "--verbose", "--print-certs", apk)
+    if SIGNER.findall(signed) != [expected] or not re.search(r"^Verified using v[23](?:\.1)? scheme .*: true$", signed, re.M):
+        raise ValueError("APK signature does not match the sole expected signer")
+    manifest = cmd(tools / "aapt2", "dump", "xmltree", "--file", "AndroidManifest.xml", apk)
+    identity = re.findall(r'^\s*A: package="([^"]+)"', manifest, re.M)
+    if identity != [PACKAGE[comp]]:
+        raise ValueError("unexpected WORK package name")
+    if re.search(r"^\s*E: instrumentation\b", manifest, re.M):
+        raise ValueError("instrumentation is not allowed in WORK")
+    if NON_WORK.search(manifest):
+        raise ValueError("test or demo manifest marker")
+    if not re.search(r"allowBackup\([^)]*\)=false\s*$", manifest, re.M):
+        raise ValueError("WORK backup must use app-controlled export")
+    for flag in ("debuggable", "testOnly", "grantUriPermissions"):
+        for found in re.findall(rf"{flag}\([^)]*\)=([^\n]+)", manifest):
+            if found.strip() != "false":
+                raise ValueError("unsafe manifest flag: " + flag)
+    with zipfile.ZipFile(apk, "r") as z:
+        infos = z.infolist()
+        if len(infos) > 10_000 or sum(i.file_size for i in infos) > 512 * 1024 * 1024:
+            raise ValueError("package exceeds zip inspection bound")
+        names = {i.filename for i in infos}
+        if len(names) != len(infos) or "classes.dex" not in names:
+            raise ValueError("duplicate entries or no application DEX")
+        for name in names:
+            if name.startswith("/") or "\\" in name or ".." in pathlib.PurePosixPath(name).parts:
+                raise ValueError("unsafe APK entry path")
+            if NON_WORK.search(name) or INITIAL_DB.search(name):
+                raise ValueError("test/demo marker or preloaded database in APK entries")
+            if re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex", name):
+                if z.getinfo(name).file_size > 64 * 1024 * 1024:
+                    raise ValueError("DEX exceeds inspection bound")
+                for m in DEX_CLASS.finditer(z.read(name)):
+                    if NON_WORK.search(m[0].decode("ascii", errors="replace").replace("/", ".")):
+                        raise ValueError("test/demo application class present in DEX")
+    with apk.open("rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    return digest
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("component", choices=PACKAGE)
+    a.add_argument("apk", type=pathlib.Path)
+    a.add_argument("--signer", required=True)
+    a.add_argument("--build-tools", type=pathlib.Path, required=True)
+    args = a.parse_args()
+    try:
+        print(f"PASS {args.component} sha256={check(args.apk, args.component, args.signer, args.build_tools)}")
+    except (ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+        print(f"REJECTED: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
