@@ -228,6 +228,17 @@ adb shell rm -f /data/local/tmp/g0-candidate.apk
 adb shell pm clear "$journal"
 client m02 disabled
 adb shell "run-as $CORE sh -c 'test ! -e databases/g0_typed_fixture.db && test ! -e databases/g0_typed_fixture.db-wal && test ! -e databases/g0_typed_fixture.db-shm && test ! -e databases/g0_typed_fixture.db-journal'"
+catalog(){
+  local p=org.glukopapa.v4.lite.g0.m02
+  adb shell am instrument -w -e catalog "$1" "$p.test/$p.SmokeRunner" | tee "artifacts/evidence/catalog-$1.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/catalog-$1.txt"
+}
+catalog seed
+adb shell am force-stop org.glukopapa.v4.lite.g0.m02
+catalog verify
+test "$(field pid artifacts/evidence/catalog-seed.txt)" != "$(field pid artifacts/evidence/catalog-verify.txt)"
+catalog cleanup
+adb shell "run-as org.glukopapa.v4.lite.g0.m02 sh -c 'test ! -e databases/g0_catalog.db'"
 adb shell pm clear org.glukopapa.v4.lite.g0.m02
 adb shell pm clear org.glukopapa.v4.lite.g0.m03
 echo 'PASS: real M02/M03 IPC, linked facts, durable intents, scoped denial, foreign signer denial, cleanup'
