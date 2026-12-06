@@ -2,7 +2,7 @@ name: G0 independent M02 M03 scaffolds
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/g0-105-recording-epoch, work/g0-109-journal-pages, work/g0-111-journal-client, work/g0-112-page-revocation]
+    branches: [main, work/g0-105-recording-epoch, work/g0-109-journal-pages, work/g0-111-journal-client, work/g0-112-page-revocation, work/g0-114-settings-metadata]
     paths:
       - 'modules/m02/src/**'
       - 'modules/m03/src/**'

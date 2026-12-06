@@ -31,6 +31,8 @@ moduleGate artifacts/m02.apk 'Not a trusted forward update' org.glukopapa.v4.lit
 moduleGate artifacts/m03.apk 'Unexpected package' org.glukopapa.v4.lite.g0.m02 wrong-module
 moduleGate artifacts/core.apk 'Unexpected package' org.glukopapa.v4.lite.g0.core core-forbidden
 admin seed
+client m02 settingsAbsent
+client m03 settingsAbsent
 client m02 negative
 client m03 negative
 client m02 submit
@@ -212,6 +214,15 @@ adb shell am force-stop org.glukopapa.v4.lite.g0.m03
 recordEpoch m02 recover
 recordEpoch m03 recover
 admin verifyRecordingEpoch
+admin cleanup
+admin seedModelInput
+admin enable
+client m02 settingsPresent
+admin disable
+client m02 settingsDisabled
+admin cleanup
+admin enable
+client m02 settingsMissing
 admin cleanup
 adb shell rm -f /data/local/tmp/g0-candidate.apk
 adb shell pm clear "$journal"

@@ -46,6 +46,12 @@ public final class ModelInputProvider extends ContentProvider {
         Context c=Objects.requireNonNull(getContext());
         synchronized(RegistryState.class){
             var model=caller(c);
+            if("settings-status-v1".equals(method)){
+                if(!c.getSharedPreferences(TypedFixtureProvider.PREFS,0).getBoolean(model==ResultStamp.Model.COB?"M04_INPUT":"M05_INPUT",false))
+                    return SettingsMetadata.status("DISABLED");
+                if(arg!=null||extras==null||!extras.isEmpty())return SettingsMetadata.status("INVALID_INPUT");
+                return SettingsMetadata.read(c);
+            }
             boolean current="inventory-current-v1".equals(method);
             if((!current&&!"inventory-v1".equals(method))||arg!=null||extras==null||
                !extras.keySet().equals(current?Set.of("start","end"):Set.of("epoch","start","end")))return status("INVALID_INPUT");

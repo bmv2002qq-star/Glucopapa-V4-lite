@@ -35,6 +35,17 @@ public final class ResearchRunner extends Instrumentation{
                     catch(SecurityException expected){}
                     result.putString("detail","foreign signature denied");result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
                 }
+                var settings=resolver.call(uri,"settings-status-v1",null,new Bundle());
+                if(mode.equals("enabled")){
+                    if(settings==null||!settings.keySet().equals(java.util.Set.of("status","scope","profile","epoch","revision","settingsVersion","recordStatus","evidence"))||
+                       !"UNKNOWN".equals(settings.getString("status"))||!"TEST".equals(settings.getString("scope"))||
+                       !"synthetic-p1".equals(settings.getString("profile"))||settings.getLong("epoch")!=0||settings.getLong("revision")!=3||
+                       settings.getLong("settingsVersion")!=1||!"RECORDED".equals(settings.getString("recordStatus"))||
+                       !"SETTINGS_NOT_PROVEN".equals(settings.getString("evidence")))throw new IllegalStateException("Settings metadata mismatch");
+                }else{
+                    String expected=mode.equals("disabled")?"DISABLED":"NOT_AVAILABLE";
+                    if(settings==null||settings.size()!=1||!expected.equals(settings.getString("status")))throw new IllegalStateException("Settings port denied expected "+expected);
+                }
                 var b=resolver.call(uri,"inventory-v1",null,request);
                 if(b==null)throw new IllegalStateException("Missing response");
                 if(mode.equals("enabled")){
