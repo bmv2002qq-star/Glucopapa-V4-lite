@@ -272,3 +272,5 @@
 - G0-110 STAGED: real M01→CORE page-chain proof for five unified records before/after correction, complete ordered rows, stable asOf/revision/epoch, replay/malformed/oversized cursor denial, CORE process restart and changed-revision invalidation, revoked gate. Existing v2 client unchanged. No partial-chain consumption or production paging yet; cross-APK CI pending.
 
 - G0-108 PASS model provenance and future-head denial: 47616172478/47616243468; G0-109/110 paginated M01 IPC PASS 47616403220. Independent branches merged; integrated regression pending. Client still uses v2 until validated complete-chain adapter; no criterion increment.
+
+- G0-111 STAGED: actual M01 reader switches to v3 bounded chain (100 rows/page), strict exact metadata, profile/revision/epoch/asOf/offset/size, duplicate ID and continuation denial, cross-page links checked only on complete chain. No partial report or silent v2 fallback. Android test forces three-page read and lost continuation; existing UI and correction tests re-run. Branch CI pending.
