@@ -414,3 +414,20 @@
 - Base SHA `95cbee1c5b20d356eecca4af34d8b25721f5c047`; inspect REGULATION, all MODULE.md, API_V1, tests/g0-update.sh and CI conclusions. Planned and actual changed paths: core/MODULE.md, PROGRESS.md, WORKLOG.md.
 
 - G0-107 AUDIT PASS: integrated G0-103/104 regression 47591309253/248/335/259/241 and G0-105/106 47591502682 PASS. Main fast-forward 95cbee1c. Close only M00-09 local TC-UPD using exact test script and 47591309248 evidence. All specified cases covered, including actual SAF, incompatible sideload and unchanged CORE marker. M00-03 rights inventory open; -04 API incomplete (paging/changes/effectiveSettings/model publication); -05 V3 import missing; -06 physical xDrip and illness/activity context open; -07 full registry/working IPC incomplete; -08 real-source TC-CORE not complete. INT-07 metadata-only is not complete model input contract. No other criteria credited. 22/80=27.50%, CORE 4/10, integration 3/10; no denominator change. No real data or clinical readiness.
+
+### WORK-001 — рабочее хранилище, подтверждённые записи и страницы журнала
+- PASS Android API 36: SQLite без предзаполнения, квитанции, раздельные профили, конкуренция и откат; SHA `ebc0952490c6eb94e1dbefc2109b449f4f133ce1`, run 47706282306. Типизированные факты еды и инъекции, сохранение неизвестных значений, отсутствие записи до подтверждения: SHA `39fecec4d5ef800a0230398d5d174941dd2dcff0`, 13/13 локально и run 47708145509 PASS.
+- PASS Android API 36: чтение полуоткрытого периода и стабильная постраничность, отдельные профили, отказ при устаревшем снимке/эпохе и повреждении; `b4f3ce190cb75a5e9613ec54729d174a330f6688`, run 47708886525, evidence 16012447361. Данные испытаний только в изолированных сборках.
+
+### WORK-002 — связь CORE → M01 с проверкой подписи
+- 21/21 локальная проверка допуска UID, пакета, подписи, роли, профиля и домена WORK: `938bdd10e3610184990338d641991ad6e47b06b0`.
+- PASS Android API 36: одноразовые непрозрачные курсоры, срок действия, привязка к UID/запросу/профилю и отказ старому снимку/эпохе; `ced8d1e3045cfce2873b572aab01adda8c4ddfbf`, run 47710407617, evidence 16012983525.
+- PASS Android API 36: отдельно установленные APK CORE и M01, две страницы, отказ тому же пакету с чужой подписью, другому профилю, записи и повторному курсору; `9cf7475354daa4603fbe476723e16468364fb431`, run 47710501427, evidence 16011884675. Тестовый провайдер не зарегистрирован в продуктовой сборке.
+
+### WORK-003 — экран чтения M01
+- Исходный SHA `9cf7475354daa4603fbe476723e16468364fb431`. Файлы: `modules/m01/working/android/`, `tests/working-journal-binder/`, `.github/workflows/v4-journal-screen.yml`. Цель: проверка подписи CORE с обеих сторон, чтение и отображение двух страниц через реальное соединение, защищённый экран и очистка показанных строк после закрытия.
+- IN_PROGRESS: SHA `d36acd6d7e29c1f7d69fa0004f679d58e3af52ab`. Изолированные CORE и M01 APK собраны и подписи проверены локально: `bash tests/working-journal-binder/run.sh build artifacts ui`. Android 16 run 47711075200, ожидается; это чтение сводных строк, не полный журнал с подробностями и исправлениями.
+- Дальше: проверить точный результат Android, затем отдельные WORK APK без тестовых провайдеров, источников и записей, доверенное подключение и реальный xDrip. До подтверждения полного критерия не менять процент готовности. Не выпускать как рабочий релиз.
+
+### WORK-004 — отделить упаковку WORK от испытательных сборок
+- PLANNED. База `d36acd6d7e29c1f7d69fa0004f679d58e3af52ab`. Область: конфигурация упаковки и контроль содержимого CORE/M01; отрицательные проверки тестовых идентификаторов, тестовых ресурсов и незакреплённых подписей. Не включать QA подключение, персональные данные или лечебные рекомендации; не выдавать проверку упаковки за готовое подключение реальных данных.
