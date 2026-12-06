@@ -24,7 +24,7 @@ public final class TypedJournalProvider extends ContentProvider {
     @Override public Cursor query(Uri uri,String[] projection,String selection,String[] args,String sort){
         synchronized(RegistryState.class){
             var context=Objects.requireNonNull(getContext());
-            ProbeProvider.authorize(context,AccessPolicy.Port.READ_SNAPSHOT);
+            var installed=ProbeProvider.authorize(context,AccessPolicy.Port.READ_SNAPSHOT);
             boolean v2=URI_V2.equals(uri.toString());
             boolean v3=URI_V3.equals(uri.buildUpon().clearQuery().build().toString());
             if((!v2&&!v3&&!URI.equals(uri.toString()))||projection!=null||selection!=null||args!=null||sort!=null)
@@ -32,6 +32,7 @@ public final class TypedJournalProvider extends ContentProvider {
             int uid=android.os.Binder.getCallingUid(),limit=0;
             String token=null;
             if(v3){
+                ProbeProvider.authorize(context,AccessPolicy.Port.READ_PAGE);
                 var names=uri.getQueryParameterNames();
                 if(names.equals(Set.of("limit"))&&uri.getQueryParameters("limit").size()==1){
                     String raw=uri.getQueryParameter("limit");
@@ -54,8 +55,9 @@ public final class TypedJournalProvider extends ContentProvider {
                 Instant asOf=Instant.now();
                 JournalPageSession.Position pos=null;
                 if(v3){
-                    pos=token==null?pages.start(uid,PROFILE,snapshot.epoch(),snapshot.revision(),asOf,limit):
-                        pages.resume(token,uid,PROFILE,snapshot.epoch(),snapshot.revision());
+                    String authority=RegistryState.generation(context)+":"+installed.firstInstallTime+":"+installed.lastUpdateTime+":"+installed.getLongVersionCode();
+                    pos=token==null?pages.start(uid,PROFILE,authority,snapshot.epoch(),snapshot.revision(),asOf,limit):
+                        pages.resume(token,uid,PROFILE,authority,snapshot.epoch(),snapshot.revision());
                     asOf=pos.asOf();
                 }
                 var rows=new ArrayList<Row>();

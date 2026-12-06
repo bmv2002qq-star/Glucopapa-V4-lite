@@ -25,7 +25,7 @@ final class JournalPagesProof{
     }
     static String run(Context c,String mode,String token){
         if(mode.equals("disabled")){denied(c,"?limit=2");return "disabled denied";}
-        if(mode.equals("restartDenied")||mode.equals("staleDenied")){
+        if(mode.equals("restartDenied")||mode.equals("staleDenied")||mode.equals("revokedDenied")){
             check(token!=null&&token.matches("[a-f0-9]{64}"),"Test token");
             denied(c,"?cursor="+token);return mode;
         }
@@ -50,6 +50,17 @@ final class JournalPagesProof{
         check(p.complete()&&ids.size()==5&&new HashSet<>(ids).size()==5,"All unique rows");
         for(int i=1;i<revs.size();i++)check(revs.get(i)>revs.get(i-1),"Ordered revisions");
         var whole=read(c,"?limit=500");check(whole.complete()&&whole.next()==null&&whole.ids().equals(ids)&&whole.revisions().equals(revs),"Equivalent full snapshot");
-        return "five rows; pinned asOf/revision/epoch; complete ordered pages; replay and malformed denied";
+        var period=new org.glukopapa.v4.lite.journal.JournalReport.Period(java.time.Instant.parse("2025-12-31T00:00:00Z"),java.time.Instant.parse("2026-01-02T00:00:00Z"));
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        var report=TypedJournalClient.readPages(period,2,uri->{calls.incrementAndGet();return c.getContentResolver().query(uri,null,null,null,null);});
+        check(calls.get()==3&&report.report().rows().size()==5&&report.revision()==first.revision(),"Actual complete-chain client");
+        var failCalls=new java.util.concurrent.atomic.AtomicInteger();
+        boolean denied=false;
+        try{TypedJournalClient.readPages(period,2,uri->{
+            if(failCalls.incrementAndGet()==2)throw new IllegalStateException("Injected lost continuation");
+            return c.getContentResolver().query(uri,null,null,null,null);
+        });}catch(IllegalStateException expected){denied=true;}
+        check(denied&&failCalls.get()==2,"Partial chain not published");
+        return "five rows; pinned asOf/revision/epoch; complete ordered pages; replay and malformed denied; actual three-page client; partial chain rejected";
     }
 }

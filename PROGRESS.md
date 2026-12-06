@@ -272,3 +272,7 @@
 - G0-110 STAGED: real M01→CORE page-chain proof for five unified records before/after correction, complete ordered rows, stable asOf/revision/epoch, replay/malformed/oversized cursor denial, CORE process restart and changed-revision invalidation, revoked gate. Existing v2 client unchanged. No partial-chain consumption or production paging yet; cross-APK CI pending.
 
 - G0-108 PASS model provenance and future-head denial: 47616172478/47616243468; G0-109/110 paginated M01 IPC PASS 47616403220. Independent branches merged; integrated regression pending. Client still uses v2 until validated complete-chain adapter; no criterion increment.
+
+- G0-112 STAGED independent cursor revocation binding to registry generation and installed module identity; READ_PAGE permission checked explicitly on v3. Fixture admin gate resets/revocation/re-enable bump generation before mutation, so earlier cursors cannot survive a gate cycle or fixture reseed. Actual M01 token before disable/re-enable must fail even without fact changes. No production data. Branch Android CI pending.
+
+- G0-108–110 integrated five Android CI PASS 47618143001/47618142952/47618142914/47618142922/47618142996 plus JVM proofs 47618142960/47618142928. G0-111 complete-chain reader PASS 47618227619; G0-112 revocation PASS 47618323952. Merge both branches with both test paths preserved. Integrated regression pending; 22/80 unchanged.
