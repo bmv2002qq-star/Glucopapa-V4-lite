@@ -22,7 +22,9 @@ public final class RecordingUiProof{
             var found=new java.util.concurrent.atomic.AtomicReference<String>();
             i.runOnMainSync(()->{for(var v:views(a))if(v instanceof TextView t&&t.getText().toString().startsWith(prefix))found.set(t.getText().toString());});
             if(found.get()!=null)return found.get();Thread.sleep(100);
-        }throw new IllegalStateException("Missing text: "+prefix);
+        }var observed=new java.util.ArrayList<String>();
+        i.runOnMainSync(()->{for(var v:views(a))if(v instanceof TextView t){String txt=t.getText().toString();if(txt.startsWith("Результат не подтверждён")||txt.startsWith("Проверьте")||txt.startsWith("CORE недоступен")||txt.startsWith("База восстановлена"))observed.add(txt);}});
+        throw new IllegalStateException("Missing text: "+prefix+"; safe UI status="+observed);
     }
     static void field(Instrumentation i,Activity a,String label,String value){
         i.runOnMainSync(()->{for(var v:views(a))if(v instanceof EditText e&&label.contentEquals(e.getContentDescription()==null?"":e.getContentDescription())){e.setText(value);return;}throw new AssertionError("Missing field "+label);});

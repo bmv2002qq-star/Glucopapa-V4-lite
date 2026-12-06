@@ -30,6 +30,8 @@ final class PlateEditorProof{
                 check(preview(a).contains("Позиции: 2")&&preview(a).contains("0.2 г; неизвестных: 1"),"Unknown subtotal");
                 var m=(FactWire.MealData)a.payload();
                 check(m.meal().items().size()==2&&m.meal().totals().carbsG()==null,"Unknown total");
+                for(var row:m.meal().items())check(row.source().matches("synthetic-[A-Za-z0-9_-]{1,100}"),"CORE source ID contract");
+                check(!RecordActivity.manualSourceId("Строка A","Ручной ввод").equals(RecordActivity.manualSourceId("Строка B","Ручной ввод")),"Distinct label references");
                 var saved=a.saveDraft();
                 var digest=org.glukopapa.v4.lite.contract.FactCodec.mealDigest(m.meal(),java.time.Instant.parse("2026-01-01T00:00:00Z"));
                 fields(a,"Название тестового продукта").get(0).setText("Изменённая строка");

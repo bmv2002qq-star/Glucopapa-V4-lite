@@ -140,6 +140,19 @@ public final class RecordActivity extends RecordingActivity {
         if(v.isEmpty()||v.length()>max||v.codePoints().anyMatch(Character::isISOControl))throw new IllegalArgumentException("Product label");
         return v;
     }
+    // The TEST boundary accepts only synthetic IDs, never arbitrary free text.
+    // This digest binds the manually declared labels, not verified nutrient provenance.
+    static String manualSourceId(String name,String source){
+        try{
+            var digest=java.security.MessageDigest.getInstance("SHA-256");
+            digest.update("GP4:MANUAL_LABEL:1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            digest.update((byte)0);
+            digest.update(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            digest.update((byte)0);
+            digest.update(source.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "synthetic-manual-"+java.util.HexFormat.of().formatHex(digest.digest());
+        }catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+    }
     private List<PortionLedger.Portion> portions(){
         if(corruptDraft)throw new IllegalStateException("Invalid restored draft");
         var portions=new ArrayList<PortionLedger.Portion>();
@@ -147,7 +160,7 @@ public final class RecordActivity extends RecordingActivity {
             var unit=PortionLedger.Unit.valueOf(row.unit().getSelectedItem().toString());
             String name=label(row.name(),80),source=label(row.source(),100);
             // Explicitly declared source text; not a verified catalog identifier.
-            var product=new PortionLedger.Product(row.id(),"synthetic-manual-v1","synthetic-manual:"+name+" | "+source,unit,
+            var product=new PortionLedger.Product(row.id(),"synthetic-manual-v1",manualSourceId(name,source),unit,
                 new PortionLedger.Nutrients(number(row.carbs(),false),number(row.protein(),false),number(row.fat(),false),number(row.kcal(),false)));
             portions.add(new PortionLedger.Portion(row.id(),product,unit,number(row.quantity(),true)));
         }
