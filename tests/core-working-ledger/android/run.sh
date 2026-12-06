@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+: "${sdk:?Set ANDROID_SDK_ROOT}" "${JAVA_HOME:?Set JAVA_HOME}"
+tools="$sdk/build-tools/34.0.0"
+api="$sdk/platforms/android-35/android.jar"
+mode="${1:-build}"
+out="${2:-artifacts}"
+mkdir -p "$out"; out="$(cd "$out" && pwd)"
+testdir=tests/core-working-ledger/android
+if [[ "$mode" == build ]]; then
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  mkdir -p "$tmp/classes" "$tmp/dex"
+  "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
+    core/working/java/org/glukopapa/v4/lite/working/CoreFactLedger.java "$testdir/LedgerInstrument.java"
+  "$JAVA_HOME/bin/jar" cf "$tmp/test.jar" -C "$tmp/classes" .
+  "$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/test.jar"
+  "$tools/aapt2" link -o "$tmp/unsigned.apk" -I "$api" -A core/working/assets --manifest "$testdir/AndroidManifest.xml"
+  (cd "$tmp/dex" && zip -q "$tmp/unsigned.apk" classes*.dex)
+  "$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
+  export LEDGER_PROBE_PASS=temporary-ledger-probe-only
+  "$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -keystore "$tmp/probe.p12" \
+    -storetype PKCS12 -storepass:env LEDGER_PROBE_PASS -alias ledgerprobe -dname 'CN=V4 SQLite Test' -validity 1 >/dev/null
+  "$tools/apksigner" sign --ks "$tmp/probe.p12" --ks-pass env:LEDGER_PROBE_PASS --out "$out/ledger-probe.apk" "$tmp/aligned.apk"
+  "$tools/apksigner" verify "$out/ledger-probe.apk"
+elif [[ "$mode" == test ]]; then
+  adb install "$out/ledger-probe.apk"
+  adb shell am instrument -w org.glukopapa.v4.lite.core.ledgerprobe/org.glukopapa.v4.lite.working.LedgerInstrument \
+    | tee "$out/android-ledger-evidence.txt"
+  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$out/android-ledger-evidence.txt"
+else
+  exit 2
+fi
