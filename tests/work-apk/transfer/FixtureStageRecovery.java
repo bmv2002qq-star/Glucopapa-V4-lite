@@ -46,10 +46,10 @@ public final class FixtureStageRecovery extends Instrumentation {
                     var receipt=new ConfirmedFactWriter(ledger).confirmMeal(who,"stage-survival",t,t,new FactCodec.Meal(List.of(line),null));
                     if(receipt.revision()!=1)throw new IllegalStateException("Fixture fact missing");
                     Files.write(protectedCopy,backup.create(p,key));
-                    Files.writeString(keep,"unrelated-fixture");
+                    Files.write(keep,"unrelated-fixture".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     ledger.getWritableDatabase().execSQL("VACUUM INTO ?",new Object[]{stale.toString()});
                     Files.copy(stale,preview);
-                    Files.writeString(side,"synthetic sidecar");
+                    Files.write(side,"synthetic sidecar".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     if(!Files.exists(stale) || !Files.exists(side) || !Files.exists(preview))
                         throw new IllegalStateException("No abandoned fixture");
                     var ready=new Bundle();ready.putString("stage","GP4STAGE_READY");sendStatus(1,ready);
@@ -58,7 +58,7 @@ public final class FixtureStageRecovery extends Instrumentation {
                 }
                 if(Files.exists(stale) || Files.exists(side) || Files.exists(preview))
                     throw new IllegalStateException("Startup left staging files");
-                if(!Files.readString(keep).equals("unrelated-fixture") || head==null || head.revision()!=1)
+                if(!java.util.Arrays.equals(Files.readAllBytes(keep),"unrelated-fixture".getBytes(java.nio.charset.StandardCharsets.UTF_8)) || head==null || head.revision()!=1)
                     throw new IllegalStateException("Old journal or unrelated file changed");
                 var bytes=Files.readAllBytes(protectedCopy);
                 var archived=backup.preview(bytes,p,key);
