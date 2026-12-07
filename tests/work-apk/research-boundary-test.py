@@ -44,10 +44,10 @@ verify({"classes.dex": clean, "assets/reference.json": b"{}"})
 print("PASS 6 WORK research-boundary cases")
 
 for name,dex in (("QaLedgerBackup","classes.dex"),("QaLedgerRestore$Review","classes2.dex"),
-                 ("NativeRestoreReceiptInstrument","classes10.dex")):
+                 ("NativeRestoreReceiptInstrument","classes10.dex"),("NativeRestoreLossInstrument","classes11.dex")):
     descriptor=f"Lorg/glukopapa/v4/lite/working/{name};".encode()
     verify({"classes.dex":clean,dex:clean+b"\0"+descriptor},
            "QA restore receipt class is forbidden in WORK DEX")
 verify({"classes.dex":clean,"classes2.dex":b"CREATE TABLE qa_restore_receipt(epoch INTEGER PRIMARY KEY)"},
        "QA restore receipt table marker is forbidden in WORK DEX")
-print("PASS 4 QA receipt leakage cases")
+print("PASS 5 QA receipt leakage cases")

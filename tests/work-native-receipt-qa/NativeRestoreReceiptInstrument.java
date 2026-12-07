@@ -28,7 +28,7 @@ public final class NativeRestoreReceiptInstrument extends Instrumentation {
             final String profile="qa-receipt";
             final Instant time=Instant.parse("2026-01-04T12:00:00Z");
             List<String> canonical;
-            String name, precedingId;
+            String name, precedingId, operation;
             var line=new FactCodec.MealLine("a","fixture","fixture","v1",FactCodec.Unit.G,BigDecimal.ONE,
                     new FactCodec.Nutrients(null,null,null,null));
             var meal=new FactCodec.Meal(List.of(line),null);
@@ -65,6 +65,7 @@ public final class NativeRestoreReceiptInstrument extends Instrumentation {
                     var result=restore.confirm(review,phrase);
                     check(result.restoredRevision()==2 && result.newEpoch()==1,"Restore must commit exact head");
                     name=result.protectedOriginalName();
+                    operation=review.operationId();
                 }
             }
             try(var reopened=new CoreFactLedger(c)){
@@ -72,7 +73,7 @@ public final class NativeRestoreReceiptInstrument extends Instrumentation {
                 var restore=new QaLedgerRestore(c,reopened,canonical);
                 var orphan=ProtectedOriginalFile.publish(recovery,selected);
                 Files.setLastModifiedTime(orphan,java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()+60000));
-                read=restore.receiptOriginal(profile,phrase);
+                read=restore.receiptOriginal(profile,operation,phrase);
                 check(Arrays.equals(read,Files.readAllBytes(recovery.resolve(name))),"Receipt selects exact original, not newer file");
                 var qaBackup=new QaLedgerBackup(c,reopened,canonical);
                 try(var material=qaBackup.material(read,profile,phrase)){
@@ -82,7 +83,7 @@ public final class NativeRestoreReceiptInstrument extends Instrumentation {
                 }
                 Files.write(recovery.resolve(name),selected);
                 try {
-                    restore.receiptOriginal(profile,phrase);
+                    restore.receiptOriginal(profile,operation,phrase);
                     throw new AssertionError("Tampered original should not fall back");
                 } catch(IOException denied) {
                     check("Receipt digest mismatch".equals(denied.getMessage()),"Expected exact digest refusal");

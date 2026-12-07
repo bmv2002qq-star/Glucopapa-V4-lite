@@ -20,8 +20,9 @@ if [[ "$mode" == build ]]; then
   if [[ "$runner" == NativeRestoreReceiptInstrument ]]; then
     receipt_qa=tests/work-native-receipt-qa
     python3 "$receipt_qa/generate.py" "$tmp/receipt"
-    qa_args=("$tmp/receipt/"*.java "$receipt_qa/NativeRestoreReceiptInstrument.java")
+    qa_args=("$tmp/receipt/"*.java "$receipt_qa/NativeRestoreReceiptInstrument.java" "$receipt_qa/NativeRestoreLossInstrument.java")
     sed '/<\/manifest>/i\    <instrumentation android:name="org.glukopapa.v4.lite.working.NativeRestoreReceiptInstrument" android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />' "$manifest" > "$tmp/receipt-manifest.xml"
+    sed -i '/<\/manifest>/i\    <instrumentation android:name="org.glukopapa.v4.lite.working.NativeRestoreLossInstrument" android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />' "$tmp/receipt-manifest.xml"
     manifest="$tmp/receipt-manifest.xml"
   fi
   cp core/working/assets/* core/working/correction/assets/* "$tmp/assets/"

@@ -21,7 +21,7 @@ backup = backup.replace("WorkingLedgerBackup", "QaLedgerBackup")
 backup = edit(backup, "    private static List<String> schema(", "    static List<String> schema(")
 backup = edit(backup, "    private final CoreFactLedger ledger;", """    private final CoreFactLedger ledger;
     private final List<String> canonical;
-    static final String DDL = "CREATE TABLE qa_restore_receipt(profile TEXT NOT NULL, epoch INTEGER NOT NULL, previous_epoch INTEGER NOT NULL, previous_revision INTEGER NOT NULL, restored_revision INTEGER NOT NULL, original TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(profile,epoch))";
+    static final String DDL = "CREATE TABLE qa_restore_receipt(profile TEXT NOT NULL, epoch INTEGER NOT NULL, operation TEXT NOT NULL, previous_epoch INTEGER NOT NULL, previous_revision INTEGER NOT NULL, restored_revision INTEGER NOT NULL, original TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(profile,epoch), UNIQUE(profile,operation))";
     private static final List<String> RECEIPT_DDL = List.of("table","qa_restore_receipt","qa_restore_receipt",DDL);
     private void insistLiveSchema(SQLiteDatabase db) throws IOException {
         var rows=new ArrayList<>(schema(db));
@@ -64,8 +64,8 @@ restore = edit(restore, "QaLedgerRestore(Context c,CoreFactLedger stage) throws 
             || !"ranchu".equals(android.os.Build.HARDWARE) || android.os.Build.VERSION.SDK_INT!=36)
             throw new IOException("Receipt QA on isolated Android emulator only");""")
 restore = edit(restore, "backup=new QaLedgerBackup(c,ledger);","backup=new QaLedgerBackup(c,ledger,canonical);")
-restore = edit(restore, "                        live.setTransactionSuccessful();", """                        live.execSQL("INSERT INTO qa_restore_receipt VALUES(?,?,?,?,?,?,?)",
-                            new Object[]{review.profile,epoch,review.live.epoch(),review.live.revision(),review.archived.revision(),path.name(),path.digest()});
+restore = edit(restore, "                        live.setTransactionSuccessful();", """                        live.execSQL("INSERT INTO qa_restore_receipt VALUES(?,?,?,?,?,?,?,?)",
+                            new Object[]{review.profile,epoch,review.operationId,review.live.epoch(),review.live.revision(),review.archived.revision(),path.name(),path.digest()});
                         live.setTransactionSuccessful();""")
 restore = edit(restore, "path.getFileName().toString()", "path.name()")
 start=restore.index("    /** Read the latest protected original,")
@@ -75,12 +75,12 @@ restore=restore[:start]+"""    private record Protected(String name,String diges
         try {return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));}
         catch(java.security.NoSuchAlgorithmException e){throw new AssertionError(e);}
     }
-    byte[] receiptOriginal(String profile,char[] password) throws IOException {
+    byte[] receiptOriginal(String profile,String operationId,char[] password) throws IOException {
         synchronized(LOCK){
             String name,digest;long previousEpoch,previousRevision;
             try(var cursor=ledger.getReadableDatabase().rawQuery(
                 "SELECT r.original,r.digest,r.previous_epoch,r.previous_revision,r.restored_revision,p.revision FROM qa_restore_receipt r JOIN core_profile p "
-                 +"ON r.profile=p.profile_id AND r.epoch=p.epoch WHERE p.profile_id=?",new String[]{profile})) {
+                 +"ON r.profile=p.profile_id AND r.epoch=p.epoch WHERE p.profile_id=? AND r.operation=?",new String[]{profile,operationId})) {
                 if(!cursor.moveToFirst())throw new IOException("No committed restore receipt");
                 name=cursor.getString(0);digest=cursor.getString(1);previousEpoch=cursor.getLong(2);previousRevision=cursor.getLong(3);
                 if(cursor.getLong(4)>cursor.getLong(5))throw new IOException("Receipt head mismatch");
@@ -106,4 +106,25 @@ restore=restore[:start]+"""    private record Protected(String name,String diges
 """+restore[end:]
 restore=edit(restore,"return ProtectedOriginalFile.publish(recoveryDir,original);",
              "return new Protected(ProtectedOriginalFile.publish(recoveryDir,original).getFileName().toString(),sha(original));")
+restore=edit(restore,"        private final long deadline;","        private final long deadline;\n        private final String operationId;")
+restore=edit(restore,"long deadline,byte[] packed) {","long deadline,byte[] packed,String operationId) {")
+restore=edit(restore,"this.deadline=deadline;this.packed=packed;","this.deadline=deadline;this.packed=packed;this.operationId=operationId;")
+restore=edit(restore,"        QaLedgerBackup.Preview source()", "        String operationId() { return operationId; }\n        QaLedgerBackup.Preview source()")
+restore=edit(restore,"    Review prepare(byte[] packed,String profile,char[] password) throws IOException {", """    Review prepare(byte[] packed,String profile,char[] password) throws IOException {
+        return prepare(packed,profile,password,java.util.UUID.randomUUID().toString());
+    }
+    Review prepare(byte[] packed,String profile,char[] password,String operationId) throws IOException {
+        if(!java.util.UUID.fromString(operationId).toString().equals(operationId))
+            throw new IOException("Invalid QA operation ID");""")
+restore=edit(restore,"SystemClock.elapsedRealtime()+LIFETIME,stable);","SystemClock.elapsedRealtime()+LIFETIME,stable,operationId);")
+restore=edit(restore,"    Result confirm(Review review,char[] password) throws IOException {","""    Result confirm(Review review,char[] password) throws IOException {
+        return confirm(review,password,false);
+    }
+    Result confirm(Review review,char[] password,boolean loseReply) throws IOException {""")
+restore=edit(restore,"                    return new Result(review.archived.revision(),epoch,path.name());","""                    if(loseReply){
+                        android.util.Log.i("V4NativeReceipt","AFTER_NATIVE_COMMIT_BEFORE_REPLY");
+                        android.os.Process.killProcess(android.os.Process.myPid());
+                        throw new AssertionError("QA process should be gone");
+                    }
+                    return new Result(review.archived.revision(),epoch,path.name());""")
 (target/"QaLedgerRestore.java").write_text(restore)

@@ -14,7 +14,7 @@ SIGNER = re.compile(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$",
 NON_WORK = re.compile(r"(?:\.g0\.|[./_-](?:qa|demo|fixture|testdata|synthetic)[./_-]|portprobe|ledgerprobe|sourcecheck|ProbeJournal|JournalScreenInstrument|TypedFixtureStore)", re.I)
 RESEARCH_PATH = re.compile(r"(?:^|[/.])research(?:[/.]|$)", re.I)
 DEX_CLASS = re.compile(rb"Lorg/glukopapa/v4/lite/[^;\x00]{1,180};")
-QA_RECEIPT_CLASS = re.compile(r"\.(?:QaLedgerBackup|QaLedgerRestore|NativeRestoreReceiptInstrument)(?:[$;])")
+QA_RECEIPT_CLASS = re.compile(r"\.(?:QaLedgerBackup|QaLedgerRestore|NativeRestore(?:Receipt|Loss)Instrument)(?:[$;])")
 INITIAL_DB = re.compile(r"\.(?:db|sqlite3?|db-wal|db-shm)$", re.I)
 
 

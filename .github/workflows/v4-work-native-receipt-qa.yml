@@ -39,16 +39,16 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 V1 transaction receipt and exact original
+      - name: Android 16 recovers exact V1 operation after process loss
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash tests/core-working-ledger/android/run.sh test artifacts NativeRestoreReceiptInstrument
+          script: bash tests/work-native-receipt-qa/loss.sh artifacts
       - uses: actions/upload-artifact@v4
         with:
           name: v4-work-native-receipt-qa-api36-evidence
-          path: artifacts/android-ledger-evidence.txt
+          path: artifacts/native-receipt-loss-evidence.txt
           if-no-files-found: error
