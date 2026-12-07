@@ -91,14 +91,47 @@ final class WorkModuleArchive {
     // staged archive can still be inspected, but cannot be accepted by this installed verifier.
     static final long POST_INSTALL_MAX_BYTES=32L*1024*1024;
     enum InstalledStatus { MISSING, EXACT, UNREADABLE }
+    /** Primitives for private persistence; no Java object deserialization is required. */
+    record InstallStamp(String packageName,long version,String signer,int uid,String sourceDir,
+                        long lastUpdateTime,boolean enabled) {
+        InstallStamp {
+            if(WorkModuleUpdatePolicy.moduleFor(packageName).isEmpty() || version<=0 || !validSha(signer)
+                || uid<android.os.Process.FIRST_APPLICATION_UID || lastUpdateTime<=0)
+                throw new IllegalArgumentException("Invalid installed module identity");
+            basePath(sourceDir);
+        }
+    }
     record Observation(InstalledStatus status,String packageName,long version,long size,String sha256,
-                       boolean enabled,boolean targetCompatible) {
+                       boolean enabled,boolean targetCompatible,InstallStamp stamp) {
+        // Persisted baseline comparisons use the old tuple and do not manufacture an authority stamp.
+        Observation(InstalledStatus status,String pkg,long version,long size,String sha,
+                    boolean enabled,boolean compatible) {
+            this(status,pkg,version,size,sha,enabled,compatible,null);
+        }
         private static Observation unavailable(InstalledStatus status,String pkg) {
             return new Observation(status,pkg,0,0,null,false,false);
         }
     }
     private record InstalledFile(WorkModuleUpdatePolicy.Identity identity,Path path,int uid,
-                                 boolean enabled,long lastUpdateTime) {}
+                                 boolean enabled,long lastUpdateTime) {
+        InstallStamp stamp() {
+            return new InstallStamp(identity.pkg(),identity.version(),identity.signer(),uid,path.toString(),
+                lastUpdateTime,enabled);
+        }
+    }
+
+    /** Cheap live identity estimate: PackageManager only, no stat or APK reads. */
+    static InstallStamp currentStamp(Context context,String pkg) {
+        String role=WorkModuleUpdatePolicy.moduleFor(pkg);
+        String pin=new WorkModuleUpdatePolicy.Pins(WorkPairPins.M01,WorkPairPins.M02,WorkPairPins.M03).forModule(role);
+        if(!validSha(pin))return null;
+        try {
+            var first=context.getPackageManager().getPackageInfo(pkg,FLAGS);
+            return installedFile(first,pkg,pin).stamp();
+        } catch(IOException | PackageManager.NameNotFoundException | RuntimeException e) {
+            return null;
+        }
+    }
 
     /** For a background worker only. No installer, app data or external process is accessed. */
     static Observation observeInstalled(Context context,String pkg) {
@@ -135,7 +168,7 @@ final class WorkModuleArchive {
             boolean compatible=WorkModuleUpdatePolicy.check(baseline.identity(),null,pins,Build.VERSION.SDK_INT)
                 ==WorkModuleUpdatePolicy.Decision.ACCEPT;
             return new Observation(InstalledStatus.EXACT,pkg,baseline.identity().version(),size,
-                HexFormat.of().formatHex(digest.digest()),baseline.enabled(),compatible);
+                HexFormat.of().formatHex(digest.digest()),baseline.enabled(),compatible,baseline.stamp());
         } catch(IOException | PackageManager.NameNotFoundException | RuntimeException e) {
             // An APK disappearing after the initial lookup is not a verified absence.
             return Observation.unavailable(InstalledStatus.UNREADABLE,pkg);
@@ -150,11 +183,18 @@ final class WorkModuleArchive {
             || identity.version()<=0 || !pin.equals(identity.signer()) || info.applicationInfo.sourceDir==null)
             throw new IOException("Installed identity not confirmed");
         var app=info.applicationInfo;
-        var path=Path.of(app.sourceDir);
-        if(!path.isAbsolute() || !path.normalize().equals(path) || path.getFileName()==null
-            || !"base.apk".equals(path.getFileName().toString()))
-            throw new IOException("Expected single installed base APK");
+        var path=basePath(app.sourceDir);
         return new InstalledFile(identity,path,app.uid,app.enabled,info.lastUpdateTime);
+    }
+
+    // Lexical only: this path comes from PackageManager and must already name one normalized base.
+    private static Path basePath(String sourceDir) {
+        if(sourceDir==null || sourceDir.length()>4096)throw new IllegalArgumentException("Missing base path");
+        var path=Path.of(sourceDir);
+        if(!path.isAbsolute() || !path.normalize().equals(path) || !path.toString().equals(sourceDir)
+            || path.getFileName()==null || !"base.apk".equals(path.getFileName().toString()))
+            throw new IllegalArgumentException("Expected single normalized base APK");
+        return path;
     }
 
     static boolean sameBaseline(Observation old,Observation now) {

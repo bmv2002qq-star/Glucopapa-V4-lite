@@ -34,12 +34,37 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
     static void foreground(WorkModuleInspectionActivity activity){visible=new WeakReference<>(activity);}
     static void detached(WorkModuleInspectionActivity activity){if(visible.get()==activity)visible.clear();}
     private static SharedPreferences state(Context c){return c.getSharedPreferences("work-install-result",Context.MODE_PRIVATE);}
+    private static boolean tracked(SharedPreferences s) {
+        return s.getBoolean("verifiedManaged",false) || s.getString("result","").startsWith(VERIFIED);
+    }
+
+    private static WorkModuleArchive.InstallStamp stamp(SharedPreferences s) {
+        try {
+            if(!s.contains("verifiedPath"))return null;
+            return new WorkModuleArchive.InstallStamp(WorkingOwnerState.M01,s.getLong("verifiedVersion",0),
+                s.getString("verifiedSigner",""),s.getInt("verifiedUid",-1),s.getString("verifiedPath",""),
+                s.getLong("verifiedUpdateTime",0),s.getBoolean("verifiedEnabled",false));
+        }catch(RuntimeException malformed){return null;}
+    }
+
     static boolean blocked(Context c){
         if(!WorkBuildFeatures.INSTALL_UI)return false;
-        synchronized(LOCK) {
-            try{return persistenceFault || state(c).contains("session") || state(c).getBoolean("blocked",false);}
-            catch(RuntimeException invalid){return true;}
-        }
+        try {
+            WorkModuleArchive.InstallStamp expected;
+            synchronized(LOCK) {
+                var s=state(c);
+                if(persistenceFault || s.contains("session") || s.getBoolean("blocked",false))return true;
+                if(!tracked(s))return false;
+                expected=stamp(s);
+            }
+            // Never hash or stat an APK on Binder: verify the package generation with PackageManager.
+            if(expected==null || !expected.equals(WorkModuleArchive.currentStamp(c,WorkingOwnerState.M01)))return true;
+            synchronized(LOCK) {
+                var s=state(c);
+                return persistenceFault || s.contains("session") || s.getBoolean("blocked",false)
+                    || !expected.equals(stamp(s));
+            }
+        } catch(RuntimeException invalid){return true;}
     }
     static boolean active(Context c){synchronized(LOCK){return state(c).contains("session");}}
     static String last(Context c){synchronized(LOCK){return state(c).getString("result",null);}}
@@ -62,7 +87,8 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
                 reply.cancel();
                 throw new IllegalStateException("Outstanding or unpersisted install");
             }
-            if(!s.edit().remove("result").remove("completedUri").putInt("session",id).putString("uri",uri.toString())
+            if(!s.edit().putBoolean("verifiedManaged",tracked(s)).remove("result").remove("completedUri")
+                .putInt("session",id).putString("uri",uri.toString())
                 .putString("pkg",pkg).putLong("version",version).putLong("size",size).putString("sha",sha)
                 .putString("phase",Phase.ARMED.name()).putString("oldStatus",old.status().name())
                 .putLong("oldVersion",old.version()).putLong("oldSize",old.size()).putString("oldSha",old.sha256())
@@ -105,8 +131,21 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
     }
 
     private static void finishLocked(Context c,String uri,String result,boolean block) {
-        if(!state(c).edit().clear().putString("result",result).putString("completedUri",uri)
-            .putBoolean("blocked",block).commit()) {
+        finishLocked(c,uri,result,block,null);
+    }
+
+    private static void finishLocked(Context c,String uri,String result,boolean block,WorkModuleArchive.InstallStamp verified) {
+        var s=state(c);
+        var retained=verified==null?stamp(s):verified;
+        boolean managed=verified!=null || tracked(s);
+        var edit=s.edit().clear().putString("result",result).putString("completedUri",uri)
+            .putBoolean("blocked",block).putBoolean("verifiedManaged",managed);
+        if(retained!=null) {
+            edit.putLong("verifiedVersion",retained.version()).putString("verifiedSigner",retained.signer())
+                .putInt("verifiedUid",retained.uid()).putString("verifiedPath",retained.sourceDir())
+                .putLong("verifiedUpdateTime",retained.lastUpdateTime()).putBoolean("verifiedEnabled",retained.enabled());
+        }
+        if(!edit.commit()) {
             persistenceFault=true;
             MAIN.post(()->{var a=visible.get();if(a!=null)a.installStatus(ERROR);});
             return;
@@ -142,7 +181,7 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
         WorkModuleArchive.Observation now=WorkModuleArchive.observeInstalled(c,attempt.pkg());
         boolean target=WorkModuleArchive.matchesTarget(now,attempt.pkg(),attempt.version(),attempt.size(),attempt.sha());
         boolean unchanged=attempt.phase()==Phase.CANCELLED && WorkModuleArchive.sameBaseline(attempt.baseline(),now);
-        boolean verified=attempt.phase()!=Phase.CANCELLED && target;
+        boolean verified=attempt.phase()!=Phase.CANCELLED && target && now.stamp()!=null;
         synchronized(LOCK) {
             var s=state(c);
             if(id!=s.getInt("session",-1) || !uri.equals(s.getString("uri","")))return;
@@ -150,7 +189,7 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
             try{current=read(s);}
             catch(RuntimeException invalid){finishLocked(c,uri,BLOCK,true);return;}
             if(!attempt.equals(current))return; // A newer observation owns its own queued check.
-            if(verified)finishLocked(c,uri,success(attempt.pkg(),attempt.version()),false);
+            if(verified)finishLocked(c,uri,success(attempt.pkg(),attempt.version()),false,now.stamp());
             else if(unchanged)finishLocked(c,uri,CANCEL,attempt.priorBlocked());
             else finishLocked(c,uri,BLOCK,true);
         }
