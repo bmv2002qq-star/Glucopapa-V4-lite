@@ -78,22 +78,25 @@ def compare_installed(device,entries):
                 raise ValueError("Package changed during verification: "+role)
 
 
-def run(a):
-    if not transport.SERIAL.fullmatch(a.serial) or a.serial.startswith("-"):
+def verify_device(adb,serial,commit,entries,emulator=False):
+    if not transport.SERIAL.fullmatch(serial) or serial.startswith("-"):
         raise ValueError("Explicit attached Android serial required")
-    commit,entries=expected_inventory(a.inventory,a.emulator)
     def device(*cmd,timeout=30):
-        return transport.invocation(a.adb,"-s",a.serial,*cmd,timeout=timeout)
+        return transport.invocation(adb,"-s",serial,*cmd,timeout=timeout)
     if device("get-state")!="device" or device("shell","getprop","ro.build.version.sdk")!="36":
         raise ValueError("An authorized Android 16 device is required")
     emulated=(device("shell","getprop","ro.kernel.qemu")=="1" or
-        device("shell","getprop","ro.boot.qemu")=="1" or a.serial.startswith("emulator-"))
-    if bool(emulated)!=a.emulator:
+        device("shell","getprop","ro.boot.qemu")=="1" or serial.startswith("emulator-"))
+    if emulated!=emulator:
         raise ValueError("Device type does not match inventory mode")
     compare_installed(device,entries)
-    print(json.dumps({"scope":"INSTALLED_APK_BYTES_ONLY","declaredSourceCommit":commit,
-        "androidApi":36,"deviceType":"emulator" if emulated else "physical",
-        "matchedRoles":list(ROLES)},sort_keys=True))
+    return {"scope":"INSTALLED_APK_BYTES_ONLY","declaredSourceCommit":commit,
+        "androidApi":36,"deviceType":"emulator" if emulated else "physical","matchedRoles":list(ROLES)}
+
+
+def run(a):
+    commit,entries=expected_inventory(a.inventory,a.emulator)
+    print(json.dumps(verify_device(a.adb,a.serial,commit,entries,a.emulator),sort_keys=True))
 
 
 def main():

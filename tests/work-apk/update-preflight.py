@@ -3,6 +3,7 @@ import copy
 import importlib.util
 import pathlib
 import unittest
+from unittest.mock import patch
 
 file=pathlib.Path(__file__).resolve().parents[2]/"tools/check-work-update.py"
 spec=importlib.util.spec_from_file_location("preflight",file)
@@ -12,7 +13,7 @@ spec.loader.exec_module(p)
 
 class UpdatePreflight(unittest.TestCase):
     def setUp(self):
-        self.before={"purpose":"owner-approved-pins","apk":[
+        self.before={"purpose":"owner-approved-pins","declaredSourceCommit":"a"*40,"apk":[
             {"role":role,"packageName":p.verify.gate.PACKAGE[role],"versionCode":1,
              "certificateSha256":str(i)*64,"sha256":hex(i+8)[2:]*64,"bytes":100}
             for i,role in enumerate(p.verify.ROLES,1)]}
@@ -59,6 +60,35 @@ class UpdatePreflight(unittest.TestCase):
     def test_qa_cannot_authorize_update(self):
         self.after["purpose"]="qa-local"
         with self.assertRaisesRegex(ValueError,"QA inventory"):p.plan(self.before,self.after)
+
+    def test_optional_phone_uses_verified_baseline_only(self):
+        self.role().update(versionCode=2,sha256="e"*64)
+        with patch.object(p.installed_check,"verify_device") as verify:
+            report=p.run(self.before,self.after,"local-test-device","adb")
+        args=verify.call_args.args
+        self.assertEqual(args[2],"a"*40)
+        self.assertEqual(args[3]["m01"]["versionCode"],1)
+        self.assertEqual(verify.call_args.kwargs,{"emulator":False})
+        self.assertTrue(report["deviceVerified"])
+        self.assertFalse(report["installationPerformed"])
+        self.assertNotIn("local-test-device",str(report))
+
+    def test_reject_before_touching_device(self):
+        self.role()["certificateSha256"]="f"*64
+        with patch.object(p.installed_check,"verify_device") as verify:
+            with self.assertRaisesRegex(ValueError,"certificate changed"):
+                p.run(self.before,self.after,"local-test-device")
+            verify.assert_not_called()
+
+    def test_mismatched_installed_apk_has_no_plan(self):
+        with patch.object(p.installed_check,"verify_device",side_effect=ValueError("Installed bytes differ: m01")):
+            with self.assertRaisesRegex(ValueError,"Installed bytes differ"):
+                p.run(self.before,self.after,"local-test-device")
+
+    def test_offline_never_connects(self):
+        with patch.object(p.installed_check,"verify_device") as verify:
+            self.assertFalse(p.run(self.before,self.after)["deviceVerified"])
+            verify.assert_not_called()
 
 
 if __name__=="__main__":

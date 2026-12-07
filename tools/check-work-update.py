@@ -10,6 +10,9 @@ sys.dont_write_bytecode=True
 SPEC=importlib.util.spec_from_file_location("verify_work_set",pathlib.Path(__file__).with_name("verify-work-set.py"))
 verify=importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verify)
+DEVICE_SPEC=importlib.util.spec_from_file_location("verify_current_device",pathlib.Path(__file__).with_name("check-installed-work-set.py"))
+installed_check=importlib.util.module_from_spec(DEVICE_SPEC)
+DEVICE_SPEC.loader.exec_module(installed_check)
 
 
 def read_set(apks, pins, build_tools):
@@ -52,17 +55,30 @@ def plan(current, candidate):
     return changes
 
 
+def run(current,candidate,serial=None,adb="adb"):
+    changes=plan(current,candidate)
+    result={"scope":"offline-apk-identity-only","deviceVerified":False,
+            "installationPerformed":False,"changes":changes}
+    if serial is not None:
+        entries={role["role"]:role for role in current["apk"]}
+        installed_check.verify_device(adb,serial,current["declaredSourceCommit"],entries,emulator=False)
+        result["scope"]="apk-identity-and-installed-baseline"
+        result["deviceVerified"]=True
+    return result
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for option in ("current","current-pins","candidate","candidate-pins","build-tools"):
         p.add_argument("--"+option,type=pathlib.Path,required=True)
+    p.add_argument("--device-serial",help="Additionally read installed APK bytes from this authorized physical Android 16")
+    p.add_argument("--adb",default="adb")
     a=p.parse_args()
     try:
         installed=read_set(a.current,a.current_pins,a.build_tools)
         candidate=read_set(a.candidate,a.candidate_pins,a.build_tools)
-        result=plan(installed,candidate)
-        print(json.dumps({"scope":"offline-apk-identity-only","deviceVerified":False,
-             "installationPerformed":False,"changes":result},separators=(",",":")))
+        result=run(installed,candidate,a.device_serial,a.adb)
+        print(json.dumps(result,separators=(",",":")))
         return 0
     except (ValueError,OSError,verify.gate.subprocess.SubprocessError,verify.zipfile.BadZipFile) as e:
         print("REJECTED: "+str(e),file=sys.stderr)
