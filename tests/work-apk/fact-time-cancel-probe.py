@@ -24,7 +24,10 @@ def main(folder):
         e.tap("m03","Другое время");e.tap("m03","Отмена")
         e.expect("m03","Укажите время факта.")
         e.tap("m03","Другое время")
-        adb("shell","input","keyevent","3")
+        # Confirm another app is actually foreground before returning. Back-to-back
+        # HOME and am start did not prove that M03 had received onStop.
+        u.launch(e.ACTS["core"])
+        e.expect("core","Копия журнала")
         u.launch(e.ACTS["m03"])
         e.expect("m03","Укажите время факта.")
         e.tap("m03","Другое время");e.tap("m03","Отмена")
