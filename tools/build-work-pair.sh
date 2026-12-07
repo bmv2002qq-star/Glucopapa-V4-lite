@@ -13,10 +13,19 @@ install_probe="${WORK_INSTALL_UI_PROBE:-false}"
 if [[ "$install_probe" == true ]]; then update_probe=true; fi
 ledger_trial="${WORK_LEDGER_V2_TRIAL:-false}"
 [[ "$ledger_trial" == false || "$ledger_trial" == true ]]
-bound_v1_probe="${WORK_V1_BOUND_PROBE:-false}"
-[[ "$bound_v1_probe" == false || "$bound_v1_probe" == true ]]
+# The ordinary owner builder already rejects any non-false value of this probe flag.
+bound_v1_mode="${WORK_V1_BOUND_PROBE:-false}"
+case "$bound_v1_mode" in
+  false) bound_v1_probe=false ;;
+  true|saf) bound_v1_probe=true ;;
+  *) echo "Unknown isolated V1 probe mode" >&2; exit 2 ;;
+esac
 if [[ "$bound_v1_probe" == true ]]; then
   [[ "$component" == core && "$ledger_trial" == false && "$restore_probe" == false && "$update_probe" == false && "$install_probe" == false ]]
+fi
+restore_ui_expression="$restore_probe"
+if [[ "$bound_v1_mode" == saf ]]; then
+  restore_ui_expression='("ranchu".equals(android.os.Build.HARDWARE) && android.os.Build.VERSION.SDK_INT == 36)'
 fi
 bound_attempts=false
 if [[ "$ledger_trial" == true || "$bound_v1_probe" == true ]]; then bound_attempts=true; fi
@@ -57,7 +66,7 @@ m03_pin="${WORK_M03_SIGNER_SHA256:-}"
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
   "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
 printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; static final boolean BOUND_ATTEMPTS = %s; }\n' \
-  "$restore_probe" "$update_probe" "$install_probe" "$bound_attempts" > "$t/WorkBuildFeatures.java"
+  "$restore_ui_expression" "$update_probe" "$install_probe" "$bound_attempts" > "$t/WorkBuildFeatures.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 

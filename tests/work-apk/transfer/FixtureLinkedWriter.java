@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.os.Build;
 import android.os.Bundle;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.time.Instant;
 import java.util.List;
 import org.glukopapa.v4.lite.contract.FactCodec;
@@ -15,7 +17,7 @@ public final class FixtureLinkedWriter extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         fixture=args==null?"":args.getString("fixture","");
-        if(!List.of("GP4TRANSFER","GP4NUTRITION","GP4ARCHIVERANGE","GP4LEGACYV1").contains(fixture)) {
+        if(!List.of("GP4TRANSFER","GP4NUTRITION","GP4ARCHIVERANGE","GP4LEGACYV1","GP4BOUNDSAF","GP4BOUNDSAFVERIFY").contains(fixture)) {
             finish(Activity.RESULT_CANCELED,new Bundle());return;
         }
         start();
@@ -29,6 +31,23 @@ public final class FixtureLinkedWriter extends Instrumentation {
             var t=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
             try(var ledger=new CoreFactLedger(c)) {
                 var head=ledger.head(p);
+                if(fixture.equals("GP4BOUNDSAFVERIFY")) {
+                    if(head==null || head.epoch()!=1 || head.revision()!=2)
+                        throw new IllegalStateException("Expected restored V1 revision and epoch");
+                    var backup=new WorkingLedgerBackup(c,ledger);
+                    char[] phrase="FixtureBackupOnly2026".toCharArray();
+                    byte[] packed=null;
+                    try {
+                        packed=backup.create(p,phrase);
+                        try(var material=backup.material(packed,p,phrase)) {
+                            out.putString("record_fingerprint",fingerprint(material));
+                        }
+                    } finally {
+                        Arrays.fill(phrase,'\u0000');
+                        if(packed!=null)Arrays.fill(packed,(byte)0);
+                    }
+                    out.putString("result","PASS");finish(Activity.RESULT_OK,out);return;
+                }
                 if(head==null || head.epoch()!=0 || head.revision()!=0)throw new IllegalStateException("Empty initialized fixture only");
                 var writer=new ConfirmedFactWriter(ledger);
                 var owner=new ConfirmedFactWriter.VerifiedScope(p,0,ConfirmedFactWriter.Role.M02);
@@ -80,11 +99,48 @@ public final class FixtureLinkedWriter extends Instrumentation {
                     var shot=writer.confirmInjection(injector,"transfer-fixture-injection",t,t,
                         new FactCodec.Injection("fixture",FactCodec.InsulinClass.RAPID,BigDecimal.ONE,meal.factId()));
                     if(meal.revision()!=1 || shot.revision()!=2)throw new IllegalStateException("Fixture insert");
+                    if(fixture.equals("GP4BOUNDSAF")) {
+                        var backup=new WorkingLedgerBackup(c,ledger);
+                        char[] phrase="FixtureBackupOnly2026".toCharArray();
+                        byte[] packed=null;
+                        try {
+                            packed=backup.create(p,phrase);
+                            try(var material=backup.material(packed,p,phrase)) {
+                                out.putString("record_fingerprint",fingerprint(material));
+                            }
+                            out.putString("archive_base64",android.util.Base64.encodeToString(packed,android.util.Base64.NO_WRAP));
+                        } finally {
+                            Arrays.fill(phrase,'\u0000');
+                            if(packed!=null)Arrays.fill(packed,(byte)0);
+                        }
+                        var later=writer.confirmMeal(owner,"ordinary-current-only-test-meal",t,t,meal("1","0","0","5"));
+                        if(later.revision()!=3)throw new IllegalStateException("Distinct live journal required");
+                    }
                 }
             }
             out.putString("result","PASS");finish(Activity.RESULT_OK,out);
-        } catch(RuntimeException e) {
+        } catch(IOException | RuntimeException e) {
             out.putString("result","FAIL");out.putString("phase",e.getMessage());finish(Activity.RESULT_CANCELED,out);
+        }
+    }
+    private static String fingerprint(WorkingLedgerBackup.Material material) {
+        var facts=material.facts();
+        if(facts.size()!=2 || !"MEAL".equals(facts.get(0).kind()) || !"INJECTION".equals(facts.get(1).kind())
+            || !facts.get(0).id().equals(facts.get(1).linked()))
+            throw new IllegalStateException("Expected exactly one meal and its linked injection");
+        var key=new StringBuilder();
+        for(var row:facts) {
+            key.append(row.id()).append('|').append(row.owner()).append('|').append(row.kind()).append('|')
+                .append(row.request()).append('|').append(row.digest()).append('|').append(row.epoch()).append('|')
+                .append(row.revision()).append('|').append(row.occurred()).append('|').append(row.confirmed())
+                .append('|').append(row.linked()).append('\n');
+        }
+        // Canonical digest is validated when material is read and covers the payload bytes.
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(key.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch(java.security.NoSuchAlgorithmException failure) {
+            throw new IllegalStateException("No fixture fingerprint",failure);
         }
     }
     private static BigDecimal number(String s){return s==null?null:new BigDecimal(s);}
