@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -21,6 +22,8 @@ final class WorkingCgmStore extends SQLiteOpenHelper {
     private static final String CHANNEL="verified-sgv-history-v1";
     enum Unit { MG_DL, MMOL_L }
     enum Disposition { INSERTED, DUPLICATE, CONFLICT }
+    enum BatchState { APPLIED, INVALID_BATCH, CONFLICT }
+    record BatchResult(BatchState state,int inserted,int duplicates) {}
     record Source(String pkg,String authority,String certificate,long version) {
         Source {
             if(pkg==null || !pkg.matches("[a-zA-Z0-9_.]{3,180}")
@@ -60,27 +63,61 @@ final class WorkingCgmStore extends SQLiteOpenHelper {
         checkText(profile);Objects.requireNonNull(source);Objects.requireNonNull(sample);
         var db=getWritableDatabase();
         db.beginTransaction();
-        try{
-            try(var c=db.query("cgm_reading",COLUMNS,"profile=? AND channel=? AND package_name=? AND authority=? AND event_id=?",
-                    new String[]{profile,CHANNEL,source.pkg(),source.authority(),sample.event()},null,null,null,"1")){
-                if(c.moveToFirst()) {
-                    var previous=fromCursor(c);
-                    boolean replay=previous.source().equals(source) && previous.sample().unit()==sample.unit()
-                        && previous.sample().measuredMs()==sample.measuredMs()
-                        && previous.sample().raw().compareTo(sample.raw())==0;
-                    db.setTransactionSuccessful();
-                    return replay?Disposition.DUPLICATE:Disposition.CONFLICT;
+        try {
+            var result=rememberInTransaction(db,profile,source,sample);
+            db.setTransactionSuccessful();
+            return result;
+        } finally { db.endTransaction(); }
+    }
+
+    /** One all-or-nothing bounded batch from one already-approved source; never an authentication step. */
+    BatchResult rememberBatch(String profile,Source source,List<Sample> samples) {
+        checkText(profile);Objects.requireNonNull(source);
+        if(samples==null || samples.isEmpty() || samples.size()>MAX_ROWS)
+            return new BatchResult(BatchState.INVALID_BATCH,0,0);
+        var events=new HashSet<String>();
+        var snapshot=new ArrayList<Sample>();
+        for(var sample:samples) {
+            if(sample==null || snapshot.size()==MAX_ROWS || !events.add(sample.event()))
+                return new BatchResult(BatchState.INVALID_BATCH,0,0);
+            snapshot.add(sample);
+        }
+        if(snapshot.isEmpty())return new BatchResult(BatchState.INVALID_BATCH,0,0);
+        var db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            int inserted=0,duplicates=0;
+            for(var sample:snapshot) {
+                switch(rememberInTransaction(db,profile,source,sample)) {
+                    case INSERTED -> inserted++;
+                    case DUPLICATE -> duplicates++;
+                    case CONFLICT -> { return new BatchResult(BatchState.CONFLICT,0,0); }
                 }
             }
-            var row=new ContentValues();
-            row.put("profile",profile);row.put("channel",CHANNEL);row.put("event_id",sample.event());
-            row.put("raw_value",sample.raw().toPlainString());row.put("unit",sample.unit().name());
-            row.put("measured_ms",sample.measuredMs());row.put("received_ms",sample.receivedMs());
-            row.put("package_name",source.pkg());row.put("authority",source.authority());
-            row.put("certificate",source.certificate());row.put("source_version",source.version());
-            db.insertOrThrow("cgm_reading",null,row);
-            db.setTransactionSuccessful();return Disposition.INSERTED;
-        }finally{db.endTransaction();}
+            db.setTransactionSuccessful();
+            return new BatchResult(BatchState.APPLIED,inserted,duplicates);
+        } finally { db.endTransaction(); }
+    }
+
+    private static Disposition rememberInTransaction(SQLiteDatabase db,String profile,Source source,Sample sample) {
+        try(var c=db.query("cgm_reading",COLUMNS,"profile=? AND channel=? AND package_name=? AND authority=? AND event_id=?",
+                new String[]{profile,CHANNEL,source.pkg(),source.authority(),sample.event()},null,null,null,"1")){
+            if(c.moveToFirst()) {
+                var previous=fromCursor(c);
+                boolean replay=previous.source().equals(source) && previous.sample().unit()==sample.unit()
+                    && previous.sample().measuredMs()==sample.measuredMs()
+                    && previous.sample().raw().compareTo(sample.raw())==0;
+                return replay?Disposition.DUPLICATE:Disposition.CONFLICT;
+            }
+        }
+        var row=new ContentValues();
+        row.put("profile",profile);row.put("channel",CHANNEL);row.put("event_id",sample.event());
+        row.put("raw_value",sample.raw().toPlainString());row.put("unit",sample.unit().name());
+        row.put("measured_ms",sample.measuredMs());row.put("received_ms",sample.receivedMs());
+        row.put("package_name",source.pkg());row.put("authority",source.authority());
+        row.put("certificate",source.certificate());row.put("source_version",source.version());
+        db.insertOrThrow("cgm_reading",null,row);
+        return Disposition.INSERTED;
     }
 
     List<Sample> window(String profile,Source source,long fromInclusive,long toExclusive,int limit) {
