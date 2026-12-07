@@ -62,12 +62,15 @@ def main(folder):
             adb("shell","am","force-stop",e.PKGS[role])
         u.launch(e.ACTS["core"])
         resume_module();e.tap("m03","Проверить квитанцию");e.expect("m03",RECEIPT)
-        # A repeated confirmation of the identical saved operation cannot insert another row.
+        # Reopening the review makes a new confirmation timestamp. The same request ID must
+        # reject a different confirmation, preserving its original receipt and one ledger row.
         e.tap("m03","Повторить тот же запрос");e.expect("m03",STAGED)
-        e.approve()
+        u.launch(e.ACTS["core"]);e.tap("core","Проверить предложение")
+        e.expect("core","Подтвердить запись");e.tap("core","Сохранить факт")
+        e.expect("core","Факт не сохранён.")
         e.receipt("m03")
         e.journal("Показано записей: 1")
-        print("PASS confirmed operation can be reconciled after stop; repeating the same saved request does not duplicate the fact",flush=True)
+        print("PASS confirmed operation reconciles after stop; changed confirmation with the same request ID is refused without a duplicate",flush=True)
     except Exception:
         print(adb("logcat","-d","-b","crash","-t","40",check=False),flush=True)
         raise

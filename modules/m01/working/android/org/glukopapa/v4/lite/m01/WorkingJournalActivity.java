@@ -25,11 +25,14 @@ public abstract class WorkingJournalActivity extends Activity {
     private ScrollView scroll;
     private TextView heading,status,totals;
     private Button more;
+    private final Button[] typeButtons=new Button[3];
+    private enum TypeFilter { ALL, MEAL, INJECTION }
+    private TypeFilter filter=TypeFilter.ALL;
     private boolean visible,busy;
     private long generation;
     private String cursor;
     private Pairing displayed;
-    private long count,meals,injections;
+    private long count,meals,injections,matched;
     private int period=1;
     private WorkingJournalClient.Row last;
     record Pairing(WorkingJournalClient.Endpoint core,String profile) {}
@@ -46,6 +49,8 @@ public abstract class WorkingJournalActivity extends Activity {
         if(state!=null) {
             try { day=LocalDate.parse(state.getString("day",day.toString())); }
             catch(java.time.DateTimeException ignored) { day=initialDay(); }
+            try { filter=TypeFilter.valueOf(state.getString("journal-filter","ALL")); }
+            catch(IllegalArgumentException ignored) { filter=TypeFilter.ALL; }
             var window=state.getInt("journal-period",1);
             if(window==7 || window==30)period=window;
         }
@@ -69,6 +74,12 @@ public abstract class WorkingJournalActivity extends Activity {
         button(windows,"День",()->selectPeriod(1)).setTag("journal-one-day");
         button(windows,"7 дней",()->selectPeriod(7)).setTag("journal-seven-days");
         button(windows,"30 дней",()->selectPeriod(30)).setTag("journal-thirty-days");
+        var types=new LinearLayout(this);layout.addView(types);
+        typeButtons[0]=button(types,"Все записи",()->selectFilter(TypeFilter.ALL));
+        typeButtons[1]=button(types,"Только еда",()->selectFilter(TypeFilter.MEAL));
+        typeButtons[2]=button(types,"Только инъекции",()->selectFilter(TypeFilter.INJECTION));
+        for(var b:typeButtons)b.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        showSelectedFilter();
         button(layout,"Обновить",()->load(false));
         status=new TextView(this); status.setTag("journal-status"); layout.addView(status);
         totals=new TextView(this);totals.setTag("journal-totals");layout.addView(totals);
@@ -86,12 +97,29 @@ public abstract class WorkingJournalActivity extends Activity {
     }
 
     private void selectPeriod(int days){period=days;load(false);}
+    private void selectFilter(TypeFilter value) {
+        if(filter==value)return;
+        filter=value;showSelectedFilter();load(false);
+    }
+    private void showSelectedFilter() {
+        for(int i=0;i<typeButtons.length;i++){
+            boolean selected=i==filter.ordinal();
+            typeButtons[i].setSelected(selected);
+            typeButtons[i].setEnabled(!selected);
+            typeButtons[i].setStateDescription(selected?"Выбран":null);
+        }
+    }
+    private boolean matches(WorkingJournalClient.Row row) {
+        return filter==TypeFilter.ALL ||
+            (filter==TypeFilter.MEAL && row.kind()==WorkingJournalClient.Kind.MEAL) ||
+            (filter==TypeFilter.INJECTION && row.kind()!=WorkingJournalClient.Kind.MEAL);
+    }
     @Override protected final void onStart() { super.onStart(); visible=true; load(false); }
     @Override protected final void onStop() {
         visible=false; generation++; busy=false; displayed=null; clearPages(); status.setText("");
         super.onStop();
     }
-    @Override protected final void onSaveInstanceState(Bundle out) { out.putString("day",day.toString());out.putInt("journal-period",period); super.onSaveInstanceState(out); }
+    @Override protected final void onSaveInstanceState(Bundle out) { out.putString("day",day.toString());out.putInt("journal-period",period);out.putString("journal-filter",filter.name()); super.onSaveInstanceState(out); }
     @Override protected final void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
 
     private void load(boolean append) {
@@ -128,7 +156,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
 
     private void clearPages(){
-        cursor=null;last=null;count=meals=injections=0;
+        cursor=null;last=null;count=meals=injections=matched=0;
         totals.setText("");rows.removeAllViews();scroll.scrollTo(0,0);
     }
 
@@ -150,28 +178,35 @@ public abstract class WorkingJournalActivity extends Activity {
                 clearPages();status.setText("Порядок записей изменился. Нажмите «Обновить».");return;
             }
         }
-        int trim=Math.max(0,rows.getChildCount()+page.rows().size()-VISIBLE_LIMIT);
+        long pageMatches=page.rows().stream().filter(this::matches).count();
+        int trim=Math.max(0,rows.getChildCount()+(int)pageMatches-VISIBLE_LIMIT);
         if(trim>0)rows.removeViews(0,trim);
         int firstNew=rows.getChildCount();
         for(var row:page.rows()) {
-            var label=new TextView(this);
-            var local=row.occurred().atZone(zone);
             var type=row.kind()==WorkingJournalClient.Kind.MEAL;
             if(type)meals++;else injections++;
+            ++count;last=row;
+            if(!matches(row))continue;
+            ++matched;
+            var label=new TextView(this);
+            var local=row.occurred().atZone(zone);
             label.setText((period==1?"":local.toLocalDate()+" · ")+TIME.format(local)+" · "+(type?"Еда":"Инъекция"));
             label.setTextSize(18);
             rows.addView(label);
-            ++count;last=row;
         }
         cursor=page.next();
         int shown=rows.getChildCount();
-        if(count>shown){
+        if(filter!=TypeFilter.ALL){
+            if(matched==0)status.setText(cursor==null?"Нет записей выбранного типа.":"На загруженных страницах таких записей нет.");
+            else if(matched>shown)status.setText("Подходит записей: "+matched+". На экране "+(matched-shown+1)+"–"+matched+".");
+            else status.setText("Подходит записей: "+matched);
+        } else if(count>shown){
             status.setText("Загружено: "+count+". На экране записи "+(count-shown+1)+"–"+count+".");
-            if(firstNew<shown){
-                var node=rows.getChildAt(firstNew);
-                scroll.post(()->{if(visible && node.getParent()==rows)scroll.scrollTo(0,node.getTop());});
-            }
         } else status.setText(count==0?(period==1?"Нет записей за этот день.":"Нет записей за этот период."):"Показано записей: "+count);
+        if((filter==TypeFilter.ALL?count:matched)>shown && firstNew<shown){
+            var node=rows.getChildAt(firstNew);
+            scroll.post(()->{if(visible && node.getParent()==rows)scroll.scrollTo(0,node.getTop());});
+        }
         if(count!=0)totals.setText("Записи еды: "+meals+" · записи инъекций: "+injections+
             (cursor==null?"":" · пока загружено не всё"));
         more.setEnabled(cursor!=null);

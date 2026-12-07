@@ -1,11 +1,11 @@
 name: V4 Lite preserve M03 confirmation across process stop
 on:
   push:
-    branches: [work/dot-v4-work-m03-before-commit]
+    branches: [work/dot-v4-work-journal-type-filter]
     paths:
       - 'contracts/working/**'
       - 'modules/m03/working/**'
-      - 'tests/work-apk/**'
+      - 'tests/work-apk/m03-before-commit-probe.py'
       - 'tools/build-work-pair.sh'
       - '.github/workflows/v4-work-m03-before-commit.yml'
 
