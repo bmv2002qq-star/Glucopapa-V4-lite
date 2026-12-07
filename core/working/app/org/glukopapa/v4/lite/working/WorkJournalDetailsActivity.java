@@ -1,6 +1,7 @@
 package org.glukopapa.v4.lite.working;
 
 import android.app.Activity;
+import android.app.DatePickerDialog;
 import android.os.Bundle;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -19,7 +20,7 @@ public final class WorkJournalDetailsActivity extends Activity {
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout records;
     private TextView status;
-    private Button older,newer,more,refresh,nutrition;
+    private Button older,newer,more,refresh,nutrition,calendar,today;
     private WorkingOwnerState owner;
     private long generation;
     private LocalDate selected;
@@ -33,6 +34,12 @@ public final class WorkJournalDetailsActivity extends Activity {
         owner=new WorkingOwnerState(this);
         if(!owner.ready()){finish();return;}
         zone=ZoneId.systemDefault();selected=LocalDate.now(zone);
+        if(state!=null){
+            try{
+                var saved=LocalDate.parse(state.getString("selected-journal-day",selected.toString()));
+                if(!saved.isAfter(selected))selected=saved;
+            }catch(java.time.DateTimeException ignored){}
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var sc=new ScrollView(this);var root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);sc.addView(root);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
@@ -46,6 +53,10 @@ public final class WorkJournalDetailsActivity extends Activity {
         older=button(nav,"Предыдущий день",()->{selected=selected.minusDays(1);reset();});
         newer=button(nav,"Следующий день",()->{if(selected.isBefore(LocalDate.now(zone))){selected=selected.plusDays(1);reset();}});
         for(var b:new Button[]{older,newer})b.setLayoutParams(new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
+        var dates=new LinearLayout(this);root.addView(dates);
+        calendar=button(dates,"Выбрать дату",this::chooseDay);
+        today=button(dates,"Сегодня",()->selectDay(LocalDate.now(zone)));
+        for(var b:new Button[]{calendar,today})b.setLayoutParams(new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
         refresh=button(root,"Обновить день",this::reset);
         nutrition=button(root,"Итоги питания",this::chooseNutrition);
         records=new LinearLayout(this);records.setOrientation(LinearLayout.VERTICAL);root.addView(records);
@@ -59,12 +70,33 @@ public final class WorkJournalDetailsActivity extends Activity {
         if(records!=null){records.removeAllViews();status.setText("");}
         super.onStop();
     }
+    @Override protected void onSaveInstanceState(Bundle out){
+        if(selected!=null)out.putString("selected-journal-day",selected.toString());
+        super.onSaveInstanceState(out);
+    }
     @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
+    private void selectDay(LocalDate day){
+        if(!foreground || reading || !owner.ready() || day.isAfter(LocalDate.now(zone)) || day.equals(selected))return;
+        selected=day;reset();
+    }
+    private void chooseDay(){
+        if(!foreground || reading || !owner.ready() || (active!=null&&active.isShowing()))return;
+        var now=LocalDate.now(zone);
+        var dialog=new DatePickerDialog(this,(view,y,m,d)->selectDay(LocalDate.of(y,m+1,d)),
+            selected.getYear(),selected.getMonthValue()-1,selected.getDayOfMonth());
+        dialog.setTitle("Выбор дня журнала");
+        dialog.setButton(DatePickerDialog.BUTTON_NEGATIVE,"Отмена",(d,w)->d.cancel());
+        dialog.getDatePicker().setMaxDate(now.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()-1);
+        active=dialog;
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
     private void reset(){++generation;cursor=null;visibleHead=null;reading=false;fetch(true);}
     private void controls(){
         older.setEnabled(!reading);newer.setEnabled(!reading&&selected.isBefore(LocalDate.now(zone)));
         refresh.setEnabled(!reading);more.setEnabled(!reading&&cursor!=null);
         nutrition.setEnabled(!reading&&visibleHead!=null);
+        calendar.setEnabled(!reading);today.setEnabled(!reading&&!selected.equals(LocalDate.now(zone)));
     }
 
     private void fetch(boolean initial) {

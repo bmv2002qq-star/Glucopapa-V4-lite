@@ -1,11 +1,11 @@
 name: V4 Lite owner-only nutrition period
 on:
   push:
-    branches: [work/dot-v4-work-nutrition-period]
+    branches: [work/dot-v4-work-journal-day-jump]
     paths:
       - 'contracts/working/**'
       - 'modules/m03/working/**'
-      - 'tests/work-apk/**'
+      - 'tests/work-apk/nutrition-period-probe.py'
       - 'tools/build-work-pair.sh'
       - '.github/workflows/v4-work-nutrition-period.yml'
 

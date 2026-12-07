@@ -36,7 +36,9 @@ def main(folder):
                 FIXTURE+"/org.glukopapa.v4.lite.working.FixtureLinkedWriter")
         if "INSTRUMENTATION_RESULT: result=PASS" not in out:
             raise AssertionError("Fixture did not initialize: "+out)
+        adb("shell","am","force-stop",u.CORE)
         u.launch(u.CORE_ACTIVITY)
+        u.node(u.CORE,"Подробности записей",True)
         u.click(u.CORE,"Подробности записей")
         check_period("За выбранный день",2,"3.75","0","30")
         check_period("За 7 дней",2,"3.75","0","30")
