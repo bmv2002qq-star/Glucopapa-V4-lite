@@ -14,6 +14,7 @@ SIGNER = re.compile(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$",
 NON_WORK = re.compile(r"(?:\.g0\.|[./_-](?:qa|demo|fixture|testdata|synthetic)[./_-]|portprobe|ledgerprobe|sourcecheck|ProbeJournal|JournalScreenInstrument|TypedFixtureStore)", re.I)
 RESEARCH_PATH = re.compile(r"(?:^|[/.])research(?:[/.]|$)", re.I)
 DEX_CLASS = re.compile(rb"Lorg/glukopapa/v4/lite/[^;\x00]{1,180};")
+QA_RECEIPT_CLASS = re.compile(r"\.(?:QaLedgerBackup|QaLedgerRestore|NativeRestoreReceiptInstrument)(?:[$;])")
 INITIAL_DB = re.compile(r"\.(?:db|sqlite3?|db-wal|db-shm)$", re.I)
 
 
@@ -63,8 +64,13 @@ def check(apk, comp, expected, tools):
             if re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex", name):
                 if z.getinfo(name).file_size > 64 * 1024 * 1024:
                     raise ValueError("DEX exceeds inspection bound")
-                for m in DEX_CLASS.finditer(z.read(name)):
+                dex=z.read(name)
+                if b"qa_restore_receipt" in dex:
+                    raise ValueError("QA restore receipt table marker is forbidden in WORK DEX")
+                for m in DEX_CLASS.finditer(dex):
                     descriptor = m[0].decode("ascii", errors="replace").replace("/", ".")
+                    if QA_RECEIPT_CLASS.search(descriptor):
+                        raise ValueError("QA restore receipt class is forbidden in WORK DEX")
                     if RESEARCH_PATH.search(descriptor):
                         raise ValueError("research application class is forbidden in WORK DEX")
                     if NON_WORK.search(descriptor):
