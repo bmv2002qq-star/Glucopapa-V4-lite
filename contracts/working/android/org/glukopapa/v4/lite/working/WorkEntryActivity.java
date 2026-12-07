@@ -98,7 +98,9 @@ public abstract class WorkEntryActivity extends Activity {
             try {
                 var stored=drafts.read();
                 runOnUiThread(()->{ if(finishing())return;pending=stored;available=true;
-                    status.setText(stored==null?"Подтверждение проходит в CORE.":"Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.");
+                    status.setText(stored==null?"Подтверждение проходит в CORE.":
+                        legacyReadOnly(stored)?"Старая попытка: доступна только проверка квитанции.":
+                        "Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.");
                     updateButtons(); });
             } catch(Exception e) {
                 runOnUiThread(()->{ if(finishing())return;status.setText("Не удалось проверить сохранённую попытку. Новая запись заблокирована."); });
@@ -109,10 +111,12 @@ public abstract class WorkEntryActivity extends Activity {
         var b=new Button(this);b.setText(label);b.setOnClickListener(v->fn.run());parent.addView(b);return b;
     }
     private boolean finishing() { return isFinishing() || isDestroyed(); }
+    private boolean legacyReadOnly(Draft draft) {return boundTrial && draft!=null && draft.proof()==null;}
     private void updateButtons() {
-        send.setEnabled(available && !busy);check.setEnabled(available && !busy && pending!=null);
+        boolean old=legacyReadOnly(pending);
+        send.setEnabled(available && !busy && !old);check.setEnabled(available && !busy && pending!=null);
         forget.setEnabled(available && !busy && pending!=null);
-        send.setText(pending==null?"Отправить на подтверждение":"Повторить тот же запрос");
+        send.setText(pending==null?"Отправить на подтверждение":old?"Старый запрос нельзя повторить":"Повторить тот же запрос");
         name.setEnabled(pending==null && !busy && !sourceSelected());
         amount.setEnabled(pending==null && !busy && preparedMeal()==null);
         unit.setEnabled(pending==null && !busy && !sourceSelected());
@@ -151,6 +155,7 @@ public abstract class WorkEntryActivity extends Activity {
         return new CoreEndpoint("org.glukopapa.v4.lite.core."+service,"org.glukopapa.v4.lite.core",corePin());
     }
     private void submit() {
+        if(legacyReadOnly(pending))return;
         Draft proposal;boolean fresh=pending==null;
         if(fresh && kind()==Kind.INJECTION) {
             String raw=amount.getText().toString().strip();
@@ -197,7 +202,10 @@ public abstract class WorkEntryActivity extends Activity {
         Draft desired=pending;busy=true;updateButtons();
         executor.execute(()->{
             Receipt receipt;
-            try { receipt=boundTrial?BoundFactClient.lookup(this,endpoint("attempts"),desired):
+            // An authenticated client can check an existing legacy receipt before any
+            // recovery. CORE applies the same profile/role/grant/epoch checks; never
+            // offer or renew the old draft through the retired write route.
+            try { receipt=boundTrial && !legacyReadOnly(desired)?BoundFactClient.lookup(this,endpoint("attempts"),desired):
                 WorkingFactProposalClient.lookup(this,endpoint("receipts"),desired); }
             catch(IllegalArgumentException e) { receipt=Receipt.absent(ReceiptState.UNAVAILABLE); }
             String text=switch(receipt.state()) {
