@@ -24,6 +24,11 @@ final class WorkingFactPayload {
         InjectionFact { Objects.requireNonNull(injection); }
     }
 
+    /** The WORK plan is local to M02. A submitted fact cannot assert an unverified plan link. */
+    static boolean supportedSubmission(Payload payload) {
+        return payload instanceof InjectionFact || (payload instanceof MealFact meal && meal.meal().planId()==null);
+    }
+
     static byte[] encode(Payload payload) {
         Objects.requireNonNull(payload);
         try {

@@ -79,6 +79,7 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
                 var when=Instant.parse(time);
                 if(!when.toString().equals(time) || when.isAfter(Instant.now()))return code("INVALID");
                 var decoded=WorkingFactPayload.decode(bytes);
+                if(!WorkingFactPayload.supportedSubmission(decoded))return code("INVALID");
                 if((op==Operation.COMMIT_MEAL)!=(decoded instanceof WorkingFactPayload.MealFact))return code("INVALID");
                 // Exact bounded bytes, never a client-supplied digest on issue or offer.
                 String digest=digest(profile,kind,time,bytes);

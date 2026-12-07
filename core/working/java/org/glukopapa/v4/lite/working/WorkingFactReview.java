@@ -42,6 +42,7 @@ final class WorkingFactReview {
         try {
             byte[] snapshot=bytes.clone();
             var data=WorkingFactPayload.decode(snapshot);
+            if(!WorkingFactPayload.supportedSubmission(data)) return null;
             if((op==Operation.COMMIT_MEAL && !(data instanceof WorkingFactPayload.MealFact)) ||
                (op==Operation.COMMIT_INJECTION && !(data instanceof WorkingFactPayload.InjectionFact))) return null;
             if(!canRender(data)) return null;

@@ -56,6 +56,7 @@ final class WorkingFactIntake {
             return Reply.empty(Code.INVALID);
         try {
             var fact=WorkingFactPayload.decode(frozenPayload.clone());
+            if(!WorkingFactPayload.supportedSubmission(fact)) return Reply.empty(Code.INVALID);
             if((op==Operation.COMMIT_MEAL && !(fact instanceof WorkingFactPayload.MealFact))
                 || (op==Operation.COMMIT_INJECTION && !(fact instanceof WorkingFactPayload.InjectionFact)))
                 return Reply.empty(Code.INVALID);
