@@ -21,11 +21,11 @@ import java.util.function.Consumer;
 
 /** Explicit user-selected SAF destinations; restoration is gated to the validation build. */
 public final class WorkBackupActivity extends Activity {
-    private static final int SAVE=71, OPEN=72, RESTORE=73;
+    private static final int SAVE=71, OPEN=72, RESTORE=73, SAVE_ORIGINAL=74;
     private static final String FILE_NAME="Glucopapa-journal.gp4w";
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private TextView status;
-    private Button export,inspect,restore;
+    private Button export,inspect,restore,original;
     private byte[] waitingExport;
     private AlertDialog passwordDialog,restoreDialog;
     private long visibleGeneration;
@@ -49,7 +49,10 @@ public final class WorkBackupActivity extends Activity {
         box.addView(note);
         export=button(box,"Сохранить копию журнала",()->requestPassword(true,this::prepareExport));
         inspect=button(box,"Проверить файл копии",()->openPicker(false));
-        if(WorkBuildFeatures.RESTORE_UI)restore=button(box,"Подготовить восстановление",()->openPicker(RESTORE));
+        if(WorkBuildFeatures.RESTORE_UI) {
+            restore=button(box,"Подготовить восстановление",()->openPicker(RESTORE));
+            original=button(box,"Сохранить версию до восстановления",()->requestPassword(false,this::prepareOriginal));
+        }
         status=new TextView(this);box.addView(status);
         setContentView(box);box.requestApplyInsets();
         setState(owner.ready()?"Выберите действие.":"Сначала создайте локальный профиль.",false);
@@ -64,15 +67,16 @@ public final class WorkBackupActivity extends Activity {
         export.setEnabled(owner.ready() && !busy);
         inspect.setEnabled(owner.ready() && !busy);
         if(restore!=null)restore.setEnabled(owner.ready() && !busy);
+        if(original!=null)original.setEnabled(owner.ready() && !busy);
     }
     private void openPicker(boolean save) { openPicker(save?SAVE:OPEN); }
     private void openPicker(int request) {
-        boolean save=request==SAVE;
+        boolean save=request==SAVE || request==SAVE_ORIGINAL;
         if(!alive() || !owner.ready()) { wipePrepared();return; }
         var intent=new Intent(save?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(save?"application/octet-stream":"*/*");
-        if(save)intent.putExtra(Intent.EXTRA_TITLE,FILE_NAME);
+        if(save)intent.putExtra(Intent.EXTRA_TITLE,request==SAVE_ORIGINAL?"Glucopapa-before-restore.gp4w":FILE_NAME);
         try {
             setState(save?"Выберите, куда сохранить копию.":"Выберите зашифрованную копию.",true);
             startActivityForResult(intent,request);
@@ -82,15 +86,15 @@ public final class WorkBackupActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if(request!=SAVE && request!=OPEN && !(WorkBuildFeatures.RESTORE_UI && request==RESTORE)) return;
+        if(request!=SAVE && request!=OPEN && !(WorkBuildFeatures.RESTORE_UI && (request==RESTORE || request==SAVE_ORIGINAL))) return;
         if(result!=RESULT_OK || data==null || data.getData()==null || !"content".equals(data.getData().getScheme())) {
             wipePrepared();setState("Выбор файла отменён.",false);return;
         }
         Uri uri=data.getData();
-        if(request==SAVE) {
+        if(request==SAVE || request==SAVE_ORIGINAL) {
             byte[] snapshot=waitingExport;waitingExport=null;
             if(snapshot==null) { setState("Сессия сохранения завершилась. Создайте копию повторно.",false);return; }
-            writeDocument(uri,snapshot);
+            writeDocument(uri,snapshot,request==SAVE_ORIGINAL);
         } else if(request==RESTORE) {
             setState("Введите фразу для предпросмотра. Замены пока не будет.",false);
             requestPassword(false,key->prepareRestore(uri,key));
@@ -114,7 +118,27 @@ public final class WorkBackupActivity extends Activity {
             });
         });
     }
-    private void writeDocument(Uri uri,byte[] snapshot) {
+    private void prepareOriginal(char[] key) {
+        setState("Проверяю защищённый оригинал…",true);
+        long generation=visibleGeneration;
+        io.execute(()->{
+            byte[] snapshot;
+            try(var ledger=new CoreFactLedger(this)) {
+                snapshot=new WorkingLedgerRestore(this,ledger).verifiedOriginal(WorkingOwnerState.PROFILE,key);
+            } catch(IOException | RuntimeException e) {
+                runOnUiThread(()->setState("Оригинал не подтверждён. Проверьте фразу или наличие сохранённой версии.",false));
+                return;
+            } finally { Arrays.fill(key,'\u0000'); }
+            runOnUiThread(()->{
+                if(!alive() || generation!=visibleGeneration) {
+                    Arrays.fill(snapshot,(byte)0);
+                    setState("Сохранение отменено.",false);return;
+                }
+                wipePrepared();waitingExport=snapshot;openPicker(SAVE_ORIGINAL);
+            });
+        });
+    }
+    private void writeDocument(Uri uri,byte[] snapshot,boolean original) {
         setState("Записываю и проверяю файл…",true);
         io.execute(()->{
             String result;
@@ -127,7 +151,7 @@ public final class WorkBackupActivity extends Activity {
                 try {
                     if(!MessageDigest.isEqual(snapshot,confirm)) throw new IOException("Written file differs");
                 } finally { Arrays.fill(confirm,(byte)0); }
-                result="Копия сохранена и проверена повторным чтением.";
+                result=original?"Оригинал сохранён и проверен повторным чтением.":"Копия сохранена и проверена повторным чтением.";
             } catch(IOException | RuntimeException e) {
                 result="Не удалось проверить сохранение. Не используйте выбранный файл как резервную копию.";
             } finally { Arrays.fill(snapshot,(byte)0); }

@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Objects;
 
 /** CORE-internal replacement. An exact, fresh preview is required, then an explicitly confirmed call.
- * No production Activity or Binder entry point currently reaches this class.
+ * The restore Activity route is restricted to the isolated validation build.
  */
 final class WorkingLedgerRestore {
     private static final long LIFETIME=120_000;
@@ -101,6 +101,34 @@ final class WorkingLedgerRestore {
                 finally {live.endTransaction();}
                 return new Result(review.archived.revision(),epoch,path.getFileName().toString());
             } finally { Arrays.fill(archive,(byte)0); }
+        }
+    }
+    /** Read the latest protected original, never accepting an external path or exposing plaintext. */
+    byte[] verifiedOriginal(String profile,char[] password) throws IOException {
+        synchronized(LOCK) {
+            Path chosen=null;
+            java.nio.file.attribute.FileTime newest=null;
+            var noLinks=java.nio.file.LinkOption.NOFOLLOW_LINKS;
+            try(var files=Files.newDirectoryStream(recoveryDir,"original-*.gp4w")) {
+                for(var file:files) {
+                    if(!Files.isRegularFile(file,noLinks))continue;
+                    var modified=Files.getLastModifiedTime(file,noLinks);
+                    int order=newest==null?1:modified.compareTo(newest);
+                    if(chosen==null || order>0 || (order==0 && file.compareTo(chosen)>0)) {
+                        chosen=file;newest=modified;
+                    }
+                }
+            }
+            if(chosen==null)throw new IOException("No protected original");
+            byte[] bytes;
+            try(var in=Files.newInputStream(chosen,noLinks)) {
+                bytes=in.readNBytes(WorkingBackupEnvelope.MAX_PACKED+1);
+            }
+            boolean validated=false;
+            try {
+                backup.preview(bytes,profile,password);
+                validated=true;return bytes;
+            } finally { if(!validated)Arrays.fill(bytes,(byte)0); }
         }
     }
     private Path protectOriginal(Review review,char[] password) throws IOException {
