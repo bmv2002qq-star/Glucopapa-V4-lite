@@ -1,9 +1,9 @@
-"""One new Android 16 journey: real SAF replacement crosses the live bound M03 fence."""
+"""One new Android 16 journey: real SAF replacement crosses the live bound operation fence."""
+import argparse
 import base64
 import importlib.util
 import pathlib
 import re
-import sys
 import tempfile
 import time
 
@@ -16,6 +16,7 @@ def load(name):
 
 
 bound = load("v1-bound-probe")
+meal = load("v1-bound-meal-probe")
 restore = load("restore-ui-probe")
 e, u, f = bound.e, bound.u, restore.f
 FIXTURE = bound.RESTORE_FIXTURE
@@ -39,11 +40,15 @@ def field(out, name, pattern):
     return matched[0]
 
 
-def main(folder):
+def main(folder, role):
+    stage, grant, granted = {
+        "m02": (meal.stage_meal, "Разрешить предложения еды", "Отключить предложения еды"),
+        "m03": (bound.stage_entry, "Разрешить предложения инъекций", "Отключить предложения инъекций"),
+    }[role]
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Requires disposable Android 16")
-    packages = ((u.CORE, "core.apk"), (u.M01, "m01.apk"), (e.PKGS["m03"], "m03.apk"),
+    packages = ((u.CORE, "core.apk"), (u.M01, "m01.apk"), (e.PKGS[role], role + ".apk"),
                 (FIXTURE, "fixture-transfer.apk"), (bound.exact.DRIVER, "fixture-input-driver.apk"))
     if any(adb("shell", "pm", "list", "packages", p) for p, _ in packages) or adb("shell", "ls", f.PATH, check=False) == f.PATH:
         raise RuntimeError("Refusing existing applications or file")
@@ -57,8 +62,8 @@ def main(folder):
         u.launch(e.ACTS["core"])
         e.tap("core", "Создать локальный профиль")
         e.tap("core", "Разрешить журнал")
-        e.tap("core", "Разрешить предложения инъекций")
-        e.expect("core", "Отключить предложения инъекций")
+        e.tap("core", grant)
+        e.expect("core", granted)
         # Fixture authors an archive of 2 linked rows and leaves 3 rows in live revision 3.
         # This avoids repeating the already proven app export and creates a discriminating source.
         adb("shell", "am", "force-stop", u.CORE)
@@ -71,10 +76,10 @@ def main(folder):
             adb("push", str(source), f.PATH)
         u.launch(e.ACTS["core"])
         e.journal("Показано записей: 3")
-        u.launch(e.ACTS["m03"])
-        e.expect("m03", "Подтверждение проходит в CORE.")
+        u.launch(e.ACTS[role])
+        e.expect(role, "Подтверждение проходит в CORE.")
         started = time.monotonic()
-        bound.stage_entry()
+        stage()
         live_pid = adb("shell", "pidof", u.CORE)
         if not live_pid:
             raise AssertionError("CORE process not running with staged offer")
@@ -93,16 +98,16 @@ def main(folder):
         e.expect("core", "Нет предложения для подтверждения.")
         if adb("shell", "pidof", u.CORE) != live_pid or time.monotonic() - started >= 100:
             raise AssertionError("Cannot attribute queue fencing to restore rather than process restart or 120-second expiry")
-        for pkg in (e.PKGS["m03"], u.CORE):
+        for pkg in (e.PKGS[role], u.CORE):
             adb("shell", "am", "force-stop", pkg)
         u.launch(e.ACTS["core"])
-        e.expect("core", "Отключить предложения инъекций")
-        u.launch(e.ACTS["m03"])
-        e.expect("m03", "Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.")
-        e.tap("m03", "Проверить квитанцию")
-        e.expect("m03", STALE)
-        e.tap("m03", "Повторить тот же запрос")
-        e.expect("m03", STALE)
+        e.expect("core", granted)
+        u.launch(e.ACTS[role])
+        e.expect(role, "Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.")
+        e.tap(role, "Проверить квитанцию")
+        e.expect(role, STALE)
+        e.tap(role, "Повторить тот же запрос")
+        e.expect(role, STALE)
         u.launch(e.ACTS["core"])
         e.tap("core", "Проверить предложение")
         e.expect("core", "Нет предложения для подтверждения.")
@@ -113,7 +118,18 @@ def main(folder):
         durable = field(fixture("GP4BOUNDSAFVERIFY"), "record_fingerprint", r"[0-9a-f]{64}")
         if durable != original:
             raise AssertionError("Durable V1 data after stale replay differs from the restored archive")
-        print("PASS stale M03 queue and replay did not commit; durable revision 2/epoch 1 and archive fingerprint matched exactly", flush=True)
+        print(f"PASS stale {role.upper()} queue and replay did not commit; durable revision 2/epoch 1 and archive fingerprint matched exactly", flush=True)
+        if role == "m02":
+            u.launch(e.ACTS["core"])
+            u.launch(e.ACTS[role])
+            e.tap(role, "Закрыть попытку")
+            e.tap(role, "Закрыть")
+            e.expect(role, "Локальная попытка закрыта.")
+            stage()
+            e.approve()
+            e.receipt(role)
+            e.journal("Показано записей: 3")
+            print("PASS newly confirmed M02 has one receipt and exactly one new visible journal record", flush=True)
     except Exception:
         print(adb("logcat", "-d", "-b", "crash", "-t", "30", check=False), flush=True)
         raise
@@ -124,4 +140,8 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apk_dir",type=pathlib.Path)
+    parser.add_argument("--role",choices=("m02","m03"),default="m03")
+    args=parser.parse_args()
+    main(args.apk_dir,args.role)
