@@ -65,7 +65,8 @@ public final class NativeRestoreLossInstrument extends Instrumentation {
                 }
                 throw new AssertionError("No result can return in loss phase");
             } else if("reconcile".equals(phase)){
-                var json=new org.json.JSONArray(Files.readString(witness));
+                android.util.Log.i("V4NativeReceipt","RECONCILE_BEGIN");
+                var json=new org.json.JSONArray(new String(Files.readAllBytes(witness), java.nio.charset.StandardCharsets.UTF_8));
                 check(json.getInt(0)!=android.os.Process.myPid(),"Must reconcile in a different process");
                 var items=json.getJSONArray(7);
                 var canonical=new ArrayList<String>();
@@ -73,6 +74,7 @@ public final class NativeRestoreLossInstrument extends Instrumentation {
                 var head=new CoreFactLedger.Head(1,2);
                 check(head.equals(ledger.head(PROFILE)),"Restored native journal head");
                 countReceipt(ledger);
+                android.util.Log.i("V4NativeReceipt","RECONCILE_HEAD_PRESENT");
                 var restore=new QaLedgerRestore(c,ledger,canonical);
                 var backup=new QaLedgerBackup(c,ledger,canonical);
                 original=restore.receiptOriginal(PROFILE,OP,phrase);
@@ -99,7 +101,7 @@ public final class NativeRestoreLossInstrument extends Instrumentation {
                 out.putString("detail","New process found exact committed operation, old and restored facts match, repeated lookup was read-only, wrong operation rejected");
                 out.putString("result","PASS");
             } else throw new IllegalArgumentException("Unknown QA phase");
-        } catch(Exception|AssertionError e) {
+        } catch(Exception|AssertionError|LinkageError e) {
             out.putString("phase",phase+": "+e.getClass().getSimpleName()+": "+e.getMessage());
         } finally {
             Arrays.fill(phrase,'\u0000');
