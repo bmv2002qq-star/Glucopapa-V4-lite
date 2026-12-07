@@ -59,10 +59,20 @@ def expected_inventory(path,emulator):
 
 def compare_installed(device,entries):
     previous={}
+    user=transport.current_user(device)
+
+    def ensure_user():
+        if transport.current_user(device)!=user:
+            raise ValueError("Active Android user changed during APK verification")
+
+    def find_base(pkg):
+        return transport.parse_base(device("shell","pm","path","--user",user,pkg))
+
     with tempfile.TemporaryDirectory(prefix="gp4-installed-work-") as scratch:
         for role,pkg in ROLES.items():
             entry=entries[role]
-            base=transport.parse_base(device("shell","pm","path","--user","current",pkg))
+            ensure_user()
+            base=find_base(pkg)
             size=device("shell","stat","-c","%s",base)
             if size!=str(entry["bytes"]):raise ValueError("Installed size differs: "+role)
             apk=pathlib.Path(scratch)/(role+".apk")
@@ -74,8 +84,11 @@ def compare_installed(device,entries):
                     raise ValueError("Installed bytes differ: "+role)
             previous[role]=base
         for role,pkg in ROLES.items():
-            if previous[role]!=transport.parse_base(device("shell","pm","path","--user","current",pkg)):
+            ensure_user()
+            base=find_base(pkg)
+            if previous[role]!=base or device("shell","stat","-c","%s",base)!=str(entries[role]["bytes"]):
                 raise ValueError("Package changed during verification: "+role)
+        ensure_user()
 
 
 def verify_device(adb,serial,commit,entries,emulator=False):
