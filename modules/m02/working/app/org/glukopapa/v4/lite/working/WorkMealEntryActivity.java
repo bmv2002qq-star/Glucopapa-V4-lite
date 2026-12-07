@@ -17,7 +17,7 @@ import org.glukopapa.v4.lite.plate.PrivateManualCatalog;
 public final class WorkMealEntryActivity extends WorkEntryActivity {
     private final java.util.concurrent.ExecutorService catalogExecutor=Executors.newSingleThreadExecutor();
     private ManualCatalog.Version selected;
-    private Button browse,add,manual;
+    private Button browse,add,manual,plan;
     private AlertDialog catalogDialog;
     @Override protected WorkingFactProposalClient.Kind kind() { return WorkingFactProposalClient.Kind.MEAL; }
     @Override protected String corePin() { return EntryCorePin.SHA; }
@@ -25,6 +25,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         var row=new LinearLayout(this);box.addView(row);
         browse=button(row,"Каталог еды",this::loadCatalog);
         add=button(row,"Новый продукт",()->edit(null));
+        plan=button(box,"План еды",()->startActivity(new android.content.Intent(this,MealPlanActivity.class)));
         manual=button(box,"Вернуться к ручному вводу",()->{selected=null;replaceNameAndUnit("",0);});
     }
     private Button button(LinearLayout row,String title,Runnable fn) {
