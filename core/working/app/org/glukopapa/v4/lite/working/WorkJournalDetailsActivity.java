@@ -126,11 +126,24 @@ public final class WorkJournalDetailsActivity extends Activity {
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         line(body,"Подтверждено: "+DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(fact.confirmed().atZone(zone)));
         if(fact.payload() instanceof WorkingFactPayload.MealFact f) {
+            line(body,"Итого по записанному составу");
+            try{
+                var total=f.meal().totals();
+                line(body,"Всего углеводов: "+nutrient(total.carbsG(),"г"));
+                line(body,"Всего белков: "+nutrient(total.proteinG(),"г"));
+                line(body,"Всего жиров: "+nutrient(total.fatG(),"г"));
+                line(body,"Всего энергии: "+nutrient(total.kcal(),"ккал"));
+            }catch(IllegalArgumentException outsideDisplayContract){
+                line(body,"Итоги состава недоступны. Записанные строки сохранены.");
+            }
             for(var item:f.meal().items()){
                 line(body,"Продукт: "+safe(item.productId()));
                 line(body,"Записанная порция: "+item.portion().toPlainString()+" "+(item.unit()==FactCodec.Unit.G?"г":"мл"));
                 line(body,"Источник записи: "+safe(item.source())+" · версия "+safe(item.version()));
                 line(body,"Углеводы: "+nutrient(item.nutrients().carbsG(),"г"));
+                line(body,"Белки: "+nutrient(item.nutrients().proteinG(),"г"));
+                line(body,"Жиры: "+nutrient(item.nutrients().fatG(),"г"));
+                line(body,"Энергия: "+nutrient(item.nutrients().kcal(),"ккал"));
             }
         } else if(fact.payload() instanceof WorkingFactPayload.InjectionFact f) {
             var i=f.injection();
