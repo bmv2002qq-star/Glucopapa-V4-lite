@@ -33,7 +33,8 @@ manifest="modules/$role/working/AndroidManifest.xml"
 bound_trial="${WORK_ENTRY_BOUND_TRIAL:-false}"
 [[ "$bound_trial" == true || "$bound_trial" == false ]]
 if [[ "$bound_trial" == true ]]; then
-  sed '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.internalAttemptV2" android:value="true"/>' "$manifest" > "$tmp/TrialManifest.xml"
+  sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.internalAttemptV2" android:value="true"/>' \
+    -e '/<\/queries>/i\        <provider android:authorities="org.glukopapa.v4.lite.core.attempts"/>' "$manifest" > "$tmp/TrialManifest.xml"
   grep -q org.glukopapa.v4.lite.internalAttemptV2 "$tmp/TrialManifest.xml"
   manifest="$tmp/TrialManifest.xml"
 fi
