@@ -23,16 +23,16 @@ import java.util.function.Consumer;
 /** Uses real Android documents in the isolated V2 trial. Never a component of ordinary WORK. */
 public class WorkingV2FilesActivity extends Activity {
     static final String NAME="Glucopapa-v2-trial.gp4w";
-    private static final int CREATE=91,OPEN=92;
+    private static final int CREATE=91,OPEN=92,OPEN_V1=93;
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private WorkingV2DetailActivity.Journal db;
     private AlertDialog dialog;
     EditText fixtureActivePhrase;
     private byte[] prepared;
-    private TextView status;private Button save,pick;
-    private boolean busy;
+    private TextView status;private Button save,pick,pickLegacy;
+    private boolean busy,legacyInspecting;
     private volatile boolean alive=true;
-    private long visibleGeneration;
+    private volatile long visibleGeneration;
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
@@ -47,7 +47,9 @@ public class WorkingV2FilesActivity extends Activity {
             v.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return i;
         });
         save=new Button(this);save.setText("Сохранить копию V2");save.setOnClickListener(v->phrase("Защитить копию V2","Подготовить файл",null,this::prepareExport));box.addView(save);
-        pick=new Button(this);pick.setText("Выбрать копию V2");pick.setOnClickListener(v->picker(false));box.addView(pick);
+        pick=new Button(this);pick.setText("Выбрать копию V2");pick.setOnClickListener(v->picker(OPEN));box.addView(pick);
+        pickLegacy=new Button(this);pickLegacy.setText("Выбрать старую копию V1");
+        pickLegacy.setFilterTouchesWhenObscured(true);pickLegacy.setOnClickListener(v->picker(OPEN_V1));box.addView(pickLegacy);
         status=new TextView(this);box.addView(status);setContentView(box);box.requestApplyInsets();
         show("Копия журнала V2",false);
     }
@@ -63,24 +65,29 @@ public class WorkingV2FilesActivity extends Activity {
     }
     private void show(String text,boolean pending){
         if(!alive || isFinishing() || status==null)return;
-        busy=pending;status.setText(text);save.setEnabled(!busy);pick.setEnabled(!busy);
+        busy=pending;status.setText(text);save.setEnabled(!busy);pick.setEnabled(!busy);pickLegacy.setEnabled(!busy);
     }
-    private void picker(boolean write){
+    private void picker(int request){
+        boolean write=request==CREATE;
         var mode=write?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT;
         var i=new Intent(mode).addCategory(Intent.CATEGORY_OPENABLE).setType(write?"application/octet-stream":"*/*");
         if(write)i.putExtra(Intent.EXTRA_TITLE,NAME);
-        try{show("Выберите файл Android.",true);startActivityForResult(i,write?CREATE:OPEN);}
+        try{show("Выберите файл Android.",true);startActivityForResult(i,request);}
         catch(android.content.ActivityNotFoundException | SecurityException e){clearPrepared();show("Системный выбор файла недоступен.",false);}
     }
 
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
-        if(request!=CREATE && request!=OPEN)return;
+        if(request!=CREATE && request!=OPEN && request!=OPEN_V1)return;
         Uri uri=intent==null?null:intent.getData();
         if(result!=RESULT_OK || uri==null || !"content".equals(uri.getScheme())){
             clearPrepared();show("Выбор отменён.",false);return;
         }
         if(request==OPEN){phrase("Предпросмотр копии V2","Проверить файл",null,key->prepareRestore(uri,key));return;}
+        if(request==OPEN_V1){
+            phrase("Предпросмотр старой копии V1","Проверить файл V1",null,true,key->prepareLegacyRestore(uri,key));
+            return;
+        }
         byte[] expected=prepared;prepared=null;
         if(expected==null){show("Сессия экспорта завершилась.",false);return;}
         io.execute(()->{
@@ -117,7 +124,7 @@ public class WorkingV2FilesActivity extends Activity {
                 var exact=new WorkingCorrectionArchive(this).create(db.getWritableDatabase(),owner,key);
                 runOnUiThread(()->{
                     if(!alive || token!=visibleGeneration){Arrays.fill(exact,(byte)0);show("Экспорт отменён.",false);return;}
-                    clearPrepared();prepared=exact;picker(true);
+                    clearPrepared();prepared=exact;picker(CREATE);
                 });
             }catch(IOException|RuntimeException e){runOnUiThread(()->show("Не удалось создать копию.",false));}
             finally{Arrays.fill(key,'\u0000');}
@@ -145,6 +152,50 @@ public class WorkingV2FilesActivity extends Activity {
         });
     }
 
+    /** A legacy read is selected explicitly. A failed V2 verification never reaches this path. */
+    private void prepareLegacyRestore(Uri uri,char[] key) {
+        long token=visibleGeneration;
+        legacyInspecting=true;
+        show("Проверяю старую копию V1…",true);
+        io.execute(()->{
+            byte[] legacy=null,converted=null;
+            WorkingCorrectionRestore.Review owned=null;
+            try {
+                String owner=profile();if(owner==null)throw new IOException("No active owner");
+                legacy=read(uri);
+                if(!alive || token!=visibleGeneration)throw new IOException("Legacy review closed");
+                var live=db.getWritableDatabase();
+                converted=new WorkingCorrectionArchive(this).convertLegacy(live,legacy,owner,key);
+                Arrays.fill(legacy,(byte)0);legacy=null;
+                var restore=new WorkingCorrectionRestore(this,live,this::profile,SystemClock::elapsedRealtime);
+                owned=restore.prepare(converted,owner,key);
+                if(owned.incomingCorrections()!=0)throw new IOException("Legacy archive must not contain corrections");
+                var review=owned;
+                runOnUiThread(()->{
+                    if(token==visibleGeneration)legacyInspecting=false;
+                    if(!alive || isFinishing() || token!=visibleGeneration || !activeOwner()){
+                        review.close();
+                        if(alive && !isFinishing() && token==visibleGeneration)show("Предпросмотр V1 закрыт.",false);
+                        return;
+                    }
+                    show("Старая копия V1 проверена. Журнал не изменён.",true);
+                    phrase("Подтверждение замены старой копией V1","Восстановить старую копию V1",review,true,
+                        confirmation->apply(restore,review,confirmation));
+                });
+                owned=null; // UI owns the one-use ticket after successful handoff.
+            } catch(IOException|RuntimeException e) {
+                runOnUiThread(()->{if(alive && token==visibleGeneration){
+                    legacyInspecting=false;show("Старая копия V1 не подтверждена.",false);
+                }});
+            } finally {
+                if(owned!=null)owned.close();
+                if(legacy!=null)Arrays.fill(legacy,(byte)0);
+                if(converted!=null)Arrays.fill(converted,(byte)0);
+                Arrays.fill(key,'\u0000');
+            }
+        });
+    }
+
     private void apply(WorkingCorrectionRestore restore,WorkingCorrectionRestore.Review review,char[] confirmed){
         show("Сохраняю защищённый оригинал…",true);
         io.execute(()->{
@@ -159,6 +210,10 @@ public class WorkingV2FilesActivity extends Activity {
     }
 
     private void phrase(String title,String positive,WorkingCorrectionRestore.Review ticket,Consumer<char[]> next){
+        phrase(title,positive,ticket,false,next);
+    }
+
+    private void phrase(String title,String positive,WorkingCorrectionRestore.Review ticket,boolean legacy,Consumer<char[]> next){
         if(!alive){if(ticket!=null)ticket.close();return;}
         var root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         if(ticket!=null){var warning=new TextView(this);warning.setText("Текущих записей: "+ticket.currentFacts()+". В копии записей: "+ticket.incomingFacts()+", поправок: "+ticket.incomingCorrections()+". Текущий журнал заменится. Сначала будет сохранён зашифрованный оригинал.");root.addView(warning);}
@@ -166,7 +221,8 @@ public class WorkingV2FilesActivity extends Activity {
         key.setSingleLine();key.setSaveEnabled(false);
         key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         key.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
-        key.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});root.addView(key);
+        if(!legacy)key.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});
+        root.addView(key);
         boolean[] used={false};
         var d=new AlertDialog.Builder(this).setTitle(title).setView(root).setNegativeButton("Отмена",null)
             .setPositiveButton(positive,null).create();
@@ -184,14 +240,21 @@ public class WorkingV2FilesActivity extends Activity {
         go.setOnTouchListener((v,e)->(e.getFlags()&(MotionEvent.FLAG_WINDOW_IS_OBSCURED|MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0);
         go.setOnClickListener(v->{
             if(!alive || used[0] || !d.isShowing())return;
-            var text=key.getText();if(text.length()<12){key.setError("Введите не менее 12 символов.");return;}
+            var text=key.getText();if(text.length()<12 || (legacy && text.length()>256)){
+                key.setError(legacy?"Введите от 12 до 256 символов.":"Введите не менее 12 символов.");return;
+            }
             var secret=new char[text.length()];text.getChars(0,text.length(),secret,0);
             used[0]=true;d.dismiss();next.accept(secret);
         });
     }
 
     private void clearPrepared(){if(prepared!=null){Arrays.fill(prepared,(byte)0);prepared=null;}}
-    @Override protected void onStop(){visibleGeneration++;if(dialog!=null)dialog.dismiss();super.onStop();}
+    @Override protected void onStop(){
+        visibleGeneration++;
+        if(legacyInspecting){legacyInspecting=false;show("Предпросмотр V1 закрыт.",false);}
+        if(dialog!=null)dialog.dismiss();
+        super.onStop();
+    }
     @Override protected void onDestroy(){
         alive=false;if(dialog!=null)dialog.dismiss();clearPrepared();
         if(db!=null)io.execute(db::close);io.shutdown();super.onDestroy();
