@@ -80,18 +80,24 @@ def main(path):
             u.click(u.CORE,"Заменить журнал")
             u.node(u.CORE,"Копия восстановлена. Записей: 2. Оригинал сохранён зашифрованным.")
             grant_disabled()
-            u.click(u.CORE,"Разрешить журнал");u.click(u.CORE,"Открыть журнал")
-            u.node(u.M01,"Показано записей: 2")
+            # Export in CORE before ever opening M01; no cross-package task focus dependency.
             adb("shell","rm","-f",f.PATH)
-            core("Копия журнала");export_archive()
+            u.click(u.CORE,"Копия журнала");export_archive()
             adb("pull",f.PATH,str(b))
             command=["java","-cp",str(path/"transfer-host"),
                      "org.glukopapa.v4.lite.working.FixtureArchivePipe"]
             checks.compare(checks.read(checks.pipe(command,"unpack",a.read_bytes())),
                            checks.read(checks.pipe(command,"unpack",b.read_bytes())))
+            adb("shell","input","keyevent","4")
+            u.node(u.CORE,"Доступ к журналу отключён.")
+            u.click(u.CORE,"Разрешить журнал");u.click(u.CORE,"Открыть журнал")
+            u.node(u.M01,"Показано записей: 2")
             print("PASS nonempty SAF restore after fresh install; exact two fact IDs, link, receipt fields and payloads; live epoch advanced; access was explicitly regranted",flush=True)
     except Exception:
-        print(adb("logcat","-d","-b","crash","-t","30",check=False),flush=True);raise
+        print(adb("logcat","-d","-b","crash","-t","30",check=False),flush=True)
+        summary=adb("shell","dumpsys","activity","activities",check=False)
+        print("\n".join(line for line in summary.splitlines() if "ResumedActivity" in line),flush=True)
+        raise
     finally:
         adb("shell","rm","-f",f.PATH,u.DUMP,check=False)
         for pkg in installed[::-1]:adb("uninstall",pkg,check=False)
