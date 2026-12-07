@@ -1,7 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.glukopapa.v4.lite.core">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
-    <queries><package android:name="org.glukopapa.v4.lite.m01"/></queries>
+    <queries>
+        <package android:name="org.glukopapa.v4.lite.m01"/>
+        <package android:name="org.glukopapa.v4.lite.m02"/>
+        <package android:name="org.glukopapa.v4.lite.m03"/>
+    </queries>
     <application android:label="ГлюкоПапа · CORE" android:allowBackup="false">
         <activity android:name="org.glukopapa.v4.lite.working.WorkCoreActivity" android:exported="true">
             <intent-filter>
@@ -11,6 +15,12 @@
         </activity>
         <provider android:name="org.glukopapa.v4.lite.working.WorkJournalProvider"
             android:authorities="org.glukopapa.v4.lite.core.journal"
+            android:exported="true" android:grantUriPermissions="false"/>
+        <provider android:name="org.glukopapa.v4.lite.working.WorkFactStageProvider"
+            android:authorities="org.glukopapa.v4.lite.core.offer"
+            android:exported="true" android:grantUriPermissions="false"/>
+        <provider android:name="org.glukopapa.v4.lite.working.WorkFactReceiptProvider"
+            android:authorities="org.glukopapa.v4.lite.core.receipts"
             android:exported="true" android:grantUriPermissions="false"/>
     </application>
 </manifest>

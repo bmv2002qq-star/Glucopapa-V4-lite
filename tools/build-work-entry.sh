@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# One recordkeeping APK; does not need the signing key of CORE or any other module.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+role="${1:?m02 or m03}"
+case "$role" in m02|m03) ;; *) exit 2 ;; esac
+: "${2:?Output directory}" "${ANDROID_SDK_ROOT:?}" "${JAVA_HOME:?}" "${WORK_ENTRY_KEYSTORE:?}" \
+  "${WORK_ENTRY_PASS:?}" "${WORK_ENTRY_ALIAS:?}" "${WORK_ENTRY_VERSION_CODE:?}" "${WORK_CORE_SIGNER_SHA256:?}"
+[[ "$WORK_ENTRY_VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ && "$WORK_CORE_SIGNER_SHA256" =~ ^[0-9a-f]{64}$ ]]
+tools="$ANDROID_SDK_ROOT/build-tools/34.0.0"
+platform="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
+mkdir -p "$2"; out="$(realpath "$2")"
+[[ ! -e "$out/$role.apk" ]]
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/classes" "$tmp/dex"
+printf 'package org.glukopapa.v4.lite.working; final class EntryCorePin { static final String SHA="%s"; }\n' \
+  "$WORK_CORE_SIGNER_SHA256" > "$tmp/EntryCorePin.java"
+"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$platform" -d "$tmp/classes" \
+  contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
+  core/working/java/org/glukopapa/v4/lite/working/WorkingFactPayload.java \
+  contracts/working/android/org/glukopapa/v4/lite/working/*.java \
+  modules/"$role"/working/app/org/glukopapa/v4/lite/working/*.java "$tmp/EntryCorePin.java"
+"$JAVA_HOME/bin/jar" cf "$tmp/client.jar" -C "$tmp/classes" .
+"$tools/d8" --release --min-api 34 --lib "$platform" --output "$tmp/dex" "$tmp/client.jar"
+"$tools/aapt2" link -I "$platform" --manifest "modules/$role/working/AndroidManifest.xml" \
+  --version-code "$WORK_ENTRY_VERSION_CODE" --version-name "0.1.$WORK_ENTRY_VERSION_CODE" -o "$tmp/unsigned.apk"
+(cd "$tmp/dex"; zip -q "$tmp/unsigned.apk" classes*.dex)
+"$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
+"$tools/apksigner" sign --ks "$WORK_ENTRY_KEYSTORE" --ks-key-alias "$WORK_ENTRY_ALIAS" --ks-pass env:WORK_ENTRY_PASS \
+  --out "$tmp/$role.apk" "$tmp/aligned.apk"
+pin="$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$WORK_ENTRY_KEYSTORE" -storepass:env WORK_ENTRY_PASS \
+  -alias "$WORK_ENTRY_ALIAS" | sha256sum | cut -d ' ' -f 1)"
+python3 tests/work-apk/check.py "$role" "$tmp/$role.apk" --signer "$pin" --build-tools "$tools"
+cp "$tmp/$role.apk" "$out/$role.apk"

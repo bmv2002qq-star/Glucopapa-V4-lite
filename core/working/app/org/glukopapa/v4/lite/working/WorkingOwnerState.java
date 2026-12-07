@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 
 final class WorkingOwnerState {
     static final String PROFILE="local-owner";
+    static final Object RECORD_GRANTS_LOCK=new Object();
+    static final String M02="org.glukopapa.v4.lite.m02",M03="org.glukopapa.v4.lite.m03";
     static final String M01="org.glukopapa.v4.lite.m01";
     private final SharedPreferences prefs;
     WorkingOwnerState(Context context) { prefs=context.getSharedPreferences("working-owner",Context.MODE_PRIVATE); }
@@ -21,4 +23,22 @@ final class WorkingOwnerState {
         return prefs.edit().putLong("journalGrant",current+1).commit();
     }
     boolean enabled() { return (grant() & 1)!=0; }
+    private static String recordKey(ConfirmedFactWriter.Role r) {
+        return r==ConfirmedFactWriter.Role.M02?"mealRecordGrant":"injectionRecordGrant";
+    }
+    long recordGrant(ConfirmedFactWriter.Role r) {
+        if(!ready() || r==null) return 0;
+        long n=prefs.getLong(recordKey(r),0);
+        return n>0 && (n&1)!=0?n:0;
+    }
+    boolean toggleRecord(ConfirmedFactWriter.Role r) {
+        if(r==null) return false;
+        synchronized(RECORD_GRANTS_LOCK) {
+            if(!ready()) return false;
+            String key=recordKey(r);
+            long prior=prefs.getLong(key,0);
+            if(prior<0 || prior==Long.MAX_VALUE) return false;
+            return prefs.edit().putLong(key,prior+1).commit();
+        }
+    }
 }

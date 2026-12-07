@@ -40,7 +40,7 @@ def node(package, label, require_enabled=False):
         last = [(n.get("text"),n.get("bounds"),n.get("enabled")) for n in root.iter("node")
                 if n.get("package")==package and n.get("text")]
         for n in root.iter("node"):
-            if n.get("package") == package and (n.get("text") or "").casefold() == label.casefold():
+            if n.get("package") == package and any((n.get(k) or "").casefold()==label.casefold() for k in ("text","content-desc")):
                 if not require_enabled or n.get("enabled") == "true":
                     return n
         time.sleep(0.3)

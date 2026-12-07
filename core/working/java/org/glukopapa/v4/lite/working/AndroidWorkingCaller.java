@@ -28,6 +28,26 @@ final class AndroidWorkingCaller {
         return DeferredFactAuthorization.capture(uid,Process.myUid(),operation,profile,api,u->observe(pm,u),registry,owner);
     }
 
+    /** Called only while handling the real synchronous Binder call; no caller-selected owner string. */
+    static WorkingFactIntake.Lease lookupScope(Context context,WorkingIpcGate.RegistryStore registry,
+            DeferredFactAuthorization.OwnerState owner,String profile,int api) {
+        int uid=Binder.getCallingUid();
+        if(uid<=0 || uid==Process.myUid() || profile==null || api!=1) return null;
+        var peer=observe(context.getPackageManager(),uid);
+        if(peer==null || WorkingIpcGate.check(uid,Process.myUid(),u->u==uid?peer:null,registry,
+            WorkingIpcGate.PortOfCall.LOOKUP_OWN_RECEIPT,profile,api)!=Decision.ALLOW) return null;
+        var role=switch(peer.packageName()) {
+            case "org.glukopapa.v4.lite.m02" -> ConfirmedFactWriter.Role.M02;
+            case "org.glukopapa.v4.lite.m03" -> ConfirmedFactWriter.Role.M03;
+            default -> null;
+        };
+        if(role==null) return null;
+        var active=owner.current(role);
+        if(active==null || !profile.equals(active.profile()) || active.grant()<=0 || active.epoch()<0 ||
+            active.epoch()>CoreFactLedger.MAX_SAFE) return null;
+        return new WorkingFactIntake.Lease(uid,profile,active.epoch(),role,active.grant());
+    }
+
     private static WorkingIpcGate.Peer observe(PackageManager pm, int uid) {
         try {
             String[] names = pm.getPackagesForUid(uid);

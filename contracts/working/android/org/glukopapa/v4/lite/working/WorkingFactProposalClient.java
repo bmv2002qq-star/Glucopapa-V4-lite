@@ -86,6 +86,41 @@ public final class WorkingFactProposalClient {
         catch(android.os.RemoteException | android.os.BadParcelableException | IllegalArgumentException e) { return State.UNAVAILABLE; }
     }
 
+    public enum ReceiptState { RECEIPT_FOUND, NOT_CONFIRMED, DENIED, UNAVAILABLE }
+    public record Receipt(ReceiptState state,String factId,long revision,String digest) {
+        static Receipt absent(ReceiptState s) { return new Receipt(s,null,0,null); }
+    }
+    public static Receipt lookup(Context context,CoreEndpoint receipts,Draft draft) {
+        if(context==null || receipts==null || draft==null) return Receipt.absent(ReceiptState.UNAVAILABLE);
+        boolean own=draft.kind==Kind.MEAL && context.getPackageName().equals("org.glukopapa.v4.lite.m02") ||
+            draft.kind==Kind.INJECTION && context.getPackageName().equals("org.glukopapa.v4.lite.m03");
+        if(!own || android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) return Receipt.absent(ReceiptState.DENIED);
+        try {
+            if(!trusted(context.getPackageManager(),receipts)) return Receipt.absent(ReceiptState.DENIED);
+            Uri uri=new Uri.Builder().scheme("content").authority(receipts.authority()).build();
+            try(var transport=context.getContentResolver().acquireUnstableContentProviderClient(uri)) {
+                if(transport==null) return Receipt.absent(ReceiptState.UNAVAILABLE);
+                if(!trusted(context.getPackageManager(),receipts)) return Receipt.absent(ReceiptState.DENIED);
+                var b=new Bundle();
+                b.putInt("api",1);b.putString("profile",draft.profile);b.putString("request",draft.requestId);
+                var reply=transport.call("lookup.v1",null,b);
+                if(!trusted(context.getPackageManager(),receipts)) return Receipt.absent(ReceiptState.DENIED);
+                if(reply==null) return Receipt.absent(ReceiptState.UNAVAILABLE);
+                String code=reply.getString("code","");
+                if("NOT_FOUND".equals(code) && reply.size()==1) return Receipt.absent(ReceiptState.NOT_CONFIRMED);
+                if("DENIED".equals(code) && reply.size()==1) return Receipt.absent(ReceiptState.DENIED);
+                if(!"OK".equals(code) || reply.size()!=4) return Receipt.absent(ReceiptState.UNAVAILABLE);
+                String id=reply.getString("id"), digest=reply.getString("digest");
+                long revision=reply.getLong("revision",0);
+                if(id==null || !id.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}") ||
+                    digest==null || !digest.matches("[a-f0-9]{64}") || revision<=0 || revision>9_007_199_254_740_991L)
+                    return Receipt.absent(ReceiptState.UNAVAILABLE);
+                return new Receipt(ReceiptState.RECEIPT_FOUND,id,revision,digest);
+            }
+        } catch(SecurityException e) { return Receipt.absent(ReceiptState.DENIED); }
+        catch(android.os.RemoteException | android.os.BadParcelableException | IllegalArgumentException e) { return Receipt.absent(ReceiptState.UNAVAILABLE); }
+    }
+
     private static boolean trusted(PackageManager pm,CoreEndpoint e) {
         try {
             var p=pm.resolveContentProvider(e.authority(),PackageManager.ComponentInfoFlags.of(0));

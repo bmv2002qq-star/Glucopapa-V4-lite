@@ -31,7 +31,12 @@ m01_pin="${WORK_PEER_SIGNER_SHA256:-}"
 if [[ "$component" != m01 ]]; then core_pin="$(pin "$WORK_CORE_KEYSTORE" WORK_CORE_PASS "$WORK_CORE_ALIAS")"; fi
 if [[ "$component" != core ]]; then m01_pin="$(pin "$WORK_M01_KEYSTORE" WORK_M01_PASS "$WORK_M01_ALIAS")"; fi
 [[ "$core_pin" =~ ^[0-9a-f]{64}$ && "$m01_pin" =~ ^[0-9a-f]{64}$ ]]
-printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s"; }\n' "$m01_pin" > "$t/WorkPairPins.java"
+m02_pin="${WORK_M02_SIGNER_SHA256:-}"
+m03_pin="${WORK_M03_SIGNER_SHA256:-}"
+[[ -z "$m02_pin" || "$m02_pin" =~ ^[0-9a-f]{64}$ ]]
+[[ -z "$m03_pin" || "$m03_pin" =~ ^[0-9a-f]{64}$ ]]
+printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
+  "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 

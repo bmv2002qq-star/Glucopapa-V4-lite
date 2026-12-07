@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Real manifests and no fixtures in artifacts. Keys here are solely for emulator validation.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+: "${1:?Output directory}" "${JAVA_HOME:?}" "${ANDROID_SDK_ROOT:?}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+export WORK_ENTRY_ALIAS=validation WORK_ENTRY_PASS=temporary-build-validation
+for role in core m01 m02 m03; do
+  "$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -keystore "$tmp/$role.p12" -storetype PKCS12 \
+    -storepass:env WORK_ENTRY_PASS -alias "$WORK_ENTRY_ALIAS" -dname "CN=Temporary validation $role" -validity 2 >/dev/null
+done
+pin() { "$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/$1.p12" -storepass:env WORK_ENTRY_PASS \
+  -alias "$WORK_ENTRY_ALIAS" | sha256sum | cut -d ' ' -f 1; }
+export WORK_CORE_SIGNER_SHA256="$(pin core)" WORK_M02_SIGNER_SHA256="$(pin m02)" WORK_M03_SIGNER_SHA256="$(pin m03)"
+WORK_CORE_KEYSTORE="$tmp/core.p12" WORK_M01_KEYSTORE="$tmp/m01.p12" WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" \
+  WORK_M01_ALIAS="$WORK_ENTRY_ALIAS" WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_M01_PASS="$WORK_ENTRY_PASS" \
+  WORK_CORE_VERSION_CODE=1 WORK_M01_VERSION_CODE=1 bash tools/build-work-pair.sh "$1"
+for role in m02 m03; do
+  WORK_ENTRY_KEYSTORE="$tmp/$role.p12" WORK_ENTRY_VERSION_CODE=1 bash tools/build-work-entry.sh "$role" "$1"
+done
+out="$(realpath "$1")"
+(cd "$out"; sha256sum core.apk m01.apk m02.apk m03.apk > SHA256SUMS)

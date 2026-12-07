@@ -1,0 +1,171 @@
+package org.glukopapa.v4.lite.working;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
+import android.os.Bundle;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.*;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.glukopapa.v4.lite.contract.FactCodec;
+import static org.glukopapa.v4.lite.working.WorkingFactProposalClient.*;
+
+public abstract class WorkEntryActivity extends Activity {
+    private final ExecutorService executor=Executors.newSingleThreadExecutor();
+    private PrivateFactDraftFile drafts;
+    private EditText name,amount;
+    private Spinner unit;
+    private TextView status,timeLabel;
+    private Button send,check,forget;
+    private Instant at;
+    private Draft pending;
+    private boolean available,busy;
+    protected abstract Kind kind();
+    protected abstract String corePin();
+    @Override public final void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        drafts=new PrivateFactDraftFile(this);
+        var root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        int pad=Math.round(16*getResources().getDisplayMetrics().density);
+        root.setOnApplyWindowInsetsListener((v,i)->{
+            var bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            v.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return i;
+        });
+        var title=new TextView(this);title.setTextSize(22);
+        title.setText(kind()==Kind.MEAL?"Записать съеденное":"Записать уже сделанную инъекцию");root.addView(title);
+        name=new EditText(this);name.setSingleLine(true);name.setSaveEnabled(false);name.setContentDescription("Поле названия");
+        name.setHint(kind()==Kind.MEAL?"Название продукта":"Название инсулина");root.addView(name);
+        amount=new EditText(this);amount.setSingleLine(true);amount.setSaveEnabled(false);amount.setContentDescription("Поле количества");
+        amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amount.setHint(kind()==Kind.MEAL?"Съеденное количество":"Фактически введено, ед.");root.addView(amount);
+        unit=new Spinner(this);unit.setSaveEnabled(false);unit.setContentDescription("Выбор единицы или типа");
+        var values=kind()==Kind.MEAL?new String[]{"Выберите единицу","Граммы","Миллилитры"}:
+            new String[]{"Выберите тип","Быстрый","Базальный"};
+        var adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);unit.setAdapter(adapter);root.addView(unit);
+        timeLabel=new TextView(this);timeLabel.setText("Укажите время факта.");root.addView(timeLabel);
+        button(root,"Сейчас",()->setTime(Instant.now()));
+        button(root,"Другое время",this::chooseTime);
+        status=new TextView(this);root.addView(status);
+        send=button(root,"Отправить на подтверждение",this::submit);
+        check=button(root,"Проверить квитанцию",this::lookup);
+        forget=button(root,"Закрыть попытку",this::forget);
+        var scroll=new ScrollView(this);scroll.addView(root);setContentView(scroll);root.requestApplyInsets();
+        updateButtons();
+        executor.execute(()->{
+            try {
+                var stored=drafts.read();
+                runOnUiThread(()->{ if(finishing())return;pending=stored;available=true;
+                    status.setText(stored==null?"Подтверждение проходит в CORE.":"Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.");
+                    updateButtons(); });
+            } catch(Exception e) {
+                runOnUiThread(()->{ if(finishing())return;status.setText("Не удалось проверить сохранённую попытку. Новая запись заблокирована."); });
+            }
+        });
+    }
+    private Button button(LinearLayout parent,String label,Runnable fn) {
+        var b=new Button(this);b.setText(label);b.setOnClickListener(v->fn.run());parent.addView(b);return b;
+    }
+    private boolean finishing() { return isFinishing() || isDestroyed(); }
+    private void updateButtons() {
+        send.setEnabled(available && !busy);check.setEnabled(available && !busy && pending!=null);
+        forget.setEnabled(available && !busy && pending!=null);
+        send.setText(pending==null?"Отправить на подтверждение":"Повторить тот же запрос");
+        name.setEnabled(pending==null && !busy);amount.setEnabled(pending==null && !busy);unit.setEnabled(pending==null && !busy);
+    }
+    private void setTime(Instant when) {
+        if(pending!=null || busy) return;
+        at=when;timeLabel.setText(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+            .format(at.atZone(ZoneId.systemDefault())));
+    }
+    private void chooseTime() {
+        if(pending!=null || busy) return;
+        var now=LocalDateTime.now();
+        new DatePickerDialog(this,(v,y,m,d)->new TimePickerDialog(this,(q,h,min)->{
+            var local=LocalDateTime.of(y,m+1,d,h,min);
+            var offsets=ZoneId.systemDefault().getRules().getValidOffsets(local);
+            if(offsets.size()!=1) { status.setText("Неоднозначное местное время. Укажите другое время.");return; }
+            var when=local.toInstant(offsets.get(0));
+            if(when.isAfter(Instant.now())) { status.setText("Время факта не может быть будущим.");return; }
+            setTime(when);
+        },now.getHour(),now.getMinute(),true).show(),now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show();
+    }
+    private Draft fromFields() {
+        String n=name.getText().toString().trim(), number=amount.getText().toString().trim().replace(',','.');
+        int picked=unit.getSelectedItemPosition();
+        if(n.isBlank() || n.length()>100 || !number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?") ||
+            picked<1 || at==null || at.isAfter(Instant.now())) throw new IllegalArgumentException("Missing fields");
+        var value=new BigDecimal(number);
+        if(kind()==Kind.MEAL) {
+            var item=new FactCodec.MealLine("manual-row",n,"manual","v1",picked==1?FactCodec.Unit.G:FactCodec.Unit.ML,
+                value,new FactCodec.Nutrients(null,null,null,null));
+            return meal("local-owner",at,new FactCodec.Meal(java.util.List.of(item),null));
+        }
+        return injection("local-owner",at,new FactCodec.Injection(n,picked==1?FactCodec.InsulinClass.RAPID:FactCodec.InsulinClass.BASAL,value,null));
+    }
+    private CoreEndpoint endpoint(String service) {
+        return new CoreEndpoint("org.glukopapa.v4.lite.core."+service,"org.glukopapa.v4.lite.core",corePin());
+    }
+    private void submit() {
+        Draft proposal;boolean fresh=pending==null;
+        try { proposal=fresh?fromFields():pending; }
+        catch(IllegalArgumentException e) { status.setText("Заполните название, положительное количество, тип и время.");return; }
+        busy=true;updateButtons();
+        executor.execute(()->{
+            try { if(fresh) drafts.save(proposal); }
+            catch(Exception e) { runOnUiThread(()->complete("Черновик не сохранён. Отправки не было."));return; }
+            State sent;
+            try { sent=offer(this,endpoint("offer"),proposal); }
+            catch(IllegalArgumentException e) { sent=State.UNAVAILABLE; }
+            String text=switch(sent) {
+                case STAGED -> "Предложение отправлено. Откройте CORE и подтвердите факт.";
+                case BUSY -> "CORE уже показывает предложение. Проверьте его в CORE.";
+                case DENIED -> "Нет разрешения в CORE или подпись не совпадает.";
+                case INVALID -> "CORE отклонил предложение.";
+                case UNAVAILABLE -> "Отправка не подтверждена. Сначала проверьте наличие квитанции.";
+            };
+            runOnUiThread(()->{if(finishing())return;pending=proposal;complete(text);});
+        });
+    }
+    private void lookup() {
+        if(pending==null) return;
+        Draft desired=pending;busy=true;updateButtons();
+        executor.execute(()->{
+            Receipt receipt;
+            try { receipt=WorkingFactProposalClient.lookup(this,endpoint("receipts"),desired); }
+            catch(IllegalArgumentException e) { receipt=Receipt.absent(ReceiptState.UNAVAILABLE); }
+            String text=switch(receipt.state()) {
+                case RECEIPT_FOUND -> "Для этой попытки найдена квитанция CORE. Запись проверяйте в Журнале.";
+                case NOT_CONFIRMED -> "Квитанции пока нет. Это не подтверждает отсутствие записи.";
+                case DENIED -> "CORE не разрешил сверку квитанции.";
+                case UNAVAILABLE -> "Квитанция недоступна. Попробуйте сверить позже.";
+            };
+            runOnUiThread(()->complete(text));
+        });
+    }
+    private void forget() {
+        if(pending==null) return;
+        new AlertDialog.Builder(this).setTitle("Закрыть локальную попытку?")
+            .setMessage("Закрытие не отменяет предложение или сохранённый факт в CORE. Сначала проверьте CORE и Журнал.")
+            .setNegativeButton("Оставить",null).setPositiveButton("Закрыть",(d,w)->{
+                busy=true;updateButtons();
+                executor.execute(()->{
+                    drafts.clear();
+                    runOnUiThread(()->{
+                        if(finishing())return;pending=null;name.setText("");amount.setText("");unit.setSelection(0);at=null;
+                        timeLabel.setText("Укажите время факта.");complete("Локальная попытка закрыта.");
+                    });
+                });
+            }).show();
+    }
+    private void complete(String text) { if(!finishing()){busy=false;status.setText(text);updateButtons();} }
+    @Override protected void onDestroy() { executor.shutdown();super.onDestroy(); }
+}

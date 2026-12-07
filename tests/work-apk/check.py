@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Narrow packaging gate for CORE/M01. Not a clinical or runtime validation."""
+"""Narrow packaging gate for CORE and recording APKs. Not a clinical or runtime validation."""
 import argparse
 import hashlib
 import pathlib
@@ -8,7 +8,7 @@ import subprocess
 import sys
 import zipfile
 
-PACKAGE = {x: "org.glukopapa.v4.lite." + x for x in ("core", "m01")}
+PACKAGE = {x: "org.glukopapa.v4.lite." + x for x in ("core", "m01", "m02", "m03")}
 SHA = re.compile(r"[0-9a-f]{64}")
 SIGNER = re.compile(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", re.M)
 NON_WORK = re.compile(r"(?:\.g0\.|[./_-](?:qa|demo|fixture|testdata|synthetic)[./_-]|portprobe|ledgerprobe|sourcecheck|ProbeJournal|JournalScreenInstrument|TypedFixtureStore)", re.I)
