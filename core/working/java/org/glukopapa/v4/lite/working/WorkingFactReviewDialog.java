@@ -13,7 +13,7 @@ final class WorkingFactReviewDialog {
     private WorkingFactReviewDialog() {}
     static AlertDialog show(Activity activity,WorkingFactReview controller,WorkingFactReview.Draft draft,
             Executor executor,Consumer<WorkingFactIntake.Reply> onFinished) {
-        if(draft==null || activity.isFinishing() || activity.isDestroyed()) return null;
+        if(draft==null || activity.isFinishing() || activity.isDestroyed() || !controller.visible(draft)) return null;
         var dialog=new AlertDialog.Builder(activity).setTitle("Подтвердить запись")
             .setMessage(describe(draft))
             .setNegativeButton("Отмена",(d,w)->controller.discard(draft))

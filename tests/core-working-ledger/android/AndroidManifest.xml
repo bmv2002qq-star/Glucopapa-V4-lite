@@ -14,4 +14,6 @@
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
     <instrumentation android:name="org.glukopapa.v4.lite.working.FactReviewInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
+    <instrumentation android:name="org.glukopapa.v4.lite.working.FactInboxInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
 </manifest>

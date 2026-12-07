@@ -44,9 +44,32 @@ final class WorkingFactReview {
             var data=WorkingFactPayload.decode(snapshot);
             if((op==Operation.COMMIT_MEAL && !(data instanceof WorkingFactPayload.MealFact)) ||
                (op==Operation.COMMIT_INJECTION && !(data instanceof WorkingFactPayload.InjectionFact))) return null;
+            if(!canRender(data)) return null;
             active=new Draft(op,request,occurred,snapshot,l,elapsed.getAsLong()+LIFETIME_MS,data);
             return active;
         } catch (IllegalArgumentException e) { return null; }
+    }
+    synchronized boolean visible(Draft draft) {
+        if(draft==null || active!=draft) return false;
+        if(elapsed.getAsLong()>=draft.expires) { active=null; return false; }
+        var now=intake.reviewLease(draft.op,draft.lease.profile(),1);
+        if(now==null || now.uid()!=draft.lease.uid() || now.grant()!=draft.lease.grant() ||
+           now.epoch()!=draft.lease.epoch() || now.role()!=draft.lease.role()) {
+            active=null; return false;
+        }
+        return true;
+    }
+    private static boolean canRender(WorkingFactPayload.Payload data) {
+        if(data instanceof WorkingFactPayload.MealFact m)
+            return m.meal().items().stream().allMatch(line->displaySafe(line.productId()));
+        return data instanceof WorkingFactPayload.InjectionFact i && displaySafe(i.injection().medicationId());
+    }
+    private static boolean displaySafe(String id) {
+        return id.codePoints().noneMatch(cp->{
+            int t=Character.getType(cp);
+            return t==Character.CONTROL || t==Character.FORMAT || t==Character.LINE_SEPARATOR ||
+                t==Character.PARAGRAPH_SEPARATOR;
+        });
     }
     synchronized void discard(Draft draft) { if(active==draft) active=null; }
     synchronized Reply confirmFromNativeUi(Draft draft) {
