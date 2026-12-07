@@ -21,6 +21,8 @@
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
     <instrumentation android:name="org.glukopapa.v4.lite.working.CatalogStoreInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
+    <instrumentation android:name="org.glukopapa.v4.lite.working.LedgerReceiptProjectionInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
     <instrumentation android:name="org.glukopapa.v4.lite.working.LedgerBackupInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
     <instrumentation android:name="org.glukopapa.v4.lite.working.ArchiveCompareInstrument"
