@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 
 /** Background-thread client for read-only fact summaries. Trust is supplied by local pairing, never by the reply. */
 final class WorkingJournalClient {
@@ -29,15 +30,33 @@ final class WorkingJournalClient {
     }
 
     static Page read(Context context,Endpoint target,String profile,Instant from,Instant to,int limit,String cursor) {
+        return request(context,target,profile,from,to,limit,cursor,false).page();
+    }
+
+    record Totals(boolean tooMany,int meals,String carbs,String protein,String fat,String energy) {}
+    record View(Page page,Totals totals) {
+        static View empty(State state) { return new View(Page.empty(state),null); }
+    }
+
+    static View firstWithNutrition(Context context,Endpoint target,String profile,Instant from,Instant to,int limit) {
+        var result=request(context,target,profile,from,to,limit,null,true);
+        // Earlier CORE responds DENIED to the unknown method. Normal reads remain available;
+        // fallback must never display a cached or guessed aggregate.
+        return result.page().state()==State.DENIED
+            ? new View(read(context,target,profile,from,to,limit,null),null) : result;
+    }
+
+    private static View request(Context context,Endpoint target,String profile,Instant from,Instant to,int limit,
+            String cursor,boolean withNutrition) {
         if (target==null || profile==null || !profile.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}") ||
             from==null || to==null || !from.isBefore(to) || limit<1 || limit>50 || !token(cursor))
-            return Page.empty(State.UNAVAILABLE);
+            return View.empty(State.UNAVAILABLE);
         try {
-            if (!trusted(context.getPackageManager(),target)) return Page.empty(State.DENIED);
+            if (!trusted(context.getPackageManager(),target)) return View.empty(State.DENIED);
             Uri uri=new Uri.Builder().scheme("content").authority(target.authority()).build();
             try (var client=context.getContentResolver().acquireUnstableContentProviderClient(uri)) {
-                if (client==null) return Page.empty(State.UNAVAILABLE);
-                if (!trusted(context.getPackageManager(),target)) return Page.empty(State.DENIED);
+                if (client==null) return View.empty(State.UNAVAILABLE);
+                if (!trusted(context.getPackageManager(),target)) return View.empty(State.DENIED);
                 var request=new Bundle();
                 request.putInt("api",1);
                 request.putString("profile",profile);
@@ -45,14 +64,38 @@ final class WorkingJournalClient {
                 request.putString("to",to.toString());
                 request.putInt("limit",limit);
                 if (cursor!=null) request.putString("cursor",cursor);
-                var result=client.call("readPage.v1",null,request);
-                if (!trusted(context.getPackageManager(),target)) return Page.empty(State.DENIED);
-                return decode(result,from,to,limit,cursor);
+                var result=client.call(withNutrition?"readPageWithNutrition.v1":"readPage.v1",null,request);
+                if (!trusted(context.getPackageManager(),target)) return View.empty(State.DENIED);
+                var page=decode(result,from,to,limit,cursor);
+                Totals totals=withNutrition && page.state()==State.OK ? decodeNutrition(result.getBundle("nutrition")) : null;
+                return new View(page,totals);
             }
         } catch (SecurityException e) {
-            return Page.empty(State.DENIED);
+            return View.empty(State.DENIED);
         } catch (android.os.RemoteException | android.os.BadParcelableException | IllegalArgumentException e) {
-            return Page.empty(State.UNAVAILABLE);
+            return View.empty(State.UNAVAILABLE);
+        }
+    }
+
+    static Totals decodeNutrition(Bundle b) {
+        if (b==null) return null;
+        try {
+            Object limit=b.get("tooMany");
+            if (!(limit instanceof Boolean limited)) return null;
+            if (limited) return b.keySet().equals(Set.of("tooMany")) ? new Totals(true,0,null,null,null,null) : null;
+            if (!b.keySet().equals(Set.of("tooMany","meals","totals","missing")) ||
+                    !(b.get("meals") instanceof Integer meals) || meals<0 || meals>500) return null;
+            var totals=b.getStringArray("totals");
+            var missing=b.getIntArray("missing");
+            if (totals==null || totals.length!=4 || missing==null || missing.length!=4) return null;
+            for (int i=0;i<4;i++) {
+                String t=totals[i];
+                if (missing[i]<0 || missing[i]>meals || (missing[i]>0)!=(t==null) ||
+                        (t!=null && (t.length()>40 || !t.matches("[0-9]+(?:[.][0-9]+)?")))) return null;
+            }
+            return new Totals(false,meals,totals[0],totals[1],totals[2],totals[3]);
+        } catch (IllegalArgumentException | ClassCastException | android.os.BadParcelableException e) {
+            return null;
         }
     }
 

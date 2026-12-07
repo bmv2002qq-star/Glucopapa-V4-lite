@@ -11,16 +11,29 @@ public abstract class WorkingJournalContentPort extends ContentProvider {
     abstract WorkingJournalPort journal();
     @Override public final Bundle call(String method, String arg, Bundle extras) {
         var result = new Bundle();
-        if (!"readPage.v1".equals(method) || arg != null || extras == null) {
+        boolean withNutrition="readPageWithNutrition.v1".equals(method);
+        if ((!withNutrition && !"readPage.v1".equals(method)) || arg != null || extras == null) {
             result.putString("code","DENIED");
             return result;
         }
         var port=journal();
         if (port==null) { result.putString("code","DENIED"); return result; }
         WorkingJournalPort.Reply reply;
+        WorkingJournalReader.Nutrition nutrition=null;
         try {
-            reply = port.read(extras.getInt("api",0),extras.getString("profile"),
-                extras.getString("from"),extras.getString("to"),extras.getInt("limit",0),extras.getString("cursor"));
+            int api=extras.getInt("api",0), limit=extras.getInt("limit",0);
+            String profile=extras.getString("profile"), from=extras.getString("from"), to=extras.getString("to");
+            if (withNutrition) {
+                if (extras.containsKey("cursor")) {
+                    result.putString("code","BAD_QUERY");
+                    return result;
+                }
+                var view=port.readWithNutrition(api,profile,from,to,limit);
+                reply=view.page();
+                nutrition=view.nutrition();
+            } else {
+                reply=port.read(api,profile,from,to,limit,extras.getString("cursor"));
+            }
         } catch (android.os.BadParcelableException | ClassCastException e) {
             result.putString("code","BAD_QUERY");
             return result;
@@ -37,9 +50,21 @@ public abstract class WorkingJournalContentPort extends ContentProvider {
             result.putStringArray("occurred",times);
             result.putStringArray("kind",kinds);
             if (reply.next()!=null) result.putString("next",reply.next());
+            if (nutrition!=null) result.putBundle("nutrition",nutritionBundle(nutrition));
         }
         return result;
     }
+    private static Bundle nutritionBundle(WorkingJournalReader.Nutrition n) {
+        var result=new Bundle();
+        result.putBoolean("tooMany",n.tooMany());
+        if(!n.tooMany()) {
+            result.putInt("meals",n.meals());
+            result.putStringArray("totals",new String[]{decimal(n.carbs()),decimal(n.protein()),decimal(n.fat()),decimal(n.energy())});
+            result.putIntArray("missing",new int[]{n.missing().carbs(),n.missing().protein(),n.missing().fat(),n.missing().energy()});
+        }
+        return result;
+    }
+    private static String decimal(java.math.BigDecimal n) { return n==null?null:n.toPlainString(); }
     @Override public final Cursor query(Uri u, String[] p, String s, String[] a, String sort) { throw unsupported(); }
     @Override public final Uri insert(Uri u, ContentValues v) { throw unsupported(); }
     @Override public final int update(Uri u, ContentValues v, String s, String[] a) { throw unsupported(); }

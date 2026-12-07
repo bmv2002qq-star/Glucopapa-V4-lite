@@ -3,6 +3,7 @@ package org.glukopapa.v4.lite.m01;
 import android.app.Activity;
 import android.app.DatePickerDialog;
 import android.os.Bundle;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -25,7 +26,7 @@ public abstract class WorkingJournalActivity extends Activity {
     private final JournalPageFence pages=new JournalPageFence(3000);
     private LinearLayout rows;
     private ScrollView scroll;
-    private TextView heading,status,totals;
+    private TextView heading,status,totals,nutrition;
     private Button more,nextDay,today;
     private DatePickerDialog calendar;
     private final Button[] typeButtons=new Button[3];
@@ -90,6 +91,7 @@ public abstract class WorkingJournalActivity extends Activity {
         status=new TextView(this); status.setTag("journal-status"); layout.addView(status);
         totals=new TextView(this);totals.setTag("journal-totals");layout.addView(totals);
         totals.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
+        nutrition=new TextView(this);nutrition.setTag("journal-nutrition");nutrition.setVisibility(View.GONE);layout.addView(nutrition);
         scroll=new ScrollView(this);
         rows=new LinearLayout(this); rows.setTag("journal-rows"); rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows); layout.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
@@ -188,11 +190,14 @@ public abstract class WorkingJournalActivity extends Activity {
         var start=window.start();
         var end=window.end();
         var token=cursor;
+        boolean requestNutrition=token==null && filter!=TypeFilter.INJECTION;
         if (!start.isBefore(end)) { busy=false; status.setText("Этот период недоступен в выбранном часовом поясе."); return; }
         busy=true;
         status.setText("Чтение журнала…");
         worker.execute(()->{
-            var page=WorkingJournalClient.read(this,paired.core(),paired.profile(),start,end,pageSize(),token);
+            var view=requestNutrition
+                ? WorkingJournalClient.firstWithNutrition(this,paired.core(),paired.profile(),start,end,pageSize())
+                : new WorkingJournalClient.View(WorkingJournalClient.read(this,paired.core(),paired.profile(),start,end,pageSize(),token),null);
             runOnUiThread(()->{
                 if(!visible || isFinishing() || request!=generation) return;
                 if(!zone.equals(displayZone())) { load(false);return; }
@@ -200,15 +205,29 @@ public abstract class WorkingJournalActivity extends Activity {
                     clearPages(); busy=false;
                     status.setText("Профиль изменился. Обновите журнал."); return;
                 }
-                show(page);
+                if (requestNutrition) showNutrition(view.totals());
+                show(view.page());
             });
         });
     }
 
     private void clearPages(){
         pages.reset();cursor=null;last=null;count=meals=injections=matched=0;
-        totals.setText("");rows.removeAllViews();scroll.scrollTo(0,0);
+        totals.setText("");showNutrition(null);rows.removeAllViews();scroll.scrollTo(0,0);
     }
+
+    private void showNutrition(WorkingJournalClient.Totals value) {
+        if (value==null || (!value.tooMany() && value.meals()==0)) {
+            nutrition.setText("");nutrition.setVisibility(View.GONE);return;
+        }
+        String message=value.tooMany()?"Итоги питания: выберите более короткий период."
+            :"Итоги записанного питания за период: углеводы "+nutrient(value.carbs(),"г")
+            +", белки "+nutrient(value.protein(),"г")+", жиры "+nutrient(value.fat(),"г")
+            +", энергия "+nutrient(value.energy(),"ккал")+".";
+        nutrition.setText(message);nutrition.setVisibility(View.VISIBLE);
+    }
+
+    private static String nutrient(String value,String unit) { return value==null?"неизвестно":value.replace('.',',')+" "+unit; }
 
     private void show(WorkingJournalClient.Page page) {
         busy=false;

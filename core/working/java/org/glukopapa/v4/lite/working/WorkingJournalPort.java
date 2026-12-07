@@ -25,6 +25,9 @@ final class WorkingJournalPort {
         Reply { entries = List.copyOf(entries); }
         static Reply empty(Code code) { return new Reply(code,List.of(),null); }
     }
+    record View(Reply page, Nutrition nutrition) {
+        static View empty(Code code) { return new View(Reply.empty(code),null); }
+    }
     private record Ticket(int uid, ReadScope scope, Query query, Continuation position, long expiry) {}
 
     private final ActiveProfile active;
@@ -51,18 +54,27 @@ final class WorkingJournalPort {
     }
 
     synchronized Reply read(int api, String profile, String from, String to, int limit, String cursor) {
+        return readView(api,profile,from,to,limit,cursor,false).page();
+    }
+
+    /** A separate first-page read gives one snapshot to the page and bounded totals. */
+    synchronized View readWithNutrition(int api,String profile,String from,String to,int limit) {
+        return readView(api,profile,from,to,limit,null,true);
+    }
+
+    private View readView(int api,String profile,String from,String to,int limit,String cursor,boolean withNutrition) {
         int uid = auth.authorizedUid(profile,api);
-        if (uid <= 0) return Reply.empty(Code.DENIED);
+        if (uid <= 0) return View.empty(Code.DENIED);
         ReadScope scope = active.current();
-        if (scope == null || !scope.profile().equals(profile)) return Reply.empty(Code.DENIED);
+        if (scope == null || !scope.profile().equals(profile)) return View.empty(Code.DENIED);
         Query query;
         try {
             if (from == null || to == null || from.length() > 35 || to.length() > 35 ||
                 (cursor != null && (cursor.length() != 48 || !cursor.matches("[0-9a-f]{48}"))))
-                return Reply.empty(Code.BAD_QUERY);
+                return View.empty(Code.BAD_QUERY);
             query = new Query(Instant.parse(from),Instant.parse(to),limit);
         } catch (java.time.DateTimeException | IllegalArgumentException e) {
-            return Reply.empty(Code.BAD_QUERY);
+            return View.empty(Code.BAD_QUERY);
         }
         long now = elapsed.getAsLong();
         issued.values().removeIf(ticket -> ticket.expiry() <= now || !ticket.scope().equals(scope));
@@ -70,25 +82,33 @@ final class WorkingJournalPort {
         if (cursor != null) {
             Ticket ticket = issued.get(cursor);
             if (ticket == null || ticket.uid() != uid || !ticket.query().equals(query))
-                return Reply.empty(Code.RESTART);
+                return View.empty(Code.RESTART);
             issued.remove(cursor);
             position = ticket.position();
         }
         try {
             Page page = reader.page(scope,query,position);
             if (!scope.equals(active.current()) || auth.authorizedUid(profile,api) != uid)
-                return Reply.empty(Code.DENIED);
+                return View.empty(Code.DENIED);
             return switch (page.status()) {
                 case OK -> {
+                    Nutrition nutrition = null;
+                    if (withNutrition) {
+                        // The reader checks this exact epoch/revision inside its aggregate transaction.
+                        nutrition=reader.nutrition(scope,new CoreFactLedger.Head(scope.epoch(),page.revision()),query);
+                        if (!scope.equals(active.current()) || auth.authorizedUid(profile,api) != uid)
+                            yield View.empty(Code.DENIED);
+                        if (nutrition==null) yield View.empty(Code.RESTART);
+                    }
                     List<Entry> entries = page.facts().stream().map(f -> new Entry(f.id(),f.occurred(),
                         f.payload() instanceof WorkingFactPayload.MealFact ? "MEAL" : "INJECTION")).toList();
-                    yield new Reply(Code.OK,entries,page.next() == null ? null : issue(uid,scope,query,page.next()));
+                    yield new View(new Reply(Code.OK,entries,page.next() == null ? null : issue(uid,scope,query,page.next())),nutrition);
                 }
-                case WRONG_CONTINUATION, STALE_EPOCH, STALE_SNAPSHOT -> Reply.empty(Code.RESTART);
-                case ABSENT, DAMAGED_RECORD -> Reply.empty(Code.UNAVAILABLE);
+                case WRONG_CONTINUATION, STALE_EPOCH, STALE_SNAPSHOT -> View.empty(Code.RESTART);
+                case ABSENT, DAMAGED_RECORD -> View.empty(Code.UNAVAILABLE);
             };
         } catch (android.database.sqlite.SQLiteException e) {
-            return Reply.empty(Code.UNAVAILABLE);
+            return View.empty(Code.UNAVAILABLE);
         }
     }
 
