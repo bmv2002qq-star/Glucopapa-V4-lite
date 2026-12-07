@@ -11,7 +11,7 @@ spec.loader.exec_module(u)
 FIXTURE = "org.glukopapa.v4.lite.fixture.transfer"
 PREFIX = "Итоги записанного питания за период:"
 DAILY = PREFIX + " углеводы 3,75 г, белки 0 г, жиры неизвестно, энергия 30 ккал."
-MONTH = PREFIX + " углеводы 8 г, белки 1 г, жиры неизвестно, энергия 60 ккал."
+MONTH = PREFIX + " углеводы 8,00 г, белки 1 г, жиры неизвестно, энергия 60 ккал."
 
 
 def no_totals():
