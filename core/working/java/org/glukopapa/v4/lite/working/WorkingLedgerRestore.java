@@ -51,7 +51,20 @@ final class WorkingLedgerRestore {
     WorkingLedgerRestore(Context c,CoreFactLedger stage) throws IOException {
         ledger=Objects.requireNonNull(stage);
         backup=new WorkingLedgerBackup(c,ledger);
-        recoveryDir=Files.createDirectories(c.getApplicationContext().getNoBackupFilesDir().toPath().resolve("pre-restore-ledger"));
+        recoveryDir=Files.createDirectories(recoveryPath(c));
+    }
+
+    private static Path recoveryPath(Context context) {
+        return context.getApplicationContext().getNoBackupFilesDir().toPath().resolve("pre-restore-ledger");
+    }
+    static boolean hasProtectedOriginal(Context context) {
+        var directory=recoveryPath(context);
+        var noLinks=java.nio.file.LinkOption.NOFOLLOW_LINKS;
+        if(!Files.isDirectory(directory,noLinks))return false;
+        try(var files=Files.newDirectoryStream(directory,"original-*.gp4w")){
+            for(var file:files)if(Files.isRegularFile(file,noLinks))return true;
+            return false;
+        }catch(IOException|RuntimeException denied){return false;}
     }
 
     Review prepare(byte[] packed,String profile,char[] password) throws IOException {

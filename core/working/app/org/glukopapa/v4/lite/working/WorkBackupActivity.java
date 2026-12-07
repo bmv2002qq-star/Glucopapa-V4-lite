@@ -52,8 +52,8 @@ public final class WorkBackupActivity extends Activity {
         inspect=button(box,"Проверить файл копии",()->openPicker(false));
         if(WorkBuildFeatures.RESTORE_UI) {
             restore=button(box,"Подготовить восстановление",()->openPicker(RESTORE));
-            original=button(box,"Сохранить версию до восстановления",()->requestPassword(false,this::prepareOriginal));
         }
+        original=button(box,"Сохранить версию до восстановления",()->requestPassword(false,this::prepareOriginal));
         status=new TextView(this);box.addView(status);
         archiveRange=new TextView(this);box.addView(archiveRange);
         archiveComparison=new TextView(this);box.addView(archiveComparison);
@@ -70,7 +70,9 @@ public final class WorkBackupActivity extends Activity {
         export.setEnabled(owner.ready() && !busy);
         inspect.setEnabled(owner.ready() && !busy);
         if(restore!=null)restore.setEnabled(owner.ready() && !busy);
-        if(original!=null)original.setEnabled(owner.ready() && !busy);
+        boolean existing=owner.ready() && WorkingLedgerRestore.hasProtectedOriginal(this);
+        original.setVisibility(existing?android.view.View.VISIBLE:android.view.View.GONE);
+        original.setEnabled(existing && !busy);
     }
     private void openPicker(boolean save) { openPicker(save?SAVE:OPEN); }
     private void openPicker(int request) {
@@ -90,7 +92,7 @@ public final class WorkBackupActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if(request!=SAVE && request!=OPEN && !(WorkBuildFeatures.RESTORE_UI && (request==RESTORE || request==SAVE_ORIGINAL))) return;
+        if(request!=SAVE && request!=OPEN && request!=SAVE_ORIGINAL && !(WorkBuildFeatures.RESTORE_UI && request==RESTORE)) return;
         if(result!=RESULT_OK || data==null || data.getData()==null || !"content".equals(data.getData().getScheme())) {
             wipePrepared();setState("Выбор файла отменён.",false);return;
         }

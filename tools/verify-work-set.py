@@ -15,7 +15,7 @@ gate=importlib.util.module_from_spec(spec);spec.loader.exec_module(gate)
 ROLES=tuple(gate.PACKAGE)
 HEX40=re.compile("[0-9a-f]{40}")
 QA_UI=tuple(x.encode() for x in (
-    "Подготовить восстановление","Сохранить версию до восстановления","Проверить файл модуля","Запросить установку Android"))
+    "Подготовить восстановление","Проверить файл модуля","Запросить установку Android"))
 
 
 def no_duplicates(items):
