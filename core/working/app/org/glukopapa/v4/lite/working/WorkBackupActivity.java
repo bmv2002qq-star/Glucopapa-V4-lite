@@ -29,6 +29,8 @@ public final class WorkBackupActivity extends Activity {
     private byte[] waitingExport;
     private AlertDialog passwordDialog,restoreDialog;
     private long visibleGeneration;
+    private long exportGeneration=-1;
+    private boolean visible;
     private WorkingOwnerState owner;
     private boolean alive() { return !isFinishing() && !isDestroyed(); }
 
@@ -103,38 +105,41 @@ public final class WorkBackupActivity extends Activity {
             requestPassword(false,key->previewDocument(uri,key));
         }
     }
-    private void prepareExport(char[] key) {
-        setState("Подготавливаю зашифрованную копию…",true);
+    private void prepareExport(char[] key) { prepareDocumentCopy(key,false); }
+    private void prepareOriginal(char[] key) { prepareDocumentCopy(key,true); }
+
+    private void prepareDocumentCopy(char[] key,boolean originalCopy) {
+        if(!visible || !alive() || !owner.ready() || exportGeneration!=-1) {
+            Arrays.fill(key,'\u0000');return;
+        }
+        var generation=visibleGeneration;
+        exportGeneration=generation;
+        setState(originalCopy?"Проверяю защищённый оригинал…":"Подготавливаю зашифрованную копию…",true);
         io.execute(()->{
-            byte[] snapshot;
+            byte[] snapshot=null;
             try(var ledger=new CoreFactLedger(this)) {
-                snapshot=new WorkingLedgerBackup(this,ledger).create(WorkingOwnerState.PROFILE,key);
+                snapshot=originalCopy
+                    ? new WorkingLedgerRestore(this,ledger).verifiedOriginal(WorkingOwnerState.PROFILE,key)
+                    : new WorkingLedgerBackup(this,ledger).create(WorkingOwnerState.PROFILE,key);
             } catch(IOException | RuntimeException e) {
-                runOnUiThread(()->setState("Не удалось подготовить копию. Текущий журнал не изменён.",false));return;
+                if(snapshot!=null)Arrays.fill(snapshot,(byte)0);
+                snapshot=null;
             } finally { Arrays.fill(key,'\u0000'); }
+            var packed=snapshot;
             runOnUiThread(()->{
-                if(!alive()){Arrays.fill(snapshot,(byte)0);return;}
-                wipePrepared();waitingExport=snapshot;openPicker(true);
-            });
-        });
-    }
-    private void prepareOriginal(char[] key) {
-        setState("Проверяю защищённый оригинал…",true);
-        long generation=visibleGeneration;
-        io.execute(()->{
-            byte[] snapshot;
-            try(var ledger=new CoreFactLedger(this)) {
-                snapshot=new WorkingLedgerRestore(this,ledger).verifiedOriginal(WorkingOwnerState.PROFILE,key);
-            } catch(IOException | RuntimeException e) {
-                runOnUiThread(()->setState("Оригинал не подтверждён. Проверьте фразу или наличие сохранённой версии.",false));
-                return;
-            } finally { Arrays.fill(key,'\u0000'); }
-            runOnUiThread(()->{
-                if(!alive() || generation!=visibleGeneration) {
-                    Arrays.fill(snapshot,(byte)0);
-                    setState("Сохранение отменено.",false);return;
+                if(exportGeneration!=generation || visibleGeneration!=generation || !visible || !alive()) {
+                    if(packed!=null)Arrays.fill(packed,(byte)0);
+                    return;
                 }
-                wipePrepared();waitingExport=snapshot;openPicker(SAVE_ORIGINAL);
+                exportGeneration=-1;
+                if(!owner.ready() || packed==null) {
+                    if(packed!=null)Arrays.fill(packed,(byte)0);
+                    setState(originalCopy?"Оригинал не подтверждён. Проверьте фразу или наличие сохранённой версии."
+                        :"Не удалось подготовить копию. Текущий журнал не изменён.",false);
+                    return;
+                }
+                wipePrepared();waitingExport=packed;
+                openPicker(originalCopy?SAVE_ORIGINAL:SAVE);
             });
         });
     }
@@ -303,8 +308,16 @@ public final class WorkBackupActivity extends Activity {
         var content=field.getText();var bytes=new char[content.length()];content.getChars(0,content.length(),bytes,0);return bytes;
     }
     private void wipePrepared() { if(waitingExport!=null){Arrays.fill(waitingExport,(byte)0);waitingExport=null;} }
+    @Override protected void onStart() {
+        super.onStart();visible=true;
+    }
     @Override protected void onStop() {
+        visible=false;
         ++visibleGeneration;
+        if(exportGeneration!=-1) {
+            exportGeneration=-1;wipePrepared();
+            setState("Подготовка копии прекращена при выходе с экрана. Файл не записан.",false);
+        }
         if(passwordDialog!=null && passwordDialog.isShowing())passwordDialog.dismiss();
         if(restoreDialog!=null && restoreDialog.isShowing())restoreDialog.dismiss();
         super.onStop();
