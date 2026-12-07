@@ -39,14 +39,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 Owner-only detail and day navigation
+      - name: Android 16 catalog portion preview or recorded fact
+        env:
+          V4_PREVIEW_ONLY: ${{ startsWith(github.event.head_commit.message, 'ci: preview only (WORK-153)') }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/catalog-volume-fact-probe.py artifacts 2>&1 | tee artifacts/catalog-volume-fact.txt'
+          script: |
+            bash -o pipefail -c 'args=(); if [[ "$V4_PREVIEW_ONLY" == true ]]; then args+=(--preview-only); fi; python3 tests/work-apk/catalog-volume-fact-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/catalog-volume-fact.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
