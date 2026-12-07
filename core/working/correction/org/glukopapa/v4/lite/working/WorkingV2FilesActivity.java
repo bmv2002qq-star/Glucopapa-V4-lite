@@ -27,6 +27,7 @@ public final class WorkingV2FilesActivity extends Activity {
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private WorkingV2DetailActivity.Journal db;
     private AlertDialog dialog;
+    EditText fixtureActivePhrase;
     private byte[] prepared;
     private TextView status;private Button save,pick;
     private boolean busy;
@@ -167,9 +168,9 @@ public final class WorkingV2FilesActivity extends Activity {
         boolean[] used={false};
         var d=new AlertDialog.Builder(this).setTitle(title).setView(root).setNegativeButton("Отмена",null)
             .setPositiveButton(positive,null).create();
-        dialog=d;
+        dialog=d;fixtureActivePhrase=key;
         d.setOnDismissListener(w->{
-            key.getText().clear();dialog=null;
+            key.getText().clear();dialog=null;fixtureActivePhrase=null;
             if(!used[0]){
                 if(ticket!=null)ticket.close();
                 show(ticket==null?"Действие отменено.":"Восстановление отменено. Журнал не изменён.",false);
