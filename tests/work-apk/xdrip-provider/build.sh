@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Does not access, redistribute, or install the real xDrip application.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+: "${1:?out}" "${ANDROID_SDK_ROOT:?}" "${JAVA_HOME:?}"
+mkdir -p "$1"; out="$(realpath "$1")"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+t="$ANDROID_SDK_ROOT/build-tools/34.0.0"
+api="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
+src=tests/work-apk/xdrip-provider
+mkdir -p "$tmp/classes" "$tmp/dex"
+"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" "$src/DisplayProvider.java"
+"$JAVA_HOME/bin/jar" cf "$tmp/sim.jar" -C "$tmp/classes" .
+"$t/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/sim.jar"
+"$t/aapt2" link -I "$api" --manifest "$src/AndroidManifest.xml" --version-code 1 --version-name 0.1-sim -o "$tmp/unsigned.apk"
+(cd "$tmp/dex" && zip -q "$tmp/unsigned.apk" classes*.dex)
+"$t/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
+export GP4_TEST_KEY_PASS=discardable-provider-only
+for mode in trusted foreign; do
+  "$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -keystore "$tmp/$mode.p12" \
+    -storetype PKCS12 -storepass:env GP4_TEST_KEY_PASS -alias synthetic -dname "CN=Disposable display $mode" -validity 1 >/dev/null
+  "$t/apksigner" sign --ks "$tmp/$mode.p12" --ks-key-alias synthetic --ks-pass env:GP4_TEST_KEY_PASS \
+    --out "$out/sim-$mode.apk" "$tmp/aligned.apk"
+  "$t/apksigner" verify "$out/sim-$mode.apk"
+done
+cert() { "$t/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+pin="$(cert "$out/sim-trusted.apk")"
+[[ "$pin" =~ ^[0-9a-f]{64}$ && "$pin" != "$(cert "$out/sim-foreign.apk")" ]]
+WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 bash tests/work-apk/build-probe.sh "$out"

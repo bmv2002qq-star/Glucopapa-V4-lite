@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Real Android provider calls with independently signed disposable simulated packages."""
+import importlib.util
+import pathlib
+import sys
+
+spec=importlib.util.spec_from_file_location("boot",pathlib.Path(__file__).with_name("boot-probe.py"))
+u=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(u)
+SIM="com.eveningoutpost.dexdrip"
+
+def traces():
+    logs=u.adb("logcat","-d","-s","GP4_SIM_READ:I","*:S")
+    return logs.count("one display read")
+
+def begin():
+    u.adb("shell","am","force-stop",u.CORE)
+    u.launch(u.CORE_ACTIVITY)
+    u.click(u.CORE,"Состояние источника xDrip")
+    u.click(u.CORE,"Проверить источник")
+
+def main(folder):
+    adb=u.adb
+    if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
+        raise RuntimeError("Disposable Android 16 only")
+    if any(adb("shell","pm","list","packages",p) for p in (u.CORE,SIM)):
+        raise RuntimeError("Refusing to touch installed CORE or xDrip")
+    installed=[]
+    try:
+        adb("shell","input","keyevent","82")
+        adb("install",str(folder/"core.apk"));installed.append(u.CORE)
+        start=traces()
+        begin();u.node(u.CORE,"Провайдер xDrip не найден.")
+        if traces()!=start:raise AssertionError("No-source check made a display read")
+        adb("install",str(folder/"sim-trusted.apk"));installed.append(SIM)
+        begin();u.node(u.CORE,"xDrip вернул недавнее показание. История не проверена.")
+        if traces()!=start+1:raise AssertionError("Matching identity did not make exactly one read")
+        dump=adb("shell","cat",u.DUMP)
+        if any(value in dump for value in ("123.5","123,5")):
+            raise AssertionError("Synthetic value unexpectedly shown")
+        adb("uninstall",SIM);installed.remove(SIM)
+        adb("install",str(folder/"sim-foreign.apk"));installed.append(SIM)
+        begin();u.node(u.CORE,"Версия или подпись xDrip не совпадает. Чтение запрещено.")
+        if traces()!=start+1:raise AssertionError("Untrusted provider was queried")
+        print("PASS pinned Android provider was read once; absent and different signer never queried; no value or history exposed",flush=True)
+    except Exception:
+        print(adb("logcat","-d","-b","crash","-t","40",check=False),flush=True)
+        raise
+    finally:
+        adb("shell","rm","-f",u.DUMP,check=False)
+        for pkg in reversed(installed):adb("uninstall",pkg,check=False)
+
+if __name__=="__main__":
+    main(pathlib.Path(sys.argv[1]))
