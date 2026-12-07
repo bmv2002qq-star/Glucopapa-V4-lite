@@ -6,16 +6,16 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [M00 CORE](core/MODULE.md) | 2 | 0 | 0 | 0 | 1 | 1 | 4 | 40% | +10 |
 | [M01 Журнал](modules/m01/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 1 | 3 | 30% | +10 |
-| [M02 Моя тарелка](modules/m02/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 1 | 3 | 30% | +10 |
+| [M02 Моя тарелка](modules/m02/MODULE.md) | 2 | 0 | 0 | 1 | 0 | 1 | 4 | 40% | +10 |
 | [M03 Инсулин](modules/m03/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 1 | 3 | 30% | +10 |
 | [M04 COB](modules/m04/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 20% | база |
 | [M05 IOB](modules/m05/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 20% | база |
 | [M06 Калькулятор](modules/m06/MODULE.md) | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 20% | база |
-| **Всего модули** | **14/14** | **0/7** | **0/7** | **0/21** | **1/14** | **4/7** | **19/70** | **27,14%** | +1,43 |
+| **Всего модули** | **14/14** | **0/7** | **0/7** | **1/21** | **1/14** | **4/7** | **20/70** | **28,57%** | +1,43 |
 
 - Интеграция: 3/10 (30%).
-- Общий технический план (включая подготовку): 22/80 = 27,50% (+1,25 п.п. после аудита TC-UPD).
-- Техническое выполнение без подготовки: 8/66 = 12,12%.
+- Общий технический план (включая подготовку): 23/80 = 28,75% (+1,25 п.п. после подтверждения M02-07).
+- Техническое выполнение без подготовки: 9/66 = 13,64%.
 - Испытательный запуск: 7/7 APK (M04–M06 только UNKNOWN-каркасы); рабочая сборка: 0/7 APK; клинический допуск: не получен, отдельно, не входит в проценты.
 - Один закрытый критерий: +10 п.п. модуля, +1,25 п.п. общего плана. При изменении знаменателя отразить это в журнале. Засчитывать только проверяемое доказательство; при регрессии снять отметку.
 
@@ -284,3 +284,5 @@
 - G0-115 STAGED M01 TEST immutable historical change index with separate bounded cursor ledger, explicit epoch/checkpoint, same-transaction metadata read, no payload or settings/other profile exposure. Includes original and corrected versions and void state; changed global revision requires full snapshot. Android cross-APK regression includes full/suffix/empty, malformed requests, cursor replay/cross-port/checkpoint/restart/revocation/revision denial. Full delta application not implemented. No progress credit before CI.
 
 - G0-116 STAGED additional scoped change-index Android proof with interleaved p2 fact and p1/p2 settings revisions. M01 sees only p1 fact/CGM revision 1/5, retains global head and refresh requirement, old epoch/cursor denied after actual private restore, new epoch page chain complete, restore-only revision with no event is not treated as unchanged. No change to application data or clinical features. CI pending.
+
+- 07.12.2026: M02-07 закрыт по фактическому Android 16 run 47728144858, evidence 16020980606: подтверждение в CORE, до него журнал пуст, собственная квитанция и одна строка. Формальная готовность 23/80 (28,75%). Отдельные план/каталог, реальный CGM, восстановление и релиз не засчитаны.
