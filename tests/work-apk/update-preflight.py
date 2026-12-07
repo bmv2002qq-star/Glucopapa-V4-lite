@@ -90,6 +90,31 @@ class UpdatePreflight(unittest.TestCase):
             self.assertFalse(p.run(self.before,self.after)["deviceVerified"])
             verify.assert_not_called()
 
+    def test_post_update_compares_all_exact_candidate_entries(self):
+        self.after["declaredSourceCommit"]="b"*40
+        self.role().update(versionCode=2,sha256="e"*64)
+        with patch.object(p.installed_check,"verify_device") as check:
+            report=p.run(self.before,self.after,"test-device",verify_candidate=True)
+        args=check.call_args.args
+        self.assertEqual(args[2],"b"*40)
+        self.assertEqual(args[3],{entry["role"]:entry for entry in self.after["apk"]})
+        self.assertEqual(check.call_args.kwargs,{"emulator":False})
+        self.assertEqual(report["scope"],"apk-identity-and-installed-candidate")
+        self.assertTrue(report["deviceVerified"])
+        self.assertFalse(report["installationPerformed"])
+
+    def test_post_update_requires_explicit_device(self):
+        with patch.object(p.installed_check,"verify_device") as check:
+            with self.assertRaisesRegex(ValueError,"requires an explicit device"):
+                p.run(self.before,self.after,verify_candidate=True)
+            check.assert_not_called()
+
+    def test_post_update_does_not_report_success_on_partial_install(self):
+        self.role().update(versionCode=2,sha256="e"*64)
+        with patch.object(p.installed_check,"verify_device",side_effect=ValueError("Installed bytes differ: m01")):
+            with self.assertRaisesRegex(ValueError,"Installed bytes differ"):
+                p.run(self.before,self.after,"test-device",verify_candidate=True)
+
 
 if __name__=="__main__":
     unittest.main(verbosity=2)

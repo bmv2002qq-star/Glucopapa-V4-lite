@@ -55,14 +55,17 @@ def plan(current, candidate):
     return changes
 
 
-def run(current,candidate,serial=None,adb="adb"):
+def run(current,candidate,serial=None,adb="adb",*,verify_candidate=False):
+    if verify_candidate and not serial:
+        raise ValueError("Post-update verification requires an explicit device")
     changes=plan(current,candidate)
     result={"scope":"offline-apk-identity-only","deviceVerified":False,
             "installationPerformed":False,"changes":changes}
     if serial is not None:
-        entries={role["role"]:role for role in current["apk"]}
-        installed_check.verify_device(adb,serial,current["declaredSourceCommit"],entries,emulator=False)
-        result["scope"]="apk-identity-and-installed-baseline"
+        expected=candidate if verify_candidate else current
+        entries={role["role"]:role for role in expected["apk"]}
+        installed_check.verify_device(adb,serial,expected["declaredSourceCommit"],entries,emulator=False)
+        result["scope"]="apk-identity-and-installed-candidate" if verify_candidate else "apk-identity-and-installed-baseline"
         result["deviceVerified"]=True
     return result
 
@@ -72,12 +75,16 @@ def main():
     for option in ("current","current-pins","candidate","candidate-pins","build-tools"):
         p.add_argument("--"+option,type=pathlib.Path,required=True)
     p.add_argument("--device-serial",help="Additionally read installed APK bytes from this authorized physical Android 16")
+    p.add_argument("--verify-installed-candidate",action="store_true",
+                   help="After a manual update, compare installed APKs against the verified candidate instead")
     p.add_argument("--adb",default="adb")
     a=p.parse_args()
+    if a.verify_installed_candidate and not a.device_serial:
+        p.error("--verify-installed-candidate requires --device-serial")
     try:
         installed=read_set(a.current,a.current_pins,a.build_tools)
         candidate=read_set(a.candidate,a.candidate_pins,a.build_tools)
-        result=run(installed,candidate,a.device_serial,a.adb)
+        result=run(installed,candidate,a.device_serial,a.adb,verify_candidate=a.verify_installed_candidate)
         print(json.dumps(result,separators=(",",":")))
         return 0
     except (ValueError,OSError,verify.gate.subprocess.SubprocessError,verify.zipfile.BadZipFile) as e:

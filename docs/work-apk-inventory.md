@@ -61,3 +61,9 @@ Research M04–M06 stays outside the ordinary WORK set. The shared packaging
 check rejects research directories in APK entries and project research class
 descriptors in both primary and secondary DEX. This is a packaging restriction,
 not a clinical validation or an authorization to use any model.
+
+После ручного обновления используйте ту же команду с
+`--device-serial <выбранный-serial> --verify-installed-candidate`. Результат
+`apk-identity-and-installed-candidate` означает, что все четыре установленных
+APK побайтно совпадают с проверенным новым комплектом, в том числе неизменённые
+модули. Это не проверка записей, миграции или восстановления журнала.
