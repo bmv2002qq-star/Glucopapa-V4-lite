@@ -19,7 +19,7 @@ public final class WorkJournalDetailsActivity extends Activity {
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout records;
     private TextView status;
-    private Button older,newer,more,refresh;
+    private Button older,newer,more,refresh,nutrition;
     private WorkingOwnerState owner;
     private long generation;
     private LocalDate selected;
@@ -47,6 +47,7 @@ public final class WorkJournalDetailsActivity extends Activity {
         newer=button(nav,"Следующий день",()->{if(selected.isBefore(LocalDate.now(zone))){selected=selected.plusDays(1);reset();}});
         for(var b:new Button[]{older,newer})b.setLayoutParams(new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
         refresh=button(root,"Обновить день",this::reset);
+        nutrition=button(root,"Итоги питания",this::chooseNutrition);
         records=new LinearLayout(this);records.setOrientation(LinearLayout.VERTICAL);root.addView(records);
         more=button(root,"Следующая страница",()->fetch(false));
         setContentView(sc);root.requestApplyInsets();
@@ -63,6 +64,7 @@ public final class WorkJournalDetailsActivity extends Activity {
     private void controls(){
         older.setEnabled(!reading);newer.setEnabled(!reading&&selected.isBefore(LocalDate.now(zone)));
         refresh.setEnabled(!reading);more.setEnabled(!reading&&cursor!=null);
+        nutrition.setEnabled(!reading&&visibleHead!=null);
     }
 
     private void fetch(boolean initial) {
@@ -98,6 +100,60 @@ public final class WorkJournalDetailsActivity extends Activity {
                 controls();
             });
         });
+    }
+
+    private void chooseNutrition(){
+        if(!foreground || reading || visibleHead==null || !owner.ready() || active!=null&&active.isShowing())return;
+        var dialog=new android.app.AlertDialog.Builder(this).setTitle("Период питания")
+            .setItems(new String[]{"За выбранный день","За 7 дней","За 30 дней"},(d,k)->{
+                active=null;calculateNutrition(new int[]{1,7,30}[k]);
+            }).setNegativeButton("Отмена",null).create();
+        active=dialog;if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+
+    private void calculateNutrition(int days){
+        if(!foreground || reading || visibleHead==null || !owner.ready())return;
+        long token=generation;
+        var head=visibleHead;var endDay=selected;var first=endDay.minusDays(days-1);
+        reading=true;controls();
+        io.execute(()->{
+            WorkingJournalReader.Nutrition result=null;
+            try(var ledger=new CoreFactLedger(this)){
+                var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
+                var query=new WorkingJournalReader.Query(first.atStartOfDay(zone).toInstant(),
+                    endDay.plusDays(1).atStartOfDay(zone).toInstant(),1);
+                result=new WorkingJournalReader(ledger).nutrition(scope,head,query);
+                if(!head.equals(ledger.head(WorkingOwnerState.PROFILE)))result=null;
+            }catch(RuntimeException ignored){}
+            var totals=result;
+            runOnUiThread(()->{
+                if(token!=generation || !foreground || !owner.ready() || isFinishing() || isDestroyed())return;
+                reading=false;controls();
+                var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+                line(body,"Записи с "+first+" по "+endDay);
+                if(totals==null)line(body,"Итоги недоступны. Обновите журнал и повторите.");
+                else if(totals.tooMany())line(body,"Записей слишком много. Выберите более короткий период.");
+                else if(totals.meals()==0)line(body,"Нет записанной еды за этот период.");
+                else {
+                    line(body,"Записей еды: "+totals.meals());
+                    line(body,"Углеводы: "+periodNutrient(totals.carbs(),"г"));
+                    line(body,"Белки: "+periodNutrient(totals.protein(),"г"));
+                    line(body,"Жиры: "+periodNutrient(totals.fat(),"г"));
+                    line(body,"Энергия: "+periodNutrient(totals.energy(),"ккал"));
+                    line(body,"Только сохранённые записи. Это не подтверждение полноты питания.");
+                }
+                var scroll=new ScrollView(this);scroll.addView(body);
+                var dialog=new android.app.AlertDialog.Builder(this).setTitle("Итоги записанного питания")
+                    .setView(scroll).setPositiveButton("Закрыть",null).create();
+                active=dialog;if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                dialog.show();
+            });
+        });
+    }
+
+    private static String periodNutrient(java.math.BigDecimal n,String unit) {
+        return n==null?"неполные данные":n.stripTrailingZeros().toPlainString()+" "+unit;
     }
 
     private void openDetail(WorkingJournalReader.Fact fact,long pageToken,CoreFactLedger.Head head) {

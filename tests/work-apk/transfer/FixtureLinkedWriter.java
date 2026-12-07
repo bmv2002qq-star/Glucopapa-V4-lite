@@ -11,9 +11,11 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** Installed separately, same disposable signing key, never packaged into CORE. */
 public final class FixtureLinkedWriter extends Instrumentation {
+    private String fixture;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
-        if(args==null || !"GP4TRANSFER".equals(args.getString("fixture"))) {
+        fixture=args==null?"":args.getString("fixture","");
+        if(!List.of("GP4TRANSFER","GP4NUTRITION").contains(fixture)) {
             finish(Activity.RESULT_CANCELED,new Bundle());return;
         }
         start();
@@ -31,16 +33,30 @@ public final class FixtureLinkedWriter extends Instrumentation {
                 var writer=new ConfirmedFactWriter(ledger);
                 var owner=new ConfirmedFactWriter.VerifiedScope(p,0,ConfirmedFactWriter.Role.M02);
                 var injector=new ConfirmedFactWriter.VerifiedScope(p,0,ConfirmedFactWriter.Role.M03);
-                var line=new FactCodec.MealLine("r","tracefixture","fixture","v1",FactCodec.Unit.G,BigDecimal.ONE,
-                    new FactCodec.Nutrients(null,null,null,null));
-                var meal=writer.confirmMeal(owner,"transfer-fixture-meal",t,t,new FactCodec.Meal(List.of(line),null));
-                var shot=writer.confirmInjection(injector,"transfer-fixture-injection",t,t,
-                    new FactCodec.Injection("fixture",FactCodec.InsulinClass.RAPID,BigDecimal.ONE,meal.factId()));
-                if(meal.revision()!=1 || shot.revision()!=2)throw new IllegalStateException("Fixture insert");
+                if(fixture.equals("GP4NUTRITION")) {
+                    writer.confirmMeal(owner,"nutrition-day-a",t,t,meal("2.50","0","1","10"));
+                    writer.confirmMeal(owner,"nutrition-day-b",t,t,meal("1.25","0",null,"20"));
+                    var older=t.minus(java.time.Duration.ofDays(10));
+                    var last=writer.confirmMeal(owner,"nutrition-older",older,t,meal("4.25","1","2","30"));
+                    if(last.revision()!=3)throw new IllegalStateException("Nutrition fixture insert");
+                } else {
+                    var line=new FactCodec.MealLine("r","tracefixture","fixture","v1",FactCodec.Unit.G,BigDecimal.ONE,
+                        new FactCodec.Nutrients(null,null,null,null));
+                    var meal=writer.confirmMeal(owner,"transfer-fixture-meal",t,t,new FactCodec.Meal(List.of(line),null));
+                    var shot=writer.confirmInjection(injector,"transfer-fixture-injection",t,t,
+                        new FactCodec.Injection("fixture",FactCodec.InsulinClass.RAPID,BigDecimal.ONE,meal.factId()));
+                    if(meal.revision()!=1 || shot.revision()!=2)throw new IllegalStateException("Fixture insert");
+                }
             }
             out.putString("result","PASS");finish(Activity.RESULT_OK,out);
         } catch(RuntimeException e) {
             out.putString("result","FAIL");out.putString("phase",e.getMessage());finish(Activity.RESULT_CANCELED,out);
         }
+    }
+    private static BigDecimal number(String s){return s==null?null:new BigDecimal(s);}
+    private static FactCodec.Meal meal(String carbs,String protein,String fat,String energy){
+        var value=new FactCodec.Nutrients(number(carbs),number(protein),number(fat),number(energy));
+        return new FactCodec.Meal(List.of(new FactCodec.MealLine("r","period-fixture","fixture","v1",
+            FactCodec.Unit.G,BigDecimal.ONE,value)),null);
     }
 }

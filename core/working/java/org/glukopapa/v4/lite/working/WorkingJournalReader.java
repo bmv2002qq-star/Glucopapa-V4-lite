@@ -98,6 +98,40 @@ final class WorkingJournalReader {
         return new Page(Status.OK,revision,rows,next);
     }
 
+    private static final int MAX_NUTRITION_MEALS=500;
+    record Nutrition(int meals,boolean tooMany,java.math.BigDecimal carbs,java.math.BigDecimal protein,
+                     java.math.BigDecimal fat,java.math.BigDecimal energy) {}
+
+    /** Exact owner-local aggregation, within one unchanged snapshot and a bounded read. */
+    Nutrition nutrition(ReadScope scope,CoreFactLedger.Head expected,Query period) {
+        if(scope==null || expected==null || period==null || scope.epoch()!=expected.epoch())return null;
+        var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();
+        try {
+            try(var c=db.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
+                if(!c.moveToFirst() || c.getLong(0)!=expected.epoch() || c.getLong(1)!=expected.revision())return null;
+            }
+            var total=new java.math.BigDecimal[]{java.math.BigDecimal.ZERO,java.math.BigDecimal.ZERO,
+                java.math.BigDecimal.ZERO,java.math.BigDecimal.ZERO};
+            int meals=0;
+            try(var c=db.rawQuery("SELECT fact_id,revision,occurred_at_utc,confirmed_at_utc,kind,meal_fact_id,payload,occurred_order_utc"
+                +" FROM core_fact WHERE profile_id=? AND occurred_order_utc>=? AND occurred_order_utc<? AND kind='MEAL'"
+                +" ORDER BY occurred_order_utc,fact_id LIMIT ?",
+                new String[]{scope.profile(),order(period.fromInclusive()),order(period.toExclusive()),
+                    Integer.toString(MAX_NUTRITION_MEALS+1)})){
+                while(c.moveToNext()){
+                    if(++meals>MAX_NUTRITION_MEALS)return new Nutrition(0,true,null,null,null,null);
+                    var fact=parse(c,expected.revision());
+                    if(!(fact.payload() instanceof WorkingFactPayload.MealFact meal))return null;
+                    var n=meal.meal().totals();
+                    var v=new java.math.BigDecimal[]{n.carbsG(),n.proteinG(),n.fatG(),n.kcal()};
+                    for(int i=0;i<total.length;i++)total[i]=total[i]==null||v[i]==null?null:total[i].add(v[i]);
+                }
+            }
+            return new Nutrition(meals,false,total[0],total[1],total[2],total[3]);
+        } catch(java.time.DateTimeException|IllegalArgumentException invalid){return null;}
+        finally { db.endTransaction(); }
+    }
+
     /** Owner-only local navigation: resolve the exact persisted link under the same snapshot. */
     Fact linkedMeal(ReadScope scope,CoreFactLedger.Head expected,String injectionId) {
         if(scope==null || expected==null || scope.epoch()!=expected.epoch()
