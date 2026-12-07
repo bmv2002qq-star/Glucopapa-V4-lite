@@ -5,10 +5,8 @@ import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.SystemClock;
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -133,21 +131,12 @@ final class WorkingLedgerRestore {
     }
     private Path protectOriginal(Review review,char[] password) throws IOException {
         byte[] original=backup.create(review.profile,password);
-        Path file=null;boolean saved=false;
         try {
             var meta=backup.preview(original,review.profile,password);
             if(meta.revision()!=review.live.revision() || meta.epoch()!=review.live.epoch())
                 throw new IOException("Original changed before backup");
-            file=Files.createTempFile(recoveryDir,"original-",".gp4w");
-            Files.write(file,original,StandardOpenOption.TRUNCATE_EXISTING);
-            try(var handle=FileChannel.open(file,StandardOpenOption.WRITE)) { handle.force(true); }
-            // Directory durability matters: fail before mutating live data if fsync is unavailable.
-            try(var directory=FileChannel.open(recoveryDir,StandardOpenOption.READ)) { directory.force(true); }
-            byte[] read=Files.readAllBytes(file);
-            try { if(!java.security.MessageDigest.isEqual(read,original)) throw new IOException("Original not durable"); }
-            finally {Arrays.fill(read,(byte)0);}
-            saved=true;return file;
-        } finally {Arrays.fill(original,(byte)0);if(!saved && file!=null)Files.deleteIfExists(file);}
+            return ProtectedOriginalFile.publish(recoveryDir,original);
+        } finally {Arrays.fill(original,(byte)0);}
     }
     private static CoreFactLedger.Head headInTransaction(SQLiteDatabase db,String profile) throws IOException {
         try(var c=db.rawQuery("SELECT profile_id,epoch,revision FROM core_profile LIMIT 2",null)) {

@@ -5,11 +5,8 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -97,20 +94,12 @@ final class WorkingCorrectionRestore {
 
     private Path protect(Review review,char[] password)throws IOException {
         byte[] encrypted=archive.create(db,review.profile,password);
-        Path target=null;boolean ready=false;
         try{
             var a=archive.review(db,encrypted,review.profile,password);
             if(!review.current.equals(new Stamp(a.epoch(),a.facts(),a.corrections())))
                 throw new IOException("Live journal changed");
-            target=Files.createTempFile(recovery,"original-",".gp4w");
-            Files.write(target,encrypted,StandardOpenOption.TRUNCATE_EXISTING);
-            try(var content=FileChannel.open(target,StandardOpenOption.WRITE)){content.force(true);}
-            try(var directory=FileChannel.open(recovery,StandardOpenOption.READ)){directory.force(true);}
-            byte[] read=Files.readAllBytes(target);
-            try{if(!MessageDigest.isEqual(read,encrypted))throw new IOException("Original not durable");}
-            finally{Arrays.fill(read,(byte)0);}
-            ready=true;return target;
-        }finally{Arrays.fill(encrypted,(byte)0);if(!ready && target!=null)Files.deleteIfExists(target);}
+            return ProtectedOriginalFile.publish(recovery,encrypted);
+        }finally{Arrays.fill(encrypted,(byte)0);}
     }
 
     private void replace(SQLiteDatabase source,Review review,long epoch)throws IOException {
