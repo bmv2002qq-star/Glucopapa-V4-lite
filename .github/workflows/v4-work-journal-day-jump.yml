@@ -3,9 +3,8 @@ on:
   push:
     branches: [work/dot-v4-work-journal-day-jump]
     paths:
-      - 'contracts/working/**'
-      - 'modules/m03/working/**'
-      - 'tests/work-apk/**'
+      - 'core/working/app/org/glukopapa/v4/lite/working/WorkJournalDetailsActivity.java'
+      - 'tests/work-apk/journal-day-jump-probe.py'
       - 'tools/build-work-pair.sh'
       - '.github/workflows/v4-work-journal-day-jump.yml'
 
