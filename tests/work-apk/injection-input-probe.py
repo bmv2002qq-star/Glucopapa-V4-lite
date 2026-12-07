@@ -4,6 +4,7 @@ import importlib.util
 import pathlib
 import re
 import sys
+import time
 
 spec = importlib.util.spec_from_file_location("entry", pathlib.Path(__file__).with_name("entry-probe.py"))
 e = importlib.util.module_from_spec(spec)
@@ -11,6 +12,16 @@ spec.loader.exec_module(e)
 u = e.ui
 REJECT = "Введите фактически записанное количество в ЕД: одно число, без букв. Дробь можно ввести через запятую или точку."
 MISSING = "Укажите название, выберите тип и время уже сделанной инъекции."
+
+
+def hide_keyboard():
+    for _ in range(8):
+        flags = u.adb("shell", "dumpsys", "input_method", check=False)
+        if "mInputShown=true" not in flags and "mIsInputViewShown=true" not in flags:
+            return
+        u.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(.4)
+    raise AssertionError("Keyboard did not close before native control selection")
 
 
 def clear_quantity():
@@ -28,7 +39,7 @@ def main(folder):
     installed = []
     try:
         adb("shell", "input", "keyevent", "82")
-        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
         for role in ("core", "m01", "m03"):
             pkg = e.PKGS[role]
             adb("install", str(folder / (role + ".apk")))
@@ -48,12 +59,15 @@ def main(folder):
         e.enter("m03", "Поле количества", "1,5")
         e.tap("m03", "Отправить на подтверждение")
         e.expect("m03", MISSING)
-        e.journal("Нет записей за этот день.")
-        u.launch(e.ACTS["m03"])
+        hide_keyboard()
+        e.expect("m03", "1,5")
         e.tap("m03", "Выбор единицы или типа")
         selected = u.node(e.PKGS["m03"], "Быстрый", True)
         a, b, c, d = map(int, re.findall(r"\d+", selected.get("bounds")))
         adb("shell", "input", "tap", str((a+c)//2), str((b+d)//2))
+        e.expect("m03", "Быстрый")
+        hide_keyboard()
+        e.expect("m03", "1,5")
         e.tap("m03", "Отправить на подтверждение")
         e.expect("m03", "Предложение отправлено. Откройте CORE и подтвердите факт.")
         e.journal("Нет записей за этот день.")

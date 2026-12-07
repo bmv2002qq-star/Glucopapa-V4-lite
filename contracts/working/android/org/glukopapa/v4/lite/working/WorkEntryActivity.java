@@ -77,8 +77,6 @@ public abstract class WorkEntryActivity extends Activity {
             // A numeric keyboard is a hint only: do not silently strip characters from a pasted quantity.
             amount.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             amount.setRawInputType(decimalKeyboard);
-            amount.setFilters(new android.text.InputFilter[]{(source,start,end,dest,dstart,dend)->
-                dest.length()-(dend-dstart)+end-start>24?dest.subSequence(dstart,dend):null});
         } else amount.setInputType(decimalKeyboard);
         amount.setHint(kind()==Kind.MEAL?"Съеденное количество":"Фактически введено, ед.");root.addView(amount);
         unit=new Spinner(this);unit.setSaveEnabled(false);unit.setContentDescription("Выбор единицы или типа");
