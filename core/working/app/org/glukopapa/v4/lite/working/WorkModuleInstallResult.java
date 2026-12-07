@@ -7,37 +7,111 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 
+import java.lang.ref.WeakReference;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 
-/** Receives system PackageInstaller status only for the private, explicitly committed session. */
+/** Private package-install receipt. Pending or unverified bytes cannot authorize journal access. */
 public final class WorkModuleInstallResult extends BroadcastReceiver {
     static final String CANCEL="Установка отменена или не завершена. Версия не подтверждена.";
     static final String VERIFIED="Модуль установлен и повторно проверен: ";
+    private static final String BLOCK="Модуль отключён: проверка после установки не пройдена.";
+    private static final String ERROR="Не удалось надёжно сохранить результат проверки модуля.";
     private static final String ACTION="org.glukopapa.v4.lite.WORK_MODULE_INSTALL_RESULT";
-    private static java.lang.ref.WeakReference<WorkModuleInspectionActivity> visible=new java.lang.ref.WeakReference<>(null);
+    private static final Object LOCK=new Object();
+    private static final java.util.concurrent.ExecutorService VERIFY=Executors.newSingleThreadExecutor();
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static WeakReference<WorkModuleInspectionActivity> visible=new WeakReference<>(null);
+    private static boolean persistenceFault;
 
-    static void foreground(WorkModuleInspectionActivity activity){visible=new java.lang.ref.WeakReference<>(activity);}
+    private enum Phase { ARMED, SUCCESS, CANCELLED, UNCERTAIN }
+    private record Attempt(int id,String uri,String pkg,long version,long size,String sha,Phase phase,
+        WorkModuleArchive.Observation baseline,boolean priorBlocked) {}
+
+    static void foreground(WorkModuleInspectionActivity activity){visible=new WeakReference<>(activity);}
     static void detached(WorkModuleInspectionActivity activity){if(visible.get()==activity)visible.clear();}
     private static SharedPreferences state(Context c){return c.getSharedPreferences("work-install-result",Context.MODE_PRIVATE);}
-    static boolean blocked(Context c){return WorkBuildFeatures.INSTALL_UI && state(c).getBoolean("blocked",false);}
-    static boolean active(Context c){return state(c).contains("session");}
-    static String last(Context c){return state(c).getString("result",null);}
+    static boolean blocked(Context c){
+        if(!WorkBuildFeatures.INSTALL_UI)return false;
+        synchronized(LOCK) {
+            try{return persistenceFault || state(c).contains("session") || state(c).getBoolean("blocked",false);}
+            catch(RuntimeException invalid){return true;}
+        }
+    }
+    static boolean active(Context c){synchronized(LOCK){return state(c).contains("session");}}
+    static String last(Context c){synchronized(LOCK){return state(c).getString("result",null);}}
+    private static boolean digest(String x){return x!=null && x.matches("[0-9a-f]{64}");}
+    private static boolean validSize(long size){return size>0 && size<=WorkModuleArchive.POST_INSTALL_MAX_BYTES;}
 
-    static PendingIntent arm(Context c,int id,String pkg,long version) {
-        if(active(c))throw new IllegalStateException("Outstanding install");
+    static PendingIntent arm(Context c,int id,String pkg,long version,long size,String sha,WorkModuleArchive.Observation old) {
+        if(!WorkBuildFeatures.INSTALL_UI || id<0 || !WorkingOwnerState.M01.equals(pkg) || version<=0
+            || !validSize(size) || !digest(sha) || old==null || !pkg.equals(old.packageName())
+            || (old.status()!=WorkModuleArchive.InstalledStatus.MISSING
+                && (old.status()!=WorkModuleArchive.InstalledStatus.EXACT || old.version()<=0
+                    || old.version()>=version || !validSize(old.size()) || !digest(old.sha256()))))
+            throw new IllegalArgumentException("Incomplete install evidence");
         var uri=Uri.parse("gp4work://installer/"+id+"/"+UUID.randomUUID());
-        if(!state(c).edit().remove("result").putInt("session",id).putString("uri",uri.toString())
-            .putString("pkg",pkg).putLong("version",version).commit())throw new IllegalStateException("Cannot bind install result");
-        return PendingIntent.getBroadcast(c,id,new Intent(c,WorkModuleInstallResult.class).setAction(ACTION).setData(uri),
+        var reply=PendingIntent.getBroadcast(c,id,new Intent(c,WorkModuleInstallResult.class).setAction(ACTION).setData(uri),
             PendingIntent.FLAG_MUTABLE);
+        synchronized(LOCK) {
+            var s=state(c);
+            if(persistenceFault || s.contains("session")) {
+                reply.cancel();
+                throw new IllegalStateException("Outstanding or unpersisted install");
+            }
+            if(!s.edit().remove("result").remove("completedUri").putInt("session",id).putString("uri",uri.toString())
+                .putString("pkg",pkg).putLong("version",version).putLong("size",size).putString("sha",sha)
+                .putString("phase",Phase.ARMED.name()).putString("oldStatus",old.status().name())
+                .putLong("oldVersion",old.version()).putLong("oldSize",old.size()).putString("oldSha",old.sha256())
+                .putBoolean("oldEnabled",old.enabled()).putBoolean("oldCompatible",old.targetCompatible()).commit()) {
+                persistenceFault=true;
+                reply.cancel();
+                throw new IllegalStateException("Cannot bind install result");
+            }
+        }
+        return reply;
     }
 
-    static void finish(Context c,String result) { finish(c,result,blocked(c)); }
-    private static void finish(Context c,String result,boolean block) {
-        state(c).edit().clear().putString("result",result).putBoolean("blocked",block).commit();
-        var activity=visible.get();
-        if(activity!=null)activity.installStatus(result);
+    private static Attempt read(SharedPreferences s) {
+        String pkg=s.getString("pkg",""), uri=s.getString("uri","");
+        int id=s.getInt("session",-1);
+        long v=s.getLong("version",0), size=s.getLong("size",0);
+        String sha=s.getString("sha",null);
+        if(id<0 || !uri.startsWith("gp4work://installer/"+id+"/") || !WorkingOwnerState.M01.equals(pkg)
+            || v<=0 || !validSize(size) || !digest(sha))throw new IllegalStateException("Unbound session");
+        var oldState=WorkModuleArchive.InstalledStatus.valueOf(s.getString("oldStatus",""));
+        var old=new WorkModuleArchive.Observation(oldState,pkg,s.getLong("oldVersion",0),s.getLong("oldSize",0),
+            s.getString("oldSha",null),s.getBoolean("oldEnabled",false),s.getBoolean("oldCompatible",false));
+        if(oldState==WorkModuleArchive.InstalledStatus.UNREADABLE
+            || (oldState==WorkModuleArchive.InstalledStatus.EXACT && (old.version()<=0 || old.version()>=v
+                || !validSize(old.size()) || !digest(old.sha256()))))throw new IllegalStateException("Unbound baseline");
+        return new Attempt(id,uri,pkg,v,size,sha,Phase.valueOf(s.getString("phase","")),old,s.getBoolean("blocked",false));
+    }
+
+    private static void notifyResult(Context c,String uri,String result) {
+        MAIN.post(()->{
+            boolean last;
+            synchronized(LOCK) {
+                var s=state(c);
+                last=!s.contains("session") && uri.equals(s.getString("completedUri",""))
+                    && result.equals(s.getString("result",""));
+            }
+            var activity=visible.get();
+            if(last && activity!=null)activity.installStatus(result);
+        });
+    }
+
+    private static void finishLocked(Context c,String uri,String result,boolean block) {
+        if(!state(c).edit().clear().putString("result",result).putString("completedUri",uri)
+            .putBoolean("blocked",block).commit()) {
+            persistenceFault=true;
+            MAIN.post(()->{var a=visible.get();if(a!=null)a.installStatus(ERROR);});
+            return;
+        }
+        notifyResult(c,uri,result);
     }
 
     static void abandon(Context c,int id) {
@@ -45,17 +119,65 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
         catch(RuntimeException ignored){/* already abandoned or finished */}
     }
 
-    /** Recover an inactive session without starting any external UI. */
+    private static void queue(Context context,int id,String uri,PendingResult callback) {
+        Context c=context.getApplicationContext();
+        VERIFY.execute(()->{
+            try{reconcile(c,id,uri);}
+            finally{if(callback!=null)callback.finish();}
+        });
+    }
+
+    private static void reconcile(Context c,int id,String uri) {
+        Attempt attempt;
+        synchronized(LOCK) {
+            var s=state(c);
+            if(!s.contains("session") || id!=s.getInt("session",-1) || !uri.equals(s.getString("uri","")))return;
+            try{attempt=read(s);}
+            catch(RuntimeException invalid){finishLocked(c,uri,BLOCK,true);return;}
+        }
+        if(attempt.phase()!=Phase.SUCCESS && attempt.phase()!=Phase.CANCELLED) {
+            try{if(c.getPackageManager().getPackageInstaller().getSessionInfo(id)!=null)return;}
+            catch(RuntimeException unavailable){return;}
+        }
+        WorkModuleArchive.Observation now=WorkModuleArchive.observeInstalled(c,attempt.pkg());
+        boolean target=WorkModuleArchive.matchesTarget(now,attempt.pkg(),attempt.version(),attempt.size(),attempt.sha());
+        boolean unchanged=attempt.phase()==Phase.CANCELLED && WorkModuleArchive.sameBaseline(attempt.baseline(),now);
+        boolean verified=attempt.phase()!=Phase.CANCELLED && target;
+        synchronized(LOCK) {
+            var s=state(c);
+            if(id!=s.getInt("session",-1) || !uri.equals(s.getString("uri","")))return;
+            Attempt current;
+            try{current=read(s);}
+            catch(RuntimeException invalid){finishLocked(c,uri,BLOCK,true);return;}
+            if(!attempt.equals(current))return; // A newer observation owns its own queued check.
+            if(verified)finishLocked(c,uri,success(attempt.pkg(),attempt.version()),false);
+            else if(unchanged)finishLocked(c,uri,CANCEL,attempt.priorBlocked());
+            else finishLocked(c,uri,BLOCK,true);
+        }
+    }
+
+    /** Recover privately, without prompting or assuming the old version is still installed. */
     static void recover(Context c) {
-        var s=state(c);int id=s.getInt("session",-1);
-        if(id<0)return;
-        try {
-            if(c.getPackageManager().getPackageInstaller().getSessionInfo(id)!=null)return;
-            String pkg=s.getString("pkg","");
-            long v=s.getLong("version",0);
-            if(WorkModuleArchive.installedMatches(c,pkg,v))finish(c,success(pkg,v),false);
-            else finish(c,CANCEL);
-        } catch(RuntimeException e){finish(c,CANCEL);}
+        if(!WorkBuildFeatures.INSTALL_UI)return;
+        synchronized(LOCK) {
+            var s=state(c);
+            if(s.contains("session"))queue(c,s.getInt("session",-1),s.getString("uri",""),null);
+        }
+    }
+
+    static void commitUncertain(Context c,int id) {
+        synchronized(LOCK) {
+            var s=state(c);
+            if(id!=s.getInt("session",-1))return;
+            updatePhase(s,Phase.UNCERTAIN);
+            queue(c,id,s.getString("uri",""),null);
+        }
+    }
+
+    private static void updatePhase(SharedPreferences s,Phase phase) {
+        String current=s.getString("phase","");
+        if(Phase.SUCCESS.name().equals(current) || Phase.CANCELLED.name().equals(current))return;
+        if(!s.edit().putString("phase",phase.name()).commit())persistenceFault=true;
     }
 
     private static String success(String pkg,long v) {
@@ -65,22 +187,29 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
     @Override public void onReceive(Context c,Intent response) {
         if(!WorkBuildFeatures.INSTALL_UI || !ACTION.equals(response.getAction()))return;
         var s=state(c);
-        int id=s.getInt("session",-1);
-        if(id<0 || id!=response.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)
-           || response.getData()==null || !response.getData().toString().equals(s.getString("uri","")))return;
-        String pkg=s.getString("pkg","");
-        long v=s.getLong("version",0);
-        if(!WorkingOwnerState.M01.equals(pkg) || v<=0){abandon(c,id);finish(c,CANCEL);return;}
-        int status=response.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
-        if(status==PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            var activity=visible.get();
-            var confirmation=response.getParcelableExtra(Intent.EXTRA_INTENT,Intent.class);
-            if(activity!=null && confirmation!=null && activity.requestPlatformConsent(confirmation))return;
-            abandon(c,id);finish(c,CANCEL);return;
+        int id=response.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1);
+        var data=response.getData();
+        if(id<0 || data==null)return;
+        String uri=data.toString();
+        synchronized(LOCK) {
+            if(id!=s.getInt("session",-1) || !uri.equals(s.getString("uri","")))return;
+            if(!WorkingOwnerState.M01.equals(s.getString("pkg",""))) {
+                abandon(c,id);
+                finishLocked(c,uri,BLOCK,true);
+                return;
+            }
+            int status=response.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
+            if(status==PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                if(!Phase.ARMED.name().equals(s.getString("phase","")))return;
+                var activity=visible.get();
+                var confirmation=response.getParcelableExtra(Intent.EXTRA_INTENT,Intent.class);
+                if(activity!=null && confirmation!=null && activity.requestPlatformConsent(confirmation))return;
+                abandon(c,id);
+                updatePhase(s,Phase.UNCERTAIN);
+            } else if(status==PackageInstaller.STATUS_SUCCESS)updatePhase(s,Phase.SUCCESS);
+            else if(status==PackageInstaller.STATUS_FAILURE_ABORTED)updatePhase(s,Phase.CANCELLED);
+            else updatePhase(s,Phase.UNCERTAIN);
+            queue(c,id,uri,goAsync());
         }
-        if(status==PackageInstaller.STATUS_SUCCESS) {
-            if(WorkModuleArchive.installedMatches(c,pkg,v))finish(c,success(pkg,v),false);
-            else finish(c,"Модуль отключён: проверка после установки не пройдена.",true);
-        } else finish(c,CANCEL);
     }
 }

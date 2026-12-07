@@ -134,16 +134,27 @@ public final class WorkModuleInspectionActivity extends Activity {
             int id=-1;
             var manager=getPackageManager().getPackageInstaller();
             try(exact) {
+                long size=exact.size();
+                if(size<=0 || size>WorkModuleArchive.POST_INSTALL_MAX_BYTES) {
+                    runOnUiThread(()->installStatus("Размер APK превышает предел точной сверки. Установка не начата."));
+                    return;
+                }
+                String digest=exact.inspection().digest();
+                var baseline=WorkModuleArchive.observeInstalled(this,WorkingOwnerState.M01);
+                if(digest==null || baseline.status()==WorkModuleArchive.InstalledStatus.UNREADABLE) {
+                    runOnUiThread(()->installStatus("Не удалось точно сверить прежний APK. Установка не начата."));
+                    return;
+                }
                 var params=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 params.setAppPackageName(WorkingOwnerState.M01);
                 params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
-                params.setSize(exact.size());
+                params.setSize(size);
                 id=manager.createSession(params);
-                try(var session=manager.openSession(id);var out=session.openWrite("base.apk",0,exact.size())) {
+                try(var session=manager.openSession(id);var out=session.openWrite("base.apk",0,size)) {
                     exact.transfer(out);session.fsync(out);
                 }
                 int prepared=id;long version=exact.inspection().version();
-                runOnUiThread(()->commitPrepared(prepared,version));
+                runOnUiThread(()->commitPrepared(prepared,version,size,digest,baseline));
             } catch(java.io.IOException | RuntimeException e) {
                 if(id>=0)WorkModuleInstallResult.abandon(this,id);
                 runOnUiThread(()->installStatus(WorkModuleInstallResult.CANCEL));
@@ -151,19 +162,19 @@ public final class WorkModuleInspectionActivity extends Activity {
         });
     }
 
-    private void commitPrepared(int id,long version) {
+    private void commitPrepared(int id,long version,long size,String digest,WorkModuleArchive.Observation baseline) {
         if(!foreground || isFinishing() || isDestroyed() || !getPackageManager().canRequestPackageInstalls()) {
             WorkModuleInstallResult.abandon(this,id);installStatus(WorkModuleInstallResult.CANCEL);return;
         }
         PendingIntent reply=null;
         try(var session=getPackageManager().getPackageInstaller().openSession(id)) {
-            reply=WorkModuleInstallResult.arm(this,id,WorkingOwnerState.M01,version);
+            reply=WorkModuleInstallResult.arm(this,id,WorkingOwnerState.M01,version,size,digest,baseline);
             session.commit(reply.getIntentSender());
             show("Ожидаю системное подтверждение Android…");
         } catch(java.io.IOException | RuntimeException e) {
             if(reply!=null)reply.cancel();
             WorkModuleInstallResult.abandon(this,id);
-            if(reply!=null)WorkModuleInstallResult.finish(this,WorkModuleInstallResult.CANCEL);
+            if(reply!=null)WorkModuleInstallResult.commitUncertain(this,id);
             else installStatus(WorkModuleInstallResult.CANCEL);
         }
     }
