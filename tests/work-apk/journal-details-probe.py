@@ -1,6 +1,7 @@
 """One focused test of the owner-only details screen; disposable API 36."""
 import importlib.util
 import pathlib
+import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -36,8 +37,12 @@ def main(path):
         for role,pkg in pkgs.items():
             adb("install",str(path/(role+".apk")));installed.append(pkg)
         target=u.CORE+"/org.glukopapa.v4.lite.working.WorkJournalDetailsActivity"
-        response=adb("shell","am","start","-W","-n",target,check=False)
-        assert "not exported" in response or "Permission Denial" in response,response
+        # Android reports activity-security errors on stderr; the shared helper returns only stdout.
+        assert adb("shell","id","-u")=="2000","Requires unprivileged Android shell caller"
+        result=subprocess.run(["adb","shell","am","start","-W","-n",target],capture_output=True,text=True,timeout=45)
+        output=result.stdout+"\n"+result.stderr
+        assert "not exported" in output.lower() and "Permission Denial" in output,output
+        print("PASS Android denied the non-exported detail activity to the shell UID",flush=True)
         u.launch(u.CORE_ACTIVITY);u.click(u.CORE,"Создать локальный профиль")
         u.click(u.CORE,"Разрешить предложения еды")
         e.write_form("m02","FixtureDetailMeal","51","Граммы");e.approve()
