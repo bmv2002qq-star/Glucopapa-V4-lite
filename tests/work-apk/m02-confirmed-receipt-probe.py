@@ -35,16 +35,19 @@ def main(out):
             e.tap("core", label)
         u.launch(e.ACTS["m02"])
         e.expect("m02", "Подтверждение проходит в CORE.")
-        for label, value in (("Поле названия", "MealReceipt"), ("Поле количества", "37")):
+        e.tap("m02", "Состав тарелки")
+        for label, value in (("Название в составе 1", "MealReceipt"), ("Съедено в составе 1", "37")):
             e.tap("m02", label)
             adb("shell", "input", "text", value)
             e.expect("m02", value)
-        e.tap("m02", "Выбор единицы или типа")
+        e.tap("m02", "Единица состава 1")
         row = u.node(e.PKGS["m02"], "Граммы", True)
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", row.get("bounds", "")))
         if x1 >= x2 or y1 >= y2:
             raise AssertionError("Meal unit picker row has no bounds")
         adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+        e.tap("m02", "Внести состав")
+        e.expect("m02", "Состав тарелки: 1")
         e.tap("m02", "Сейчас")
         e.tap("m02", "Отправить на подтверждение")
         e.expect("m02", "Предложение отправлено. Откройте CORE и подтвердите факт.")
