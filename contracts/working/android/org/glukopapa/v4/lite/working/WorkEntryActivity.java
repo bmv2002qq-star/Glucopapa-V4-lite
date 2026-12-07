@@ -32,6 +32,9 @@ public abstract class WorkEntryActivity extends Activity {
     protected void addModuleControls(LinearLayout container) {}
     protected void moduleBusyChanged() {}
     protected boolean sourceSelected() { return false; }
+    protected FactCodec.Meal preparedMeal() {return null;}
+    protected final void clearEnteredAmount(){amount.setText("");}
+    protected final void resetEnteredTime(){at=null;timeLabel.setText("Укажите время факта.");}
     protected void clearSource() {}
     protected FactCodec.Meal mealFrom(String name,BigDecimal quantity,int picked) {
         var item=new FactCodec.MealLine("manual-row",name,"manual","v1",picked==1?FactCodec.Unit.G:FactCodec.Unit.ML,
@@ -48,8 +51,7 @@ public abstract class WorkEntryActivity extends Activity {
             || label.codePoints().anyMatch(ch->Character.isISOControl(ch)||Character.getType(ch)==Character.FORMAT)
             || selection<1 || selection>2)return false;
         clearSource();
-        amount.setText("");at=null;
-        timeLabel.setText("Укажите время факта.");
+        clearEnteredAmount();resetEnteredTime();
         replaceNameAndUnit(label.strip(),selection);
         return true;
     }
@@ -106,7 +108,7 @@ public abstract class WorkEntryActivity extends Activity {
         forget.setEnabled(available && !busy && pending!=null);
         send.setText(pending==null?"Отправить на подтверждение":"Повторить тот же запрос");
         name.setEnabled(pending==null && !busy && !sourceSelected());
-        amount.setEnabled(pending==null && !busy);
+        amount.setEnabled(pending==null && !busy && preparedMeal()==null);
         unit.setEnabled(pending==null && !busy && !sourceSelected());
         moduleBusyChanged();
     }
@@ -128,6 +130,9 @@ public abstract class WorkEntryActivity extends Activity {
         },now.getHour(),now.getMinute(),true).show(),now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show();
     }
     private Draft fromFields() {
+        if(at==null || at.isAfter(Instant.now()))throw new IllegalArgumentException("Missing fact time");
+        var plate=kind()==Kind.MEAL?preparedMeal():null;
+        if(plate!=null)return meal("local-owner",at,plate);
         String n=name.getText().toString().trim(), number=amount.getText().toString().trim().replace(',','.');
         int picked=unit.getSelectedItemPosition();
         if(n.isBlank() || n.length()>(kind()==Kind.MEAL?120:100) || !number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?") ||

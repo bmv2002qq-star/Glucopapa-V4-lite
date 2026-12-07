@@ -18,7 +18,8 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     private static final int FROM_PLAN=2747;
     private final java.util.concurrent.ExecutorService catalogExecutor=Executors.newSingleThreadExecutor();
     private ManualCatalog.Version selected;
-    private Button browse,add,manual,plan;
+    private Button browse,add,manual,plan,plate;
+    private FactCodec.Meal prepared;
     private AlertDialog catalogDialog;
     private long catalogGeneration;
     private boolean catalogVisible;
@@ -28,8 +29,10 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         var row=new LinearLayout(this);box.addView(row);
         browse=button(row,"Каталог еды",this::loadCatalog);
         add=button(row,"Новый продукт",()->edit(null));
-        plan=button(box,"План еды",()->startActivityForResult(new android.content.Intent(this,MealPlanActivity.class),FROM_PLAN));
-        manual=button(box,"Вернуться к ручному вводу",()->{selected=null;replaceNameAndUnit("",0);});
+        var modes=new LinearLayout(this);box.addView(modes);
+        plan=button(modes,"План еды",()->startActivityForResult(new android.content.Intent(this,MealPlanActivity.class),FROM_PLAN));
+        plate=button(modes,"Состав тарелки",this::openPlate);
+        manual=button(box,"Вернуться к ручному вводу",()->{clearSource();clearEnteredAmount();replaceNameAndUnit("",0);});
     }
     private Button button(LinearLayout row,String title,Runnable fn) {
         var b=new Button(this);b.setText(title);b.setOnClickListener(v->fn.run());row.addView(b);return b;
@@ -42,14 +45,25 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         if(prepareManualEntry(title,"G".equals(unit)?1:"ML".equals(unit)?2:0))
             setModuleMessage("Из плана взяты только название и единица. Укажите съеденное количество и время.");
     }
-    @Override protected boolean sourceSelected() { return selected!=null; }
-    @Override protected void clearSource() { selected=null; }
+    @Override protected boolean sourceSelected() {return selected!=null || prepared!=null;}
+    @Override protected FactCodec.Meal preparedMeal(){return prepared;}
+    @Override protected void clearSource() { selected=null;prepared=null; }
+    private void openPlate(){
+        if(!inputUnlocked())return;
+        show(ManualPlateDialog.build(this,prepared,meal->{
+            if(!inputUnlocked())return;
+            selected=null;prepared=meal;clearEnteredAmount();resetEnteredTime();
+            replaceNameAndUnit("Состав тарелки: "+meal.items().size(),0);
+            setModuleMessage("Состав внесён в форму. Укажите время и отправьте на подтверждение.");
+        }));
+    }
     @Override protected void moduleBusyChanged() {
         boolean okay=inputUnlocked();
         if(browse!=null)browse.setEnabled(okay);
+        if(plate!=null)plate.setEnabled(okay);
         if(add!=null)add.setEnabled(okay);
         if(manual!=null) {
-            manual.setVisibility(selected==null?android.view.View.GONE:android.view.View.VISIBLE);
+            manual.setVisibility(selected==null && prepared==null?android.view.View.GONE:android.view.View.VISIBLE);
             manual.setEnabled(okay);
         }
     }
@@ -131,7 +145,8 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     }
     private void choose(ManualCatalog.Version item) {
         if(!inputUnlocked())return;
-        selected=item;
+        if(prepared!=null)clearEnteredAmount();
+        prepared=null;selected=item;
         replaceNameAndUnit(item.displayName(),item.product().basis()==PortionLedger.Unit.G?1:2);
         setModuleMessage("Выбран продукт из каталога. Укажите съеденное количество и время.");
     }
