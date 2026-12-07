@@ -30,7 +30,11 @@ def unique(items):
 
 
 def expected_inventory(path,emulator):
-    inventory=json.loads(path.read_text(encoding="utf-8"),object_pairs_hook=unique)
+    return parse_inventory(path.read_text(encoding="utf-8"),emulator)
+
+
+def parse_inventory(raw,emulator):
+    inventory=json.loads(raw,object_pairs_hook=unique)
     if (not isinstance(inventory,dict) or set(inventory)!={"schema","scope","purpose","declaredSourceCommit","apk"}
         or inventory["schema"]!="glucopapa-v4-lite-apk-inventory-v1" or inventory["scope"]!="technical-identity-only"
         or inventory["purpose"]!=("qa-local" if emulator else "owner-approved-pins")
