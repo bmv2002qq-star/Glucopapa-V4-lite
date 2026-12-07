@@ -275,13 +275,15 @@ public abstract class WorkingJournalActivity extends Activity {
             nutrition.setText("");nutrition.setVisibility(View.GONE);return;
         }
         String message=value.tooMany()?"Итоги питания: выберите более короткий период."
-            :"Итоги записанного питания за период: углеводы "+nutrient(value.carbs(),"г")
-            +", белки "+nutrient(value.protein(),"г")+", жиры "+nutrient(value.fat(),"г")
-            +", энергия "+nutrient(value.energy(),"ккал")+".";
+            :"Итоги записанного питания за период: углеводы "+nutrient(value.carbs(),"г",value.missingCarbs(),value.meals(),"не указаны")
+            +", белки "+nutrient(value.protein(),"г",value.missingProtein(),value.meals(),"не указаны")+", жиры "+nutrient(value.fat(),"г",value.missingFat(),value.meals(),"не указаны")
+            +", энергия "+nutrient(value.energy(),"ккал",value.missingEnergy(),value.meals(),"не указана")+".";
         nutrition.setText(message);nutrition.setVisibility(View.VISIBLE);
     }
 
-    private static String nutrient(String value,String unit) { return value==null?"неизвестно":value.replace('.',',')+" "+unit; }
+    private static String nutrient(String value,String unit,int missing,int meals,String unset) {
+        return value==null ? unset+" в "+missing+" из "+meals+" записей" : value.replace('.',',')+" "+unit;
+    }
 
     private void show(WorkingJournalClient.Page page) {
         busy=false;

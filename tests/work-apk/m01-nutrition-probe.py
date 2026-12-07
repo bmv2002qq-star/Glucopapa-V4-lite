@@ -10,8 +10,8 @@ u = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(u)
 FIXTURE = "org.glukopapa.v4.lite.fixture.transfer"
 PREFIX = "Итоги записанного питания за период:"
-DAILY = PREFIX + " углеводы 3,75 г, белки 0 г, жиры неизвестно, энергия 30 ккал."
-MONTH = PREFIX + " углеводы 8,00 г, белки 1 г, жиры неизвестно, энергия 60 ккал."
+DAILY = PREFIX + " углеводы 3,75 г, белки 0 г, жиры не указаны в 1 из 2 записей, энергия 30 ккал."
+MONTH = PREFIX + " углеводы 8,00 г, белки 1 г, жиры не указаны в 1 из 3 записей, энергия 60 ккал."
 
 
 def no_totals():
@@ -22,7 +22,7 @@ def no_totals():
         raise AssertionError("M01 displayed nutrition outside the authorized visible period/filter")
 
 
-def main(folder):
+def main(folder, missing_count_only=False):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Requires a disposable API 36 emulator")
@@ -54,6 +54,8 @@ def main(folder):
         u.click(u.M01, "30 дней")
         u.node(u.M01, MONTH)
         print("PASS separate M01 shows bounded period totals, distinguishing known zero from missing", flush=True)
+        if missing_count_only:
+            return
         u.click(u.M01, "Только инъекции")
         u.node(u.M01, "Нет записей выбранного типа.")
         no_totals()
@@ -80,4 +82,7 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]))
+    args = sys.argv[1:]
+    if len(args) not in (1,2) or (len(args)==2 and args[1]!="--missing-count-only"):
+        raise SystemExit("Usage: m01-nutrition-probe.py ARTIFACTS [--missing-count-only]")
+    main(pathlib.Path(args[0]), len(args)==2)

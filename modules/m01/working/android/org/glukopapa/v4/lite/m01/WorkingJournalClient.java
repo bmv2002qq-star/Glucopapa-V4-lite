@@ -33,7 +33,8 @@ final class WorkingJournalClient {
         return request(context,target,profile,from,to,limit,cursor,false).page();
     }
 
-    record Totals(boolean tooMany,int meals,String carbs,String protein,String fat,String energy) {}
+    record Totals(boolean tooMany,int meals,String carbs,String protein,String fat,String energy,
+                  int missingCarbs,int missingProtein,int missingFat,int missingEnergy) {}
     record View(Page page,Totals totals) {
         static View empty(State state) { return new View(Page.empty(state),null); }
     }
@@ -82,7 +83,7 @@ final class WorkingJournalClient {
         try {
             Object limit=b.get("tooMany");
             if (!(limit instanceof Boolean limited)) return null;
-            if (limited) return b.keySet().equals(Set.of("tooMany")) ? new Totals(true,0,null,null,null,null) : null;
+            if (limited) return b.keySet().equals(Set.of("tooMany")) ? new Totals(true,0,null,null,null,null,0,0,0,0) : null;
             if (!b.keySet().equals(Set.of("tooMany","meals","totals","missing")) ||
                     !(b.get("meals") instanceof Integer meals) || meals<0 || meals>500) return null;
             var totals=b.getStringArray("totals");
@@ -93,7 +94,8 @@ final class WorkingJournalClient {
                 if (missing[i]<0 || missing[i]>meals || (missing[i]>0)!=(t==null) ||
                         (t!=null && (t.length()>40 || !t.matches("[0-9]+(?:[.][0-9]+)?")))) return null;
             }
-            return new Totals(false,meals,totals[0],totals[1],totals[2],totals[3]);
+            return new Totals(false,meals,totals[0],totals[1],totals[2],totals[3],
+                missing[0],missing[1],missing[2],missing[3]);
         } catch (IllegalArgumentException | ClassCastException | android.os.BadParcelableException e) {
             return null;
         }
