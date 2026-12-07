@@ -25,10 +25,13 @@ import org.glukopapa.v4.lite.source.XdripDisplayContract;
 public final class WorkSourceStatusActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new SynchronousQueue<>());
+    private static final long RECENT_STATUS_MS=20_000;
+    private static final String EXPIRED="Проверка устарела. Проверьте источник снова.";
     private static final String INITIAL="Проверка ещё не выполнена.";
     private boolean visible;
     private CancellationSignal current;
     private Runnable deadline;
+    private final Runnable expireRecent=()->expireRecent();
     private TextView result;
     private Button check;
 
@@ -53,11 +56,12 @@ public final class WorkSourceStatusActivity extends Activity {
         outer.addView(panel);setContentView(outer);panel.requestApplyInsets();
     }
     @Override protected void onStart(){super.onStart();visible=true;}
-    @Override protected void onStop(){visible=false;if(current!=null)cancel(current);result.setText(INITIAL);super.onStop();}
+    @Override protected void onStop(){visible=false;main.removeCallbacks(expireRecent);if(current!=null)cancel(current);result.setText(INITIAL);super.onStop();}
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 
     private void begin(){
         if(!visible || current!=null)return;
+        main.removeCallbacks(expireRecent);
         if(WorkXdripPin.SHA.isEmpty()){
             result.setText("Источник не настроен. Чтение не выполнялось.");return;
         }
@@ -74,11 +78,17 @@ public final class WorkSourceStatusActivity extends Activity {
                     state=AndroidDisplayStatus.check(getApplicationContext(),signal,"local-owner",pin,
                         Clock.systemUTC(),Duration.ofMinutes(10),new CgmIntake(Duration.ZERO)).state();
                 }catch(RuntimeException ignored){}
-                final var label=message(state);
-                main.post(()->{if(visible && current==signal && !isFinishing()){finish(signal);result.setText(label);}});
+                final var checked=state;
+                main.post(()->{
+                    if(!visible || current!=signal || isFinishing())return;
+                    finish(signal);result.setText(message(checked));
+                    if(checked==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY)
+                        main.postDelayed(expireRecent,RECENT_STATUS_MS);
+                });
             });
         }catch(RejectedExecutionException busy){finish(signal);result.setText("Предыдущий запрос ещё завершается.");}
     }
+    private void expireRecent(){if(visible && current==null && !isFinishing())result.setText(EXPIRED);}
     private void finish(CancellationSignal signal){
         if(current!=signal)return;
         current=null;main.removeCallbacks(deadline);deadline=null;check.setEnabled(true);
