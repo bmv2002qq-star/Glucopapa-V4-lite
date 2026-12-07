@@ -20,6 +20,14 @@ final class AndroidWorkingCaller {
             registry, operation, profile, api);
     }
 
+    /** Must run on the original Android Binder thread, before dispatch or clearCallingIdentity. */
+    static DeferredFactAuthorization captureForFactReview(Context context, WorkingIpcGate.RegistryStore registry,
+            DeferredFactAuthorization.OwnerState owner, WorkingFactIntake.Operation operation,String profile,int api) {
+        final int uid=Binder.getCallingUid();
+        final PackageManager pm=context.getPackageManager();
+        return DeferredFactAuthorization.capture(uid,Process.myUid(),operation,profile,api,u->observe(pm,u),registry,owner);
+    }
+
     private static WorkingIpcGate.Peer observe(PackageManager pm, int uid) {
         try {
             String[] names = pm.getPackagesForUid(uid);
