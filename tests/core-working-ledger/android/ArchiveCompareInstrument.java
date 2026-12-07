@@ -40,7 +40,11 @@ public final class ArchiveCompareInstrument extends Instrumentation {
                 var delta=helper.compare(candidate,p,phrase);
                 require(delta.preview().revision()==2 && delta.comparison().equals(new WorkingLedgerBackup.Comparison(1,1,1,0)),
                     "Exact common, incoming-only and current-only counts expected");
-                require(before.equals(ledger.head(p))&&Arrays.equals(candidate,expected),"Comparison changed current journal or archive");
+                try(var review=restore.prepare(candidate,p,phrase)){
+                    require(review.current().equals(before) && delta.comparison().equals(review.difference()),
+                        "Restore review did not bind exact journal differences");
+                }
+                require(before.equals(ledger.head(p))&&Arrays.equals(candidate,expected),"Preview changed current journal or archive");
                 var same=helper.compare(helper.create(p,phrase),p,phrase);
                 require(same.comparison().equals(new WorkingLedgerBackup.Comparison(2,0,0,0)),"Self comparison is not exact");
             }

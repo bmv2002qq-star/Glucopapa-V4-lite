@@ -253,6 +253,12 @@ public final class WorkBackupActivity extends Activity {
             +"зашифрованный оригинал внутри CORE под той же фразой.");
         box.addView(warning);
         var range=new TextView(this);range.setText(period(source));box.addView(range);
+        var delta=session.review().difference();
+        var impact=new TextView(this);
+        impact.setText(delta==null?"Точные различия не удалось определить.":
+            "При замене: только в текущем журнале "+delta.onlyInJournal()+", только в копии "+delta.onlyInArchive()
+            +", совпадают "+delta.same()+", различаются "+delta.different()+".");
+        box.addView(impact);
         var key=password(box,"Фраза для восстановления");
         var hint=new TextView(this);box.addView(hint);
         var dlg=new AlertDialog.Builder(this).setTitle("Подтвердить замену журнала").setView(box)

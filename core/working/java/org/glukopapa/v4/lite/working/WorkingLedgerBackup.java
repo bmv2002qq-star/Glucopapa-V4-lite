@@ -16,7 +16,10 @@ final class WorkingLedgerBackup {
     record Preview(long epoch,long revision,long meals,long injections,Instant oldest,Instant latest) {}
     record ArchivedFact(String id,String owner,String kind,String request,String digest,long epoch,long revision,
                         String occurred,String confirmed,String linked,byte[] payload) {}
-    record Material(Preview preview,List<ArchivedFact> facts) { Material { facts=List.copyOf(facts); } }
+    record Material(Preview preview,List<ArchivedFact> facts) implements AutoCloseable {
+        Material { facts=List.copyOf(facts); }
+        @Override public void close(){for(var f:facts)Arrays.fill(f.payload(),(byte)0);}
+    }
     private final Path privateDir;
     private final CoreFactLedger ledger;
     WorkingLedgerBackup(Context c,CoreFactLedger ledger) throws IOException {
@@ -59,8 +62,11 @@ final class WorkingLedgerBackup {
 
     Material material(byte[] packed,String owner,char[] phrase) throws IOException {
         var collected=new ArrayList<ArchivedFact>();
-        Preview p=load(packed,owner,phrase,collected);
-        return new Material(p,collected);
+        boolean ready=false;
+        try{
+            var result=new Material(load(packed,owner,phrase,collected),collected);
+            ready=true;return result;
+        }finally{if(!ready)for(var f:collected)Arrays.fill(f.payload(),(byte)0);}
     }
 
     record Comparison(long same,long onlyInArchive,long onlyInJournal,long different) {}

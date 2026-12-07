@@ -26,14 +26,16 @@ final class WorkingLedgerRestore {
         private final String profile;
         private final CoreFactLedger.Head live;
         private final WorkingLedgerBackup.Preview archived;
+        private final WorkingLedgerBackup.Comparison difference;
         private final long deadline;
         private byte[] packed;
         private Review(WorkingLedgerRestore owner,String profile,CoreFactLedger.Head live,
-                WorkingLedgerBackup.Preview archived,long deadline,byte[] packed) {
-            this.owner=owner;this.profile=profile;this.live=live;this.archived=archived;this.deadline=deadline;this.packed=packed;
+                WorkingLedgerBackup.Preview archived,WorkingLedgerBackup.Comparison difference,long deadline,byte[] packed) {
+            this.owner=owner;this.profile=profile;this.live=live;this.archived=archived;this.difference=difference;this.deadline=deadline;this.packed=packed;
         }
         WorkingLedgerBackup.Preview source() { return archived; }
         CoreFactLedger.Head current() { return live; }
+        WorkingLedgerBackup.Comparison difference() { return difference; }
         private synchronized byte[] take(WorkingLedgerRestore claimant) throws IOException {
             if(owner!=claimant || packed==null || SystemClock.elapsedRealtime()>=deadline) throw new IOException("Review expired");
             var result=packed;packed=null;return result;
@@ -58,9 +60,10 @@ final class WorkingLedgerRestore {
         try {
             var start=ledger.head(profile);
             if(start==null) throw new IOException("Local owned profile required");
-            var meta=backup.preview(stable,profile,password);
+            var checked=backup.compare(stable,profile,password);
             if(!matches(start,ledger.head(profile))) throw new IOException("Working journal changed while reviewing");
-            retained=true;return new Review(this,profile,start,meta,SystemClock.elapsedRealtime()+LIFETIME,stable);
+            retained=true;return new Review(this,profile,start,checked.preview(),checked.comparison(),
+                SystemClock.elapsedRealtime()+LIFETIME,stable);
         } finally { if(!retained)Arrays.fill(stable,(byte)0); }
     }
 
@@ -71,33 +74,34 @@ final class WorkingLedgerRestore {
         synchronized(LOCK) {
             try {
                 if(!matches(review.live,ledger.head(review.profile))) throw new IOException("Review is stale");
-                var source=backup.material(archive,review.profile,password);
-                if(!source.preview().equals(review.archived) || source.facts().size()!=review.archived.revision())
-                    throw new IOException("Source changed");
-                long high=Math.max(review.live.epoch(),review.archived.epoch());
-                if(high>=CoreFactLedger.MAX_SAFE) throw new IOException("Epoch limit");
-                long epoch=high+1;
-                var path=protectOriginal(review,password);
-                var live=ledger.getWritableDatabase();
-                live.beginTransaction();
-                try {
-                    if(!matches(review.live,headInTransaction(live,review.profile))) throw new IOException("Review is stale");
-                    var sql=triggers(live);
-                    for(String name:TRIGGERS)live.execSQL("DROP TRIGGER "+name);
-                    if(live.delete("core_fact","profile_id=?",new String[]{review.profile})!=review.live.revision())
-                        throw new IOException("Original facts changed");
-                    for(var fact:source.facts()) append(live,review.profile,fact);
-                    var head=new ContentValues();head.put("epoch",epoch);head.put("revision",review.archived.revision());
-                    if(live.update("core_profile",head,"profile_id=?",new String[]{review.profile})!=1)
-                        throw new IOException("Profile missing");
-                    for(String definition:sql)live.execSQL(definition);
-                    try(var bad=live.rawQuery("PRAGMA foreign_key_check",null)) {
-                        if(bad.moveToFirst())throw new IOException("Unverified restored links");
-                    }
-                    live.setTransactionSuccessful();
-                } catch(android.database.sqlite.SQLiteException e) { throw new IOException("Restore rolled back",e); }
-                finally {live.endTransaction();}
-                return new Result(review.archived.revision(),epoch,path.getFileName().toString());
+                try(var source=backup.material(archive,review.profile,password)){
+                    if(!source.preview().equals(review.archived) || source.facts().size()!=review.archived.revision())
+                        throw new IOException("Source changed");
+                    long high=Math.max(review.live.epoch(),review.archived.epoch());
+                    if(high>=CoreFactLedger.MAX_SAFE) throw new IOException("Epoch limit");
+                    long epoch=high+1;
+                    var path=protectOriginal(review,password);
+                    var live=ledger.getWritableDatabase();
+                    live.beginTransaction();
+                    try {
+                        if(!matches(review.live,headInTransaction(live,review.profile))) throw new IOException("Review is stale");
+                        var sql=triggers(live);
+                        for(String name:TRIGGERS)live.execSQL("DROP TRIGGER "+name);
+                        if(live.delete("core_fact","profile_id=?",new String[]{review.profile})!=review.live.revision())
+                            throw new IOException("Original facts changed");
+                        for(var fact:source.facts()) append(live,review.profile,fact);
+                        var head=new ContentValues();head.put("epoch",epoch);head.put("revision",review.archived.revision());
+                        if(live.update("core_profile",head,"profile_id=?",new String[]{review.profile})!=1)
+                            throw new IOException("Profile missing");
+                        for(String definition:sql)live.execSQL(definition);
+                        try(var bad=live.rawQuery("PRAGMA foreign_key_check",null)) {
+                            if(bad.moveToFirst())throw new IOException("Unverified restored links");
+                        }
+                        live.setTransactionSuccessful();
+                    } catch(android.database.sqlite.SQLiteException e) { throw new IOException("Restore rolled back",e); }
+                    finally {live.endTransaction();}
+                    return new Result(review.archived.revision(),epoch,path.getFileName().toString());
+                }
             } finally { Arrays.fill(archive,(byte)0); }
         }
     }
