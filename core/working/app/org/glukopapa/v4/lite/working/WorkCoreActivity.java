@@ -60,6 +60,9 @@ public final class WorkCoreActivity extends Activity {
                 if(owner.ready())startActivity(new Intent(this,WorkModuleInspectionActivity.class));
             });
         }
+        button(panel,"Подробности записей",()->{
+            if(owner.ready())startActivity(new Intent(this,WorkJournalDetailsActivity.class));
+        });
         var scroll=new android.widget.ScrollView(this);
         scroll.addView(panel);
         setContentView(scroll);

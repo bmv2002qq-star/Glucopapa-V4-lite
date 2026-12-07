@@ -25,5 +25,6 @@
         <activity android:name="org.glukopapa.v4.lite.working.WorkBackupActivity" android:exported="false"/>
         <activity android:name="org.glukopapa.v4.lite.working.WorkModuleInspectionActivity" android:exported="false"/>
         <receiver android:name="org.glukopapa.v4.lite.working.WorkModuleInstallResult" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.WorkJournalDetailsActivity" android:exported="false"/>
     </application>
 </manifest>
