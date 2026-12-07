@@ -14,6 +14,9 @@ import java.util.Objects;
 /** Export/preview only. A verified archive is not permission to restore or mutate a working ledger. */
 final class WorkingLedgerBackup {
     record Preview(long epoch,long revision,long meals,long injections) {}
+    record ArchivedFact(String id,String owner,String kind,String request,String digest,long epoch,long revision,
+                        String occurred,String confirmed,String linked,byte[] payload) {}
+    record Material(Preview preview,List<ArchivedFact> facts) { Material { facts=List.copyOf(facts); } }
     private final Path privateDir;
     private final CoreFactLedger ledger;
     WorkingLedgerBackup(Context c,CoreFactLedger ledger) throws IOException {
@@ -36,7 +39,7 @@ final class WorkingLedgerBackup {
             try(var in=Files.newInputStream(raw)) { bytes=in.readNBytes(WorkingBackupEnvelope.MAX_PLAIN+1); }
             try {
                 if(bytes.length==0 || bytes.length>WorkingBackupEnvelope.MAX_PLAIN) throw new IOException("Copy size");
-                inspect(raw,owner,expected);
+                inspect(raw,owner,expected,null);
                 return WorkingBackupEnvelope.pack(bytes,passphrase);
             } finally { Arrays.fill(bytes,(byte)0); }
         } catch(android.database.sqlite.SQLiteException e) { throw new IOException("Could not create validated journal snapshot",e); }
@@ -44,20 +47,30 @@ final class WorkingLedgerBackup {
     }
 
     Preview preview(byte[] packed,String owner,char[] passphrase) throws IOException {
+        return load(packed,owner,passphrase,null);
+    }
+
+    Material material(byte[] packed,String owner,char[] phrase) throws IOException {
+        var collected=new ArrayList<ArchivedFact>();
+        Preview p=load(packed,owner,phrase,collected);
+        return new Material(p,collected);
+    }
+
+    private Preview load(byte[] packed,String owner,char[] passphrase,List<ArchivedFact> collected) throws IOException {
         checkedProfile(owner);
         byte[] data=WorkingBackupEnvelope.unpack(packed,passphrase);
         Path raw=null;
         try {
             raw=Files.createTempFile(privateDir,"preview-",".sqlite");
             Files.write(raw,data);
-            return inspect(raw,owner,schema(ledger.getReadableDatabase()));
+            return inspect(raw,owner,schema(ledger.getReadableDatabase()),collected);
         } finally {
             Arrays.fill(data,(byte)0);
             if(raw!=null) cleanup(raw);
         }
     }
 
-    private static Preview inspect(Path file,String owner,List<String> expect) throws IOException {
+    private static Preview inspect(Path file,String owner,List<String> expect,List<ArchivedFact> collected) throws IOException {
         try(var db=SQLiteDatabase.openDatabase(file.toString(),null,
                 SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
             if(db.getVersion()!=1 || !schema(db).equals(expect)) throw new IOException("Unsupported journal schema");
@@ -75,13 +88,13 @@ final class WorkingLedgerBackup {
                     throw new IOException("Ambiguous journal scope");
             }
             long total=0,meals=0,injections=0;
-            try(var c=db.rawQuery("SELECT f.owner,f.epoch,f.request_id,f.revision,f.kind,f.occurred_at_utc,f.confirmed_at_utc,f.meal_fact_id,f.payload,f.request_digest,m.kind,f.fact_id"
+            try(var c=db.rawQuery("SELECT f.owner,f.epoch,f.request_id,f.revision,f.kind,f.occurred_at_utc,f.confirmed_at_utc,f.meal_fact_id,f.payload,f.request_digest,m.kind,f.fact_id,m.revision"
                 +" FROM core_fact f LEFT JOIN core_fact m ON m.profile_id=f.profile_id AND m.fact_id=f.meal_fact_id"
                 +" WHERE f.profile_id=? ORDER BY f.revision",new String[]{owner})) {
                 while(c.moveToNext()) {
                     String role=c.getString(0),request=c.getString(2),link=c.getString(7), id=c.getString(11);
                     if(id==null || !id.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}") ||
-                       c.getLong(1)>epoch || c.getLong(3)!=++total || (link!=null && !"MEAL".equals(c.getString(10))))
+                       c.getLong(1)>epoch || c.getLong(3)!=++total || (link!=null && (!"MEAL".equals(c.getString(10)) || c.getLong(12)>=total)))
                         throw new IOException("Invalid fact revision or link");
                     var kind=CoreFactLedger.Kind.valueOf(c.getString(4));
                     byte[] raw=c.getBlob(8);
@@ -96,7 +109,10 @@ final class WorkingLedgerBackup {
                     }
                     var cmd=new CoreFactLedger.Command(new CoreFactLedger.Scope(owner,role,c.getLong(1),request),kind,
                         Instant.parse(c.getString(5)),Instant.parse(c.getString(6)),link,raw);
-                    if(!CoreFactLedger.digest(cmd).equals(c.getString(9))) throw new IOException("Receipt digest mismatch");
+                    String receipt=c.getString(9);
+                    if(!CoreFactLedger.digest(cmd).equals(receipt)) throw new IOException("Receipt digest mismatch");
+                    if(collected!=null) collected.add(new ArchivedFact(id,role,kind.name(),request,receipt,c.getLong(1),
+                        total,c.getString(5),c.getString(6),link,raw));
                 }
             }
             if(total!=revision) throw new IOException("Incomplete journal revision");
