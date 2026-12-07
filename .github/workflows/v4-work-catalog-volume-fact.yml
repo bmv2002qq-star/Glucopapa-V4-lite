@@ -41,7 +41,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 catalog portion preview or recorded fact
         env:
-          V4_PREVIEW_ONLY: ${{ startsWith(github.event.head_commit.message, 'ci: preview only (WORK-153)') }}
+          V4_PREVIEW_ONLY: "${{ startsWith(github.event.head_commit.message, 'ci: preview only (WORK-153)') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
