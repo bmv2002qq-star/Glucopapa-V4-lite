@@ -10,7 +10,7 @@ public final class WorkJournalProvider extends WorkingJournalContentPort {
     private WorkingJournalPort current;
     @Override public boolean onCreate() {
         var context=getContext();
-        if (context==null || !"org.glukopapa.v4.lite.core".equals(context.getPackageName())) return false;
+        if (context==null || !"org.glukopapa.v4.lite.core".equals(context.getPackageName()) || !WorkLedgerMode.canStart(context)) return false;
         owner=new WorkingOwnerState(context);
         ledger=new CoreFactLedger(context);
         return true;

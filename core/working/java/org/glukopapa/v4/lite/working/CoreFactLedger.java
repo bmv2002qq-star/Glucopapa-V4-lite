@@ -23,11 +23,19 @@ final class CoreFactLedger extends SQLiteOpenHelper {
     static final long MAX_SAFE = 9_007_199_254_740_991L;
     private final Context context;
     private final TrialMigration migration;
-    private static volatile TrialMigration trial;
+    private final boolean existingV1Upgrade;
+    private record LedgerMode(TrialMigration migration,boolean existingV1Upgrade){}
+    private static volatile LedgerMode mode;
     interface TrialMigration {void upgrade(Context c,SQLiteDatabase db)throws IOException;}
-    static synchronized void registerIsolatedV2(TrialMigration m) {
-        if(trial!=null)throw new IllegalStateException("Trial migration already selected");
-        trial=java.util.Objects.requireNonNull(m);
+    static synchronized void registerIsolatedV2(TrialMigration m) {register(m,true);}
+    static synchronized void registerFreshFunctionalV2(TrialMigration m) {register(m,false);}
+    static boolean allowAuxiliaryV1Upgrade() {
+        var selected=mode;
+        return selected==null || selected.existingV1Upgrade();
+    }
+    private static void register(TrialMigration migration,boolean existingV1Upgrade) {
+        if(mode!=null)throw new IllegalStateException("Journal mode already selected");
+        mode=new LedgerMode(java.util.Objects.requireNonNull(migration),existingV1Upgrade);
     }
     enum Kind { MEAL, INJECTION }
     enum Status { COMMITTED, NOT_FOUND, PROFILE_ABSENT, STALE_EPOCH, CONFLICT, INVALID_MEAL_LINK }
@@ -56,10 +64,12 @@ final class CoreFactLedger extends SQLiteOpenHelper {
         }
         @Override public byte[] payload() { return payload.clone(); }
     }
-    CoreFactLedger(Context c) {this(c,trial);}
-    private CoreFactLedger(Context c,TrialMigration migration) {
-        super(c.getApplicationContext(), DB, null, migration==null?1:2);
-        context=c.getApplicationContext();this.migration=migration;
+    CoreFactLedger(Context c) {this(c,mode);}
+    private CoreFactLedger(Context c,LedgerMode selected) {
+        super(c.getApplicationContext(), DB, null, selected==null?1:2);
+        context=c.getApplicationContext();
+        migration=selected==null?null:selected.migration();
+        existingV1Upgrade=selected!=null && selected.existingV1Upgrade();
     }
     @Override public void onConfigure(SQLiteDatabase d) { d.setForeignKeyConstraintsEnabled(true); }
     @Override public void onCreate(SQLiteDatabase d) {
@@ -73,7 +83,7 @@ final class CoreFactLedger extends SQLiteOpenHelper {
         } catch (IOException e) { throw new IllegalStateException("Working ledger schema unavailable", e); }
     }
     @Override public void onUpgrade(SQLiteDatabase d, int oldVersion, int newVersion) {
-        if(migration==null || oldVersion!=1 || newVersion!=2)
+        if(migration==null || !existingV1Upgrade || oldVersion!=1 || newVersion!=2)
             throw new IllegalStateException("No approved working ledger migration");
         try{migration.upgrade(context,d);}
         catch(IOException e){throw new IllegalStateException("Trial ledger migration unavailable",e);}

@@ -14,6 +14,7 @@ public final class WorkFactStageProvider extends WorkingFactProposalProvider {
         var c=getContext();
         if(c==null || !c.getPackageName().equals("org.glukopapa.v4.lite.core")) return false;
         owner=new WorkingOwnerState(c);
+        if(!WorkLedgerMode.canStart(c))return false;
         ledger=new CoreFactLedger(c);
         queue=new WorkingFactReviewInbox(new ConfirmedFactWriter(ledger),Instant::now,SystemClock::elapsedRealtime);
         local=this;

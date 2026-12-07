@@ -9,7 +9,8 @@ import android.os.Bundle;
 /** Authenticated same-role read only. No fact content and no listing. */
 public final class WorkFactReceiptProvider extends ContentProvider {
     @Override public boolean onCreate() {
-        return getContext()!=null && "org.glukopapa.v4.lite.core".equals(getContext().getPackageName());
+        return getContext()!=null && "org.glukopapa.v4.lite.core".equals(getContext().getPackageName())
+            && WorkLedgerMode.canStart(getContext());
     }
     @Override public Bundle call(String method,String arg,Bundle input) {
         var reply=new Bundle();

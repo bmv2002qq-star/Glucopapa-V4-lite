@@ -13,6 +13,8 @@ install_probe="${WORK_INSTALL_UI_PROBE:-false}"
 if [[ "$install_probe" == true ]]; then update_probe=true; fi
 ledger_trial="${WORK_LEDGER_V2_TRIAL:-false}"
 [[ "$ledger_trial" == false || "$ledger_trial" == true ]]
+ledger_functional="${WORK_LEDGER_V2_FUNCTIONAL:-false}"
+[[ "$ledger_functional" == false || "$ledger_functional" == true ]]
 # The ordinary owner builder already rejects any non-false value of this probe flag.
 bound_v1_mode="${WORK_V1_BOUND_PROBE:-false}"
 case "$bound_v1_mode" in
@@ -31,6 +33,13 @@ bound_attempts=false
 if [[ "$ledger_trial" == true || "$bound_v1_probe" == true ]]; then bound_attempts=true; fi
 if [[ "$ledger_trial" == true ]]; then
   [[ "$component" == core && "$restore_probe" == false && "$update_probe" == false && "$install_probe" == false ]]
+fi
+if [[ "$ledger_functional" == true ]]; then
+  if [[ "$component" != core || "$ledger_trial" != false || "$bound_v1_probe" != false ||
+        "$restore_probe" != false || "$update_probe" != false || "$install_probe" != false ]]; then
+    echo "Functional V2 is CORE-only and cannot be combined with trial, restore, or installer modes." >&2
+    exit 2
+  fi
 fi
 case "$component" in
   core|m01|pair) ;;
@@ -132,6 +141,9 @@ JAVA
 package org.glukopapa.v4.lite.working;
 final class WorkLedgerMode {
     static final boolean V2 = true;
+    static final boolean FILES = true;
+    static boolean functional(){return false;}
+    static boolean canStart(android.content.Context c){return true;}
     static WorkingJournalReader reader(CoreFactLedger ledger,java.util.function.Supplier<String> owner) {
         return new WorkingJournalReader(ledger,new WorkingCorrectionJournalProjection(owner));
     }
@@ -152,8 +164,56 @@ final class WorkLedgerMode {
     }
 }
 JAVA
+  elif [[ "$ledger_functional" == true ]]; then
+    core_manifest="$t/FunctionalLedgerManifest.xml"
+    sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.functionalLedgerV2" android:value="true"/>' \
+      -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkCoreV2DetailsActivity" android:exported="false"/>' \
+      core/working/AndroidManifest.xml > "$core_manifest"
+    core_assets="$t/functional-v2-assets"
+    mkdir "$core_assets"
+    cp core/working/assets/* core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$core_assets/"
+    trial_sources=(core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java
+      core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrection{Migration,Preview,Writer,Projection,JournalProjection}.java
+      core/working/correction/org/glukopapa/v4/lite/working/WorkingV2DetailActivity.java
+      "$t/WorkCoreV2DetailsActivity.java")
+    cat > "$t/WorkCoreV2DetailsActivity.java" <<'JAVA'
+package org.glukopapa.v4.lite.working;
+public final class WorkCoreV2DetailsActivity extends WorkingV2DetailActivity {
+    @Override protected boolean allowedPackage(){
+        return WorkLedgerMode.canStart(this) && "org.glukopapa.v4.lite.core".equals(getPackageName());
+    }
+    @Override protected boolean runtimeAllowed(){
+        return android.os.Build.VERSION.SDK_INT==36 && WorkLedgerMode.canStart(this);
+    }
+    @Override protected boolean activeOwner(){return WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready();}
+}
+JAVA
+    cat > "$t/WorkLedgerMode.java" <<'JAVA'
+package org.glukopapa.v4.lite.working;
+final class WorkLedgerMode {
+    static final boolean V2=true;
+    static final boolean FILES=false;
+    static boolean functional(){return true;}
+    static boolean canStart(android.content.Context c){return WorkFunctionalLedgerGate.canStart(c);}
+    static WorkingJournalReader reader(CoreFactLedger ledger,java.util.function.Supplier<String> owner){
+        return new WorkingJournalReader(ledger,new WorkingCorrectionJournalProjection(owner));
+    }
+    static void attach(android.content.Context c){
+        if(!WorkFunctionalLedgerGate.prepare(c))return;
+        CoreFactLedger.registerFreshFunctionalV2((context,db)->{
+            try(var sql=context.getAssets().open(WorkingCorrectionMigration.ASSET)){
+                WorkingCorrectionMigration.apply(db,sql);
+            }
+        });
+    }
+    static void openFiles(android.app.Activity a){}
+    static void openCorrections(android.app.Activity a){
+        if(canStart(a))a.startActivity(new android.content.Intent(a,WorkCoreV2DetailsActivity.class));
+    }
+}
+JAVA
   else
-    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openCorrections(android.app.Activity a){} }' > "$t/WorkLedgerMode.java"
+    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static final boolean FILES=false; static boolean functional(){return false;} static boolean canStart(android.content.Context c){return true;} static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openCorrections(android.app.Activity a){} }' > "$t/WorkLedgerMode.java"
   fi
   if [[ "$bound_v1_probe" == true ]]; then
     core_manifest="$t/BoundV1ProbeManifest.xml"

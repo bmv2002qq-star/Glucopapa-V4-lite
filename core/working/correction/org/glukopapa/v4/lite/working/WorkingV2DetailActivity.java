@@ -45,8 +45,7 @@ public class WorkingV2DetailActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        if(!allowedPackage() || !"ranchu".equals(android.os.Build.HARDWARE)
-            || android.os.Build.VERSION.SDK_INT!=36){finish();return;}
+        if(!allowedPackage() || !runtimeAllowed()){finish();return;}
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
@@ -101,6 +100,9 @@ public class WorkingV2DetailActivity extends Activity {
     }
     @Override protected void onDestroy(){if(store!=null)store.close();super.onDestroy();}
 
+    protected boolean runtimeAllowed(){
+        return "ranchu".equals(android.os.Build.HARDWARE) && android.os.Build.VERSION.SDK_INT==36;
+    }
     protected boolean allowedPackage(){return TRIAL.equals(getPackageName());}
     protected boolean activeOwner(){return true;} // isolated fixture; real module trial verifies stored owner readiness
     private String allowedProfile() {
@@ -318,7 +320,7 @@ public class WorkingV2DetailActivity extends Activity {
         @Override public void onConfigure(SQLiteDatabase d){d.setForeignKeyConstraintsEnabled(true);}
         @Override public void onCreate(SQLiteDatabase d){throw new IllegalStateException("No existing trial journal");}
         @Override public void onUpgrade(SQLiteDatabase db,int from,int to){
-            if(from!=1 || to!=2)throw new IllegalStateException("Migration not approved");
+            if(from!=1 || to!=2 || !CoreFactLedger.allowAuxiliaryV1Upgrade())throw new IllegalStateException("Migration not approved");
             try(var sql=context.getAssets().open(WorkingCorrectionMigration.ASSET)){WorkingCorrectionMigration.apply(db,sql);}
             catch(IOException e){throw new IllegalStateException("Migration unavailable",e);}
         }

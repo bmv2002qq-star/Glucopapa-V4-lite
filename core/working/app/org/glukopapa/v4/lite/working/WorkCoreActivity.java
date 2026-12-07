@@ -20,6 +20,13 @@ public final class WorkCoreActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(!WorkLedgerMode.canStart(this)){
+            var blocked=new TextView(this);
+            blocked.setText("Техническая сборка требует Android 16 и чистый профиль. Существующий журнал не изменён.");
+            blocked.setPadding(24,72,24,24);
+            setContentView(blocked);
+            return;
+        }
         owner=new WorkingOwnerState(this);
         var panel=new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -55,9 +62,9 @@ public final class WorkCoreActivity extends Activity {
         mealAccess=button(panel,"Разрешить предложения еды",()->toggleRecord(ConfirmedFactWriter.Role.M02));
         injectionAccess=button(panel,"Разрешить предложения инъекций",()->toggleRecord(ConfirmedFactWriter.Role.M03));
         reviewButton=button(panel,"Проверить предложение",this::review);
-        backup=button(panel,WorkLedgerMode.V2?"Копия журнала V2":"Копия журнала",()->{
+        if(!WorkLedgerMode.functional())backup=button(panel,WorkLedgerMode.FILES?"Копия журнала V2":"Копия журнала",()->{
             if(!owner.ready())return;
-            if(WorkLedgerMode.V2)WorkLedgerMode.openFiles(this);
+            if(WorkLedgerMode.FILES)WorkLedgerMode.openFiles(this);
             else startActivity(new Intent(this,WorkBackupActivity.class));
         });
         if(WorkBuildFeatures.UPDATE_UI) {
@@ -68,7 +75,7 @@ public final class WorkCoreActivity extends Activity {
         button(panel,"Подробности записей",()->{
             if(owner.ready())startActivity(new Intent(this,WorkJournalDetailsActivity.class));
         });
-        if(WorkLedgerMode.V2)button(panel,"Журнал V2: поправки",()->{
+        if(WorkLedgerMode.V2)button(panel,WorkLedgerMode.functional()?"Журнал: поправки":"Журнал V2: поправки",()->{
             if(owner.ready())WorkLedgerMode.openCorrections(this);
         });
         if(WorkLedgerMode.V2){
@@ -86,13 +93,15 @@ public final class WorkCoreActivity extends Activity {
         var b=new Button(this);b.setText(text);b.setOnClickListener(v->action.run());parent.addView(b);return b;
     }
     private void refresh() {
+        if(owner==null)return;
         boolean ready=owner.ready(), enabled=owner.enabled();
         status.setText(!ready?"Локальный профиль не создан.":enabled?"Доступ к журналу разрешён.":"Доступ к журналу отключён.");
-        profile.setEnabled(!ready);access.setEnabled(ready);backup.setEnabled(ready);
+        profile.setEnabled(!ready);access.setEnabled(ready);if(backup!=null)backup.setEnabled(ready);
         boolean freezeLegacy=false;
         if(WorkLedgerMode.V2){
             if(ready)try(var ledger=new CoreFactLedger(this)){
-                trialSchema.setText("Испытательная схема журнала: "+ledger.getReadableDatabase().getVersion());
+                trialSchema.setText((WorkLedgerMode.functional()?"Техническая схема журнала: ":"Испытательная схема журнала: ")
+                    +ledger.getReadableDatabase().getVersion());
                 var head=ledger.head(WorkingOwnerState.PROFILE);
                 freezeLegacy=head==null || head.epoch()!=0;
             }catch(RuntimeException unavailable){
