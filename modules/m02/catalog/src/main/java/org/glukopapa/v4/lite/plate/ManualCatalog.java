@@ -43,7 +43,8 @@ public final class ManualCatalog {
         if(n.compareTo(new BigDecimal("1000000"))>0)throw new IllegalArgumentException("Number format limit");
         return n;
     }
-    private Version build(String id,long revision,ManualEntry e){
+    public static Version materializeVersion(String profile,String id,long revision,ManualEntry e){
+        identifier(profile);identifier(id);
         Objects.requireNonNull(e);
         if(revision<1||revision>9007199254740991L)throw new IllegalStateException("Revision limit");
         var n=new Nutrients(parseNutrient(e.carbs()),parseNutrient(e.protein()),parseNutrient(e.fat()),parseNutrient(e.kcal()));
@@ -54,12 +55,12 @@ public final class ManualCatalog {
     public synchronized Version create(String id,ManualEntry e){
         identifier(id);
         if(current.containsKey(id))throw new IllegalStateException("Product ID already exists");
-        Version v=build(id,1,e);current.put(id,v);history.put(new Key(id,1),v);return v;
+        Version v=materializeVersion(profile,id,1,e);current.put(id,v);history.put(new Key(id,1),v);return v;
     }
     public synchronized Version edit(String id,long expectedRevision,ManualEntry e){
         Version prior=requireCurrent(id,expectedRevision);
         if(hidden.contains(id))throw new IllegalStateException("Product hidden");
-        Version v=build(id,Math.addExact(prior.revision(),1),e);
+        Version v=materializeVersion(profile,id,Math.addExact(prior.revision(),1),e);
         current.put(id,v);history.put(new Key(id,v.revision()),v);return v;
     }
     private Version requireCurrent(String id,long expected){
