@@ -79,8 +79,7 @@ def main(out):
         adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
         wait_resumed(adb, lambda row: row[1].startswith("com.android.settings/"),
                      "Settings did not take foreground")
-        adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
-            "-f", "0x10200000", "-n", u.CORE_ACTIVITY)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_resumed(adb, lambda row: row == record, "The original preview Activity did not resume")
         u.node(u.CORE, INITIAL)
         if "123.5" in adb("shell", "cat", u.DUMP) or p.traces() != before + 1:
