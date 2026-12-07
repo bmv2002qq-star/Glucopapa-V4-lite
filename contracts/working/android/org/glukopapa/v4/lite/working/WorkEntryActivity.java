@@ -25,6 +25,8 @@ public abstract class WorkEntryActivity extends Activity {
     private TextView status,timeLabel;
     private Button send,check,forget;
     private Instant at;
+    private AlertDialog timePicker;
+    private boolean timeVisible;
     private Draft pending;
     private boolean available,busy,boundTrial;
     protected abstract Kind kind();
@@ -128,16 +130,40 @@ public abstract class WorkEntryActivity extends Activity {
             .format(at.atZone(ZoneId.systemDefault())));
     }
     private void chooseTime() {
-        if(pending!=null || busy) return;
-        var now=LocalDateTime.now();
-        new DatePickerDialog(this,(v,y,m,d)->new TimePickerDialog(this,(q,h,min)->{
-            var local=LocalDateTime.of(y,m+1,d,h,min);
-            var offsets=ZoneId.systemDefault().getRules().getValidOffsets(local);
-            if(offsets.size()!=1) { status.setText("Неоднозначное местное время. Укажите другое время.");return; }
-            var when=local.toInstant(offsets.get(0));
-            if(when.isAfter(Instant.now())) { status.setText("Время факта не может быть будущим.");return; }
-            setTime(when);
-        },now.getHour(),now.getMinute(),true).show(),now.getYear(),now.getMonthValue()-1,now.getDayOfMonth()).show();
+        if(!timeVisible || !inputUnlocked() || timePicker!=null)return;
+        var zone=ZoneId.systemDefault();
+        var now=LocalDateTime.now(zone);
+        var date=new DatePickerDialog(this,(view,y,m,d)->{
+            if(!timeVisible || !inputUnlocked())return;
+            var clock=new TimePickerDialog(this,(v,h,min)->{
+                if(!timeVisible || !inputUnlocked())return;
+                var choice=FactLocalTime.select(LocalDateTime.of(y,m+1,d,h,min),zone,ZoneId.systemDefault(),Instant.now());
+                if(choice.state()==FactLocalTime.State.ACCEPTED){setTime(choice.instant());return;}
+                resetEnteredTime();
+                status.setText(switch(choice.state()){
+                    case ZONE_CHANGED -> "Часовой пояс изменился. Укажите время заново.";
+                    case AMBIGUOUS -> "Неоднозначное местное время. Укажите другое время.";
+                    case FUTURE -> "Время факта не может быть будущим.";
+                    default -> throw new AssertionError();
+                });
+            },now.getHour(),now.getMinute(),true);
+            showTimePicker(clock);
+        },now.getYear(),now.getMonthValue()-1,now.getDayOfMonth());
+        date.getDatePicker().setMaxDate(now.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()-1);
+        showTimePicker(date);
+    }
+    private void showTimePicker(AlertDialog dialog) {
+        timePicker=dialog;
+        dialog.setButton(AlertDialog.BUTTON_NEGATIVE,"Отмена",(d,w)->d.cancel());
+        dialog.setOnDismissListener(d->{if(timePicker==dialog)timePicker=null;});
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+    @Override protected void onStart(){super.onStart();timeVisible=true;}
+    @Override protected void onStop(){
+        timeVisible=false;
+        if(timePicker!=null){var dialog=timePicker;timePicker=null;dialog.dismiss();}
+        super.onStop();
     }
     private Draft fromFields() {
         if(at==null || at.isAfter(Instant.now()))throw new IllegalArgumentException("Missing fact time");
