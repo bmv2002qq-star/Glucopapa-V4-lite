@@ -108,7 +108,8 @@ def main(folder):
         for label in ("Уточнённая порция","Проверить поправку"):
             if u.node(u.CORE,label).get("enabled")!="false":
                 raise AssertionError(f"Frozen catalog row enabled {label}")
-        u.node(u.CORE,"Порция из каталога не редактируется.")
+        if "Порция из каталога не редактируется." not in adb("shell","cat",u.DUMP):
+            raise AssertionError("Catalog row lock explanation missing")
         e.tap("core","Выбрать строку еды")
         choose_core_row("Строка 2: ManualSide · 37 г")
         e.tap("core","Уточнённая порция")
