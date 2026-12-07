@@ -22,30 +22,28 @@ final class WorkingFactReviewDialog {
             .create();
         var window=dialog.getWindow();
         if(window!=null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.setOnShowListener(ignored->{
-            var save=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            save.setFilterTouchesWhenObscured(true);
-            save.setOnClickListener(clicked->{
-                if(activity.isFinishing() || activity.isDestroyed()) { dialog.dismiss(); return; }
-                save.setEnabled(false);
-                dialog.setCancelable(false);
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
-                try {
-                    executor.execute(()->{
-                        var result=controller.confirmFromNativeUi(draft);
-                        activity.runOnUiThread(()->{
-                            dialog.dismiss();
-                            if(!activity.isFinishing() && !activity.isDestroyed()) onFinished.accept(result);
-                        });
-                    });
-                } catch(java.util.concurrent.RejectedExecutionException e) {
-                    controller.discard(draft); dialog.dismiss();
-                    if(!activity.isFinishing() && !activity.isDestroyed())
-                        onFinished.accept(WorkingFactIntake.Reply.empty(WorkingFactIntake.Code.UNAVAILABLE));
-                }
-            });
-        });
         dialog.show();
+        var save=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setFilterTouchesWhenObscured(true);
+        save.setOnClickListener(clicked->{
+            if(activity.isFinishing() || activity.isDestroyed()) { dialog.dismiss(); return; }
+            save.setEnabled(false);
+            dialog.setCancelable(false);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            try {
+                executor.execute(()->{
+                    var result=controller.confirmFromNativeUi(draft);
+                    activity.runOnUiThread(()->{
+                        dialog.dismiss();
+                        if(!activity.isFinishing() && !activity.isDestroyed()) onFinished.accept(result);
+                    });
+                });
+            } catch(java.util.concurrent.RejectedExecutionException e) {
+                controller.discard(draft); dialog.dismiss();
+                if(!activity.isFinishing() && !activity.isDestroyed())
+                    onFinished.accept(WorkingFactIntake.Reply.empty(WorkingFactIntake.Code.UNAVAILABLE));
+            }
+        });
         return dialog;
     }
     static String describe(WorkingFactReview.Draft draft) {
