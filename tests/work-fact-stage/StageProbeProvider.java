@@ -7,12 +7,18 @@ import static org.glukopapa.v4.lite.security.AccessPolicy.*;
 
 public final class StageProbeProvider extends WorkingFactProposalProvider {
     private WorkingFactReviewInbox queue;
+    private static volatile StageProbeProvider instance;
+    static WorkingFactReviewInbox offered() {
+        var ready=instance;
+        return ready==null?null:ready.queue;
+    }
     private final String M02="org.glukopapa.v4.lite.m02",M03="org.glukopapa.v4.lite.m03";
     @Override public boolean onCreate() {
         var context=getContext();
         if(context==null || !context.getPackageName().equals("org.glukopapa.v4.lite.core.factstageprobe")) return false;
         var ledger=new CoreFactLedger(context);ledger.initializeProfile("probe");
         queue=new WorkingFactReviewInbox(new ConfirmedFactWriter(ledger),Instant::now,SystemClock::elapsedRealtime);
+        instance=this;
         return true;
     }
     @Override WorkingFactReviewInbox inbox() { return queue; }

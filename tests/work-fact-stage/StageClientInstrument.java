@@ -11,8 +11,8 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 public final class StageClientInstrument extends Instrumentation {
     private static final Uri URI=Uri.parse("content://org.glukopapa.v4.lite.core.factstageprobe.offer");
-    private boolean denied;
-    @Override public void onCreate(Bundle args) { super.onCreate(args);denied="yes".equals(args.getString("deny"));start(); }
+    private boolean denied,flow;
+    @Override public void onCreate(Bundle args) { super.onCreate(args);denied="yes".equals(args.getString("deny"));flow="yes".equals(args.getString("flow"));start(); }
     private void check(String want,String method,String profile,byte[] data) {
         var b=new Bundle();
         b.putInt("api",1);b.putString("profile",profile);b.putString("request","probe-request");
@@ -32,11 +32,14 @@ public final class StageClientInstrument extends Instrumentation {
                 "fixture",FactCodec.InsulinClass.RAPID,BigDecimal.ONE,null)));
             var same=meal?"offerMeal.v1":"offerInjection.v1";
             var other=meal?"offerInjection.v1":"offerMeal.v1";
-            check("DENIED","confirm.v1","probe",meal?m:i);
-            check("DENIED",other,"probe",meal?i:m);
-            check("DENIED",same,"foreign",meal?m:i);
-            check(denied?"DENIED":"STAGED",same,"probe",meal?m:i);
-            if(!denied)check("BUSY",same,"probe",meal?m:i);
+            if(flow) check("STAGED",same,"probe",meal?m:i);
+            else {
+                check("DENIED","confirm.v1","probe",meal?m:i);
+                check("DENIED",other,"probe",meal?i:m);
+                check("DENIED",same,"foreign",meal?m:i);
+                check(denied?"DENIED":"STAGED",same,"probe",meal?m:i);
+                if(!denied)check("BUSY",same,"probe",meal?m:i);
+            }
             out.putString("result","PASS");
             out.putString("detail",denied?"incorrect APK signer denied":"authenticated role may stage; no confirm endpoint, foreign profile and wrong role denied");
             finish(Activity.RESULT_OK,out);

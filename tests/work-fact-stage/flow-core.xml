@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="org.glukopapa.v4.lite.core.factstageprobe">
+  <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
+  <queries><package android:name="org.glukopapa.v4.lite.m01"/><package android:name="org.glukopapa.v4.lite.m02"/><package android:name="org.glukopapa.v4.lite.m03"/></queries>
+  <application android:allowBackup="false" android:label="CORE write staging test only">
+    <provider android:name="org.glukopapa.v4.lite.working.StageProbeProvider"
+      android:authorities="org.glukopapa.v4.lite.core.factstageprobe.offer"
+      android:exported="true" android:grantUriPermissions="false" />
+    <provider android:name="org.glukopapa.v4.lite.working.FlowJournalProvider"
+      android:authorities="org.glukopapa.v4.lite.core.factstageprobe.journal"
+      android:exported="true" android:grantUriPermissions="false" />
+    <activity android:name="org.glukopapa.v4.lite.working.FlowOwnerActivity" android:exported="true" />
+  </application>
+</manifest>

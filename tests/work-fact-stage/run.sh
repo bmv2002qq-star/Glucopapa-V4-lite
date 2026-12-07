@@ -2,8 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 base=tests/work-fact-stage
+variant="${3:-stage}"
+[[ "$variant" == stage || "$variant" == flow ]]
 mkdir -p "$2"; out="$(realpath "$2")"
 if [[ "$1" == test ]]; then
+  if [[ "$variant" == flow ]]; then exec python3 "$base/flow.py" "$out"; fi
   provider=org.glukopapa.v4.lite.core.factstageprobe
   m02=org.glukopapa.v4.lite.m02; m03=org.glukopapa.v4.lite.m03
   [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
@@ -31,7 +34,9 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export JOURNAL_TEST_PASS=temporary-journal-binder-probe
 
-for key in core m02 m03 different; do
+keys=(core m02 m03)
+if [[ "$variant" == flow ]]; then keys+=(m01); else keys+=(different); fi
+for key in "${keys[@]}"; do
   "$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -keystore "$tmp/$key.p12" \
     -storetype PKCS12 -storepass:env JOURNAL_TEST_PASS -alias probe -dname "CN=Temporary staging test $key" -validity 1 >/dev/null
 done
@@ -58,12 +63,24 @@ sign() {
 
 codec=contracts/src/main/java/org/glukopapa/v4/lite/contract
 work=core/working/java/org/glukopapa/v4/lite/working
-compile server "$base/core.xml" core/working/assets "$codec/FactCodec.java" "$codec/FactIntent.java" \
-  core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java "$work"/*.java "$base/StageProbeProvider.java" "$tmp/StageProbePins.java"
+server_manifest="$base/core.xml"
+server_sources=()
+if [[ "$variant" == flow ]]; then
+  server_manifest="$base/flow-core.xml"
+  p1="$(pin m01)"
+  [[ "$p1" =~ ^[0-9a-f]{64}$ ]]
+  printf 'package org.glukopapa.v4.lite.working; final class FlowJournalPin { static final String SHA="%s"; }\n' "$p1" > "$tmp/FlowJournalPin.java"
+  server_sources=("$base/FlowOwnerActivity.java" "$base/FlowJournalProvider.java" "$tmp/FlowJournalPin.java")
+fi
+compile server "$server_manifest" core/working/assets "$codec/FactCodec.java" "$codec/FactIntent.java" \
+  core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java "$work"/*.java "$base/StageProbeProvider.java" "$tmp/StageProbePins.java" "${server_sources[@]}"
 sign server core core
 for role in m02 m03; do
   sed "s/CLIENTROLE/$role/g" "$base/client.xml" > "$tmp/$role.xml"
   compile "$role" "$tmp/$role.xml" "" "$codec/FactCodec.java" "$codec/FactIntent.java" "$work/WorkingFactPayload.java" "$base/StageClientInstrument.java"
   sign "$role" "$role" "$role"
 done
-sign m02 different m02-denied
+if [[ "$variant" == flow ]]; then
+  compile m01 "$base/flow-journal.xml" "" "$base/FlowJournalInstrument.java"
+  sign m01 m01 m01
+else sign m02 different m02-denied; fi
