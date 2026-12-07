@@ -1,6 +1,7 @@
 package org.glukopapa.v4.lite.working;
 
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
@@ -29,6 +30,18 @@ public final class WorkingBackupEnvelopeTest {
         reject(()->WorkingBackupEnvelope.unpack(Arrays.copyOf(a,a.length+1),lock));
         reject(()->WorkingBackupEnvelope.unpack(new byte[WorkingBackupEnvelope.MAX_PACKED+1],lock));
         reject(()->WorkingBackupEnvelope.pack(src,"short".toCharArray()));
-        System.out.println("PASS 11/11 authenticated WORK backup envelope controls");
+        check(Arrays.equals(a,WorkingBackupEnvelope.readPacked(new ByteArrayInputStream(a))));
+        reject(()->WorkingBackupEnvelope.readPacked(new ByteArrayInputStream(Arrays.copyOf(a,9))));
+        reject(()->WorkingBackupEnvelope.readPacked(new ByteArrayInputStream(Arrays.copyOf(a,a.length-1))));
+        reject(()->WorkingBackupEnvelope.readPacked(new ByteArrayInputStream(Arrays.copyOf(a,a.length+1))));
+        var unrecognized=a.clone();unrecognized[0]^=1;
+        var badHeaderStream=new ByteArrayInputStream(unrecognized);
+        reject(()->WorkingBackupEnvelope.readPacked(badHeaderStream));
+        check(badHeaderStream.available()>0);
+        var excessive=a.clone();java.nio.ByteBuffer.wrap(excessive).putInt(6,WorkingBackupEnvelope.MAX_PLAIN+1);
+        var capCheck=new ByteArrayInputStream(excessive);
+        reject(()->WorkingBackupEnvelope.readPacked(capCheck));
+        check(capCheck.available()>0);
+        System.out.println("PASS authenticated WORK envelopes; valid, short, trailing, unknown and oversized file frames");
     }
 }

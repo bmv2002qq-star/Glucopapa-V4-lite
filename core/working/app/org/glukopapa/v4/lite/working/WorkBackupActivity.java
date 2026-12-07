@@ -169,9 +169,7 @@ public final class WorkBackupActivity extends Activity {
     private byte[] read(Uri uri) throws IOException {
         try(var in=getContentResolver().openInputStream(uri)) {
             if(in==null)throw new IOException("Read unavailable");
-            byte[] b=in.readNBytes(WorkingBackupEnvelope.MAX_PACKED+1);
-            if(b.length==0 || b.length>WorkingBackupEnvelope.MAX_PACKED)throw new IOException("File size");
-            return b;
+            return WorkingBackupEnvelope.readPacked(in);
         }
     }
     private void previewDocument(Uri uri,char[] key) {

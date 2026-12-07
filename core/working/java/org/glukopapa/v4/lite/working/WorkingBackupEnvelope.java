@@ -1,6 +1,7 @@
 package org.glukopapa.v4.lite.working;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
@@ -36,14 +37,37 @@ final class WorkingBackupEnvelope {
         } catch(GeneralSecurityException e) { throw new IOException("Could not protect snapshot",e); }
     }
 
+    /** Validate framing before reading a file body. This is not authentication. */
+    static byte[] readPacked(InputStream stream) throws IOException {
+        if(stream==null)throw invalid();
+        byte[] header=stream.readNBytes(HEADER);
+        int plaintext=declaredPlain(header);
+        byte[] packed=Arrays.copyOf(header,HEADER+plaintext+TAG);
+        boolean complete=false;
+        try {
+            int bodyBytes=plaintext+TAG;
+            if(stream.readNBytes(packed,HEADER,bodyBytes)!=bodyBytes || stream.read()!=-1)throw invalid();
+            complete=true;
+            return packed;
+        } finally { if(!complete)Arrays.fill(packed,(byte)0); }
+    }
+
+    private static int declaredPlain(byte[] bytes) throws IOException {
+        if(bytes.length<HEADER)throw invalid();
+        var in=ByteBuffer.wrap(bytes);
+        if(in.getInt()!=MAGIC || in.get()!=VERSION || in.get()!=PURPOSE_LEDGER)throw invalid();
+        int size=in.getInt();
+        if(size<1 || size>MAX_PLAIN)throw invalid();
+        return size;
+    }
+
     static byte[] unpack(byte[] packed,char[] passphrase) throws IOException {
         if(packed==null || packed.length<HEADER+TAG+1 || packed.length>MAX_PACKED) throw invalid();
         checkPass(passphrase);
         byte[] copy=packed.clone();
-        var in=ByteBuffer.wrap(copy);
-        if(in.getInt()!=MAGIC || in.get()!=VERSION || in.get()!=PURPOSE_LEDGER) throw invalid();
-        int plaintext=in.getInt();
-        if(plaintext<1 || plaintext>MAX_PLAIN || copy.length!=HEADER+plaintext+TAG) throw invalid();
+        int plaintext=declaredPlain(copy);
+        if(copy.length!=HEADER+plaintext+TAG)throw invalid();
+        var in=ByteBuffer.wrap(copy);in.position(HEADER-SALT-IV);
         byte[] salt=new byte[SALT],iv=new byte[IV];
         in.get(salt).get(iv);
         byte[] header=Arrays.copyOf(copy,HEADER);
