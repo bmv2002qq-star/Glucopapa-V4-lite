@@ -72,7 +72,14 @@ public abstract class WorkEntryActivity extends Activity {
         name=new EditText(this);name.setSingleLine(true);name.setSaveEnabled(false);name.setContentDescription("Поле названия");
         name.setHint(kind()==Kind.MEAL?"Название продукта":"Название инсулина");root.addView(name);
         amount=new EditText(this);amount.setSingleLine(true);amount.setSaveEnabled(false);amount.setContentDescription("Поле количества");
-        amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        int decimalKeyboard=android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;
+        if(kind()==Kind.INJECTION) {
+            // A numeric keyboard is a hint only: do not silently strip characters from a pasted quantity.
+            amount.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            amount.setRawInputType(decimalKeyboard);
+            amount.setFilters(new android.text.InputFilter[]{(source,start,end,dest,dstart,dend)->
+                dest.length()-(dend-dstart)+end-start>24?dest.subSequence(dstart,dend):null});
+        } else amount.setInputType(decimalKeyboard);
         amount.setHint(kind()==Kind.MEAL?"Съеденное количество":"Фактически введено, ед.");root.addView(amount);
         unit=new Spinner(this);unit.setSaveEnabled(false);unit.setContentDescription("Выбор единицы или типа");
         var values=kind()==Kind.MEAL?new String[]{"Выберите единицу","Граммы","Миллилитры"}:
@@ -147,8 +154,19 @@ public abstract class WorkEntryActivity extends Activity {
     }
     private void submit() {
         Draft proposal;boolean fresh=pending==null;
+        if(fresh && kind()==Kind.INJECTION) {
+            String raw=amount.getText().toString().strip();
+            if(!raw.matches("[0-9]{1,7}([.,][0-9]{1,4})?") ||
+                new BigDecimal(raw.replace(',','.')).signum()<=0){
+                status.setText("Введите фактически записанное количество в ЕД: одно число, без букв. Дробь можно ввести через запятую или точку.");
+                return;
+            }
+        }
         try { proposal=fresh?fromFields():pending; }
-        catch(IllegalArgumentException e) { status.setText("Заполните название, положительное количество, тип и время.");return; }
+        catch(IllegalArgumentException e) {
+            status.setText(kind()==Kind.INJECTION?"Укажите название, выберите тип и время уже сделанной инъекции.":"Заполните название, положительное количество, тип и время.");
+            return;
+        }
         busy=true;updateButtons();
         executor.execute(()->{
             Draft staged=proposal;
