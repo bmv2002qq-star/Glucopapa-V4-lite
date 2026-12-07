@@ -75,10 +75,15 @@ def main(out):
         u.launch(u.CORE_ACTIVITY);u.click(u.CORE,"Журнал V2: поправки")
         u.node(u.CORE,SUMMARY)
         assert u.node(u.CORE,"Проверить поправку").get("enabled")=="false"
-        e.receipt("m02")
-        u.launch(e.ACTS["m03"]);e.tap("m03","Проверить квитанцию")
-        e.expect("m03","Квитанции пока нет. Это не подтверждает отсутствие записи.")
-        print("PASS CORE V2 corrected meal survived SAF export and restore: original and amendment after restart, one M01 row, saved M02 receipt present, later M03 receipt absent, archive unchanged",flush=True)
+        # Both attempts predate restore, including the one not retained in the archive.
+        # Legacy modules cannot send an authenticated bound request epoch.
+        for role in ("m02","m03"):
+            u.launch(e.ACTS[role]);e.tap(role,"Проверить квитанцию")
+            e.expect(role,"CORE не разрешил сверку квитанции.")
+            e.tap(role,"Повторить тот же запрос")
+            e.expect(role,"Нет разрешения в CORE или подпись не совпадает.")
+        e.journal("Показано записей: 1")
+        print("PASS CORE V2 corrected meal survived SAF restoration; legacy receipt lookups and retries denied; one journal row, original and amendment after restart, archive unchanged",flush=True)
     except Exception:
         print(adb("logcat","-d","-b","crash","-t","40",check=False),flush=True);raise
     finally:

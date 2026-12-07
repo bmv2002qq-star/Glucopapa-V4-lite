@@ -57,7 +57,11 @@ public final class WorkFactStageProvider extends WorkingFactProposalProvider {
             if(grant==0 || pinned(role).isEmpty()) return null;
             try {
                 var head=ledger.head(WorkingOwnerState.PROFILE);
-                return head==null?null:new DeferredFactAuthorization.Active(WorkingOwnerState.PROFILE,head.epoch(),grant);
+                // The current companion protocol has no durable request epoch. In the trial,
+                // do not let a pending request (even one absent from the restored archive)
+                // silently acquire a new epoch. The separate journal read port is unaffected.
+                if(head==null || (WorkLedgerMode.V2 && head.epoch()!=0))return null;
+                return new DeferredFactAuthorization.Active(WorkingOwnerState.PROFILE,head.epoch(),grant);
             } catch(android.database.sqlite.SQLiteException error) { return null; }
         };
     }

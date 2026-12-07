@@ -13,7 +13,7 @@ import java.util.HexFormat;
 
 public final class WorkCoreActivity extends Activity {
     private WorkingOwnerState owner;
-    private TextView status,trialSchema;
+    private TextView status,trialSchema,trialLegacyNotice;
     private Button profile, access, open, mealAccess, injectionAccess, reviewButton, backup;
     private final java.util.concurrent.ExecutorService factExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.app.AlertDialog reviewDialog;
@@ -71,6 +71,9 @@ public final class WorkCoreActivity extends Activity {
         if(WorkLedgerMode.V2)button(panel,"Журнал V2: поправки",()->{
             if(owner.ready())WorkLedgerMode.openCorrections(this);
         });
+        if(WorkLedgerMode.V2){
+            trialLegacyNotice=new TextView(this);panel.addView(trialLegacyNotice);
+        }
         var scroll=new android.widget.ScrollView(this);
         scroll.addView(panel);
         setContentView(scroll);
@@ -84,10 +87,20 @@ public final class WorkCoreActivity extends Activity {
         boolean ready=owner.ready(), enabled=owner.enabled();
         status.setText(!ready?"Локальный профиль не создан.":enabled?"Доступ к журналу разрешён.":"Доступ к журналу отключён.");
         profile.setEnabled(!ready);access.setEnabled(ready);backup.setEnabled(ready);
+        boolean freezeLegacy=false;
         if(WorkLedgerMode.V2){
             if(ready)try(var ledger=new CoreFactLedger(this)){
                 trialSchema.setText("Испытательная схема журнала: "+ledger.getReadableDatabase().getVersion());
-            }catch(RuntimeException unavailable){trialSchema.setText("Испытательная схема журнала недоступна.");}
+                var head=ledger.head(WorkingOwnerState.PROFILE);
+                freezeLegacy=head==null || head.epoch()!=0;
+            }catch(RuntimeException unavailable){
+                trialSchema.setText("Испытательная схема журнала недоступна.");
+                freezeLegacy=true;
+            }
+            trialLegacyNotice.setText(freezeLegacy
+                ? "Старые версии модулей не могут отправлять записи или сверять квитанции в этом журнале. Журнал доступен отдельно."
+                : "");
+            trialLegacyNotice.setVisibility(freezeLegacy?android.view.View.VISIBLE:android.view.View.GONE);
         }
         access.setText(enabled?"Отключить журнал":"Разрешить журнал");
         open.setEnabled(enabled && trusted());
@@ -96,10 +109,10 @@ public final class WorkCoreActivity extends Activity {
         injectionAccess.setVisibility(injectionPinned?android.view.View.VISIBLE:android.view.View.GONE);
         reviewButton.setVisibility(mealPinned || injectionPinned?android.view.View.VISIBLE:android.view.View.GONE);
         var meal=ConfirmedFactWriter.Role.M02;var injection=ConfirmedFactWriter.Role.M03;
-        mealAccess.setEnabled(ready);injectionAccess.setEnabled(ready);
+        mealAccess.setEnabled(ready && !freezeLegacy);injectionAccess.setEnabled(ready && !freezeLegacy);
         mealAccess.setText(owner.recordGrant(meal)==0?"Разрешить предложения еды":"Отключить предложения еды");
         injectionAccess.setText(owner.recordGrant(injection)==0?"Разрешить предложения инъекций":"Отключить предложения инъекций");
-        reviewButton.setEnabled(ready && (owner.recordGrant(meal)>0 || owner.recordGrant(injection)>0));
+        reviewButton.setEnabled(ready && !freezeLegacy && (owner.recordGrant(meal)>0 || owner.recordGrant(injection)>0));
     }
     private void toggleRecord(ConfirmedFactWriter.Role role) {
         String pin=WorkFactStageProvider.pinned(role);
