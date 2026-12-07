@@ -41,7 +41,7 @@ from unittest.mock import patch
 
 with tempfile.TemporaryDirectory() as tmp:
     trusted=pathlib.Path(tmp)/"owner-trusted.apk"
-    trusted.write_bytes(b"local")
+    trusted.write_bytes(b"test")
     args=SimpleNamespace(serial="test-serial",adb="fake-adb",build_tools=pathlib.Path(tmp),trusted_apk=trusted)
 
     def scenario(users, sizes=("4","4"), paths=(path,path), copied=b"test", ok=False, early=False):
@@ -65,6 +65,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 x.run(args)
                 assert "INSTALLED_APK_IDENTITY_ONLY" in out.getvalue() and "test-serial" not in out.getvalue()
                 assert '"user"' not in out.getvalue()
+                assert x.json.loads(out.getvalue())["exactApkBytesMatched"] is True
             else:
                 reject(lambda:x.run(args))
                 assert not out.getvalue()
@@ -79,4 +80,8 @@ with tempfile.TemporaryDirectory() as tmp:
     scenario(("10","10"),copied=b"different")
     scenario(("10","10","10"),sizes=("4","5"))
     scenario(("10","10","10"),paths=(path,path.replace("r4=","r5=")))
-print("PASS 8 physical preflight simulations: same foreground user, bounded copy, stable path and no identifiers")
+    # Same version, signer, path and byte count are not enough.
+    scenario(("10","10","10","10"),copied=b"tast")
+    with patch.object(x,"read_apk",side_effect=lambda *args: (trusted.write_bytes(b"tast"),good)[1]):
+        reject(lambda:x.checked_apk(trusted,pathlib.Path(tmp),"36"))
+print("PASS 10 physical preflight simulations: exact bytes, stable source, active user, and no identifiers")

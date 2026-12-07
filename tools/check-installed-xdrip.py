@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only comparison of xDrip installation against an independently trusted APK."""
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -61,6 +62,33 @@ def read_apk(apk,tools,sdk):
         invocation(signer,"verify","--min-sdk-version",sdk,"--max-sdk-version",sdk,"--print-certs",apk))
 
 
+def file_stamp(apk):
+    if apk.is_symlink() or not apk.is_file():
+        raise ValueError("Expected a regular, non-symlink APK")
+    st=apk.stat()
+    if not 1<=st.st_size<=MAX_APK_BYTES:
+        raise ValueError("APK size outside limit")
+    return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+
+
+def checked_apk(apk,tools,sdk):
+    before=file_stamp(apk)
+    identity=read_apk(apk,tools,sdk)
+    sha=hashlib.sha256()
+    remaining=before[2]
+    with apk.open("rb") as stream:
+        while remaining:
+            data=stream.read(min(1024*1024,remaining))
+            if not data:
+                raise ValueError("APK changed while reading its bytes")
+            sha.update(data);remaining-=len(data)
+        if stream.read(1):
+            raise ValueError("APK changed while reading its bytes")
+    if file_stamp(apk)!=before:
+        raise ValueError("APK changed while checking its identity")
+    return identity,sha.hexdigest()
+
+
 def current_user(device):
     value=device("shell","am","get-current-user")
     if not USER_ID.fullmatch(value):
@@ -93,7 +121,7 @@ def run(a):
     if sdk!="36":
         raise ValueError("This physical validation plan is for Android 16")
     user=current_user(device)
-    expected=read_apk(a.trusted_apk,a.build_tools,sdk)
+    expected,trusted_digest=checked_apk(a.trusted_apk,a.build_tools,sdk)
     if current_user(device)!=user:
         raise ValueError("Active Android user changed while checking")
     base,size=snapshot(device,user)
@@ -102,14 +130,17 @@ def run(a):
         device("pull",base,str(apk),timeout=90)
         if not apk.is_file() or apk.is_symlink() or apk.stat().st_size!=size:
             raise ValueError("Installed xDrip APK copy has an unexpected size")
-        installed=read_apk(apk,a.build_tools,sdk)
+        installed,installed_digest=checked_apk(apk,a.build_tools,sdk)
     if current_user(device)!=user:
         raise ValueError("Active Android user changed while checking")
     if (base,size)!=snapshot(device,user) or current_user(device)!=user:
         raise ValueError("Installed xDrip changed while checking")
     compare(expected,installed)
+    if trusted_digest!=installed_digest:
+        raise ValueError("Installed xDrip APK has different bytes from the trusted APK")
     print(json.dumps({"packageName":PACKAGE,"authority":AUTHORITY,"versionCode":installed[0],
-        "signerSha256":installed[1],"androidApi":36,"verification":"INSTALLED_APK_IDENTITY_ONLY"},
+        "signerSha256":installed[1],"androidApi":36,"verification":"INSTALLED_APK_IDENTITY_ONLY",
+        "exactApkBytesMatched":True},
         sort_keys=True,indent=2))
 
 
