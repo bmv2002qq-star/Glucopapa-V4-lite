@@ -54,7 +54,17 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     }
     private void openPlate(){
         if(!inputUnlocked())return;
-        show(ManualPlateDialog.build(this,prepared,meal->{
+        var initial=prepared;
+        if(selected!=null){
+            try {
+                initial=CatalogPortion.meal(selected,enteredQuantity(),enteredUnit());
+            }catch(IllegalArgumentException invalid){
+                setModuleMessage("Укажите количество продукта из каталога перед добавлением в состав.");
+                return;
+            }
+        }
+        catalogGeneration++; // Do not let a pending catalog open replace this editor.
+        show(ManualPlateDialog.build(this,initial,meal->{
             if(!inputUnlocked())return;
             selected=null;prepared=meal;clearEnteredAmount();resetEnteredTime();
             replaceNameAndUnit("Состав тарелки: "+meal.items().size(),0);
@@ -63,15 +73,18 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     }
     @Override protected void moduleBusyChanged() {
         boolean okay=inputUnlocked();
-        if(browse!=null)browse.setEnabled(okay);
+        boolean frozen=prepared!=null && prepared.items().stream().anyMatch(row->row.source().startsWith("USER_CATALOG:"));
+        if(browse!=null)browse.setEnabled(okay && !frozen);
         if(plate!=null)plate.setEnabled(okay);
-        if(add!=null)add.setEnabled(okay);
+        if(add!=null)add.setEnabled(okay && !frozen);
+        if(plan!=null)plan.setEnabled(!frozen);
         if(portionPreview!=null) {
             portionPreview.setVisibility(selected==null?android.view.View.GONE:android.view.View.VISIBLE);
             portionPreview.setEnabled(okay && selected!=null);
         }
         if(manual!=null) {
             manual.setVisibility(selected==null && prepared==null?android.view.View.GONE:android.view.View.VISIBLE);
+            manual.setText(frozen?"Сбросить состав тарелки":"Вернуться к ручному вводу");
             manual.setEnabled(okay);
         }
     }
