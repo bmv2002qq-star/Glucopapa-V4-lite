@@ -3,6 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 : "${1:?out}" "${ANDROID_SDK_ROOT:?}" "${JAVA_HOME:?}"
+case "${2:-pair}" in
+  pair) modes=(trusted foreign); manifest=AndroidManifest.xml ;;
+  --permission-only) modes=(trusted); manifest=PermissionManifest.xml ;;
+  *) echo "Expected --permission-only or no option" >&2; exit 2 ;;
+esac
 mkdir -p "$1"; out="$(realpath "$1")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -13,11 +18,11 @@ mkdir -p "$tmp/classes" "$tmp/dex"
 "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" "$src/DisplayProvider.java"
 "$JAVA_HOME/bin/jar" cf "$tmp/sim.jar" -C "$tmp/classes" .
 "$t/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/sim.jar"
-"$t/aapt2" link -I "$api" --manifest "$src/AndroidManifest.xml" --version-code 1 --version-name 0.1-sim -o "$tmp/unsigned.apk"
+"$t/aapt2" link -I "$api" --manifest "$src/$manifest" --version-code 1 --version-name 0.1-sim -o "$tmp/unsigned.apk"
 (cd "$tmp/dex" && zip -q "$tmp/unsigned.apk" classes*.dex)
 "$t/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
 export GP4_TEST_KEY_PASS=discardable-provider-only
-for mode in trusted foreign; do
+for mode in "${modes[@]}"; do
   "$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -keystore "$tmp/$mode.p12" \
     -storetype PKCS12 -storepass:env GP4_TEST_KEY_PASS -alias synthetic -dname "CN=Disposable display $mode" -validity 1 >/dev/null
   "$t/apksigner" sign --ks "$tmp/$mode.p12" --ks-key-alias synthetic --ks-pass env:GP4_TEST_KEY_PASS \
@@ -26,5 +31,8 @@ for mode in trusted foreign; do
 done
 cert() { "$t/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
 pin="$(cert "$out/sim-trusted.apk")"
-[[ "$pin" =~ ^[0-9a-f]{64}$ && "$pin" != "$(cert "$out/sim-foreign.apk")" ]]
+[[ "$pin" =~ ^[0-9a-f]{64}$ ]]
+if [[ "$manifest" == AndroidManifest.xml ]]; then
+  [[ "$pin" != "$(cert "$out/sim-foreign.apk")" ]]
+fi
 WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 bash tests/work-apk/build-probe.sh "$out"

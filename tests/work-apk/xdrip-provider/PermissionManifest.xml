@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.eveningoutpost.dexdrip">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+    <permission android:name="com.eveningoutpost.dexdrip.permission.QA_DISPLAY_READ"
+        android:protectionLevel="signature"/>
+    <application android:allowBackup="false" android:label="Disposable permission-gated display source">
+        <provider android:name="org.glukopapa.v4.lite.test.providersim.DisplayProvider"
+            android:authorities="com.eveningoutpost.dexdrip.contentprovider"
+            android:exported="true" android:grantUriPermissions="false"
+            android:readPermission="com.eveningoutpost.dexdrip.permission.QA_DISPLAY_READ"/>
+    </application>
+</manifest>
