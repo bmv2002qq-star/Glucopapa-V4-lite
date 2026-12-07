@@ -29,6 +29,9 @@ public final class WorkModuleStatusActivity extends Activity {
         label(panel,"Подпись и выданный доступ проверяются отдельно. Это не проверка обмена данными.");
         journal=label(panel,"");meal=label(panel,"");injection=label(panel,"");
         var refresh=new Button(this);refresh.setText("Обновить список модулей");refresh.setOnClickListener(v->update());panel.addView(refresh);
+        var verify=new Button(this);verify.setText("Сверить APK модуля");verify.setEnabled(owner.ready());
+        verify.setOnClickListener(v->startActivity(new android.content.Intent(this,WorkModuleInspectionActivity.class)
+            .putExtra(WorkModuleInspectionActivity.READ_ONLY,true)));panel.addView(verify);
         var view=new ScrollView(this);view.addView(panel);setContentView(view);panel.requestApplyInsets();
     }
     private TextView label(LinearLayout panel,String text){

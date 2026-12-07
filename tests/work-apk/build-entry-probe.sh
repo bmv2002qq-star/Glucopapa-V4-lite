@@ -19,7 +19,7 @@ WORK_CORE_KEYSTORE="$tmp/core.p12" WORK_M01_KEYSTORE="$tmp/m01.p12" WORK_CORE_AL
 for role in m02 m03; do
   WORK_ENTRY_KEYSTORE="$tmp/$role.p12" WORK_ENTRY_VERSION_CODE=1 bash tools/build-work-entry.sh "$role" "$1"
 done
-if [[ "${2:-}" == upgrade ]]; then
+if [[ "${2:-}" == upgrade || "${2:-}" == module-verify ]]; then
   WORK_M01_KEYSTORE="$tmp/m01.p12" WORK_M01_ALIAS="$WORK_ENTRY_ALIAS" WORK_M01_PASS="$WORK_ENTRY_PASS" \
     WORK_PEER_SIGNER_SHA256="$WORK_CORE_SIGNER_SHA256" WORK_M01_VERSION_CODE=2 bash tools/build-work-pair.sh "$1/upgrade" m01
 fi
@@ -31,7 +31,7 @@ if [[ "${2:-}" == inventory ]]; then
     WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=1 \
     WORK_PEER_SIGNER_SHA256="$(pin m01)" bash tools/build-work-pair.sh "$1/diagnostic" core
 fi
-if [[ "${2:-}" == candidate ]]; then
+if [[ "${2:-}" == candidate || "${2:-}" == module-verify ]]; then
   export EXPECTED_TEMP_CORE="$WORK_CORE_SIGNER_SHA256" EXPECTED_TEMP_M01="$(pin m01)"
   export EXPECTED_TEMP_M02="$WORK_M02_SIGNER_SHA256" EXPECTED_TEMP_M03="$WORK_M03_SIGNER_SHA256"
   export EXPECTED_TEMP_SOURCE="$(git rev-parse HEAD)"
@@ -53,6 +53,10 @@ if [[ "${2:-}" == bound-v2 ]]; then
     WORK_ENTRY_BOUND_TRIAL=true WORK_ENTRY_KEYSTORE="$tmp/$role.p12" WORK_ENTRY_VERSION_CODE=2 \
       bash tools/build-work-entry.sh "$role" "$1/v2"
   done
+fi
+if [[ "${2:-}" == module-verify ]]; then
+  WORK_ENTRY_BOUND_TRIAL=true WORK_ENTRY_KEYSTORE="$tmp/m02.p12" WORK_ENTRY_VERSION_CODE=2 \
+    bash tools/build-work-entry.sh m02 "$1/bound"
 fi
 out="$(realpath "$1")"
 (cd "$out"; sha256sum core.apk m01.apk m02.apk m03.apk > SHA256SUMS)

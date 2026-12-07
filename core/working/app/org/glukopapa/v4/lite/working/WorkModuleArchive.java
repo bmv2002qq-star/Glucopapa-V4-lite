@@ -109,7 +109,9 @@ final class WorkModuleArchive {
             var current=signing.getApkContentsSigners();
             if(current!=null && current.length==1)signer=HexFormat.of().formatHex(sha256().digest(current[0].toByteArray()));
         }
-        boolean single=(info.splitNames==null || info.splitNames.length==0)
+        boolean trial=meta!=null && (meta.containsKey("org.glukopapa.v4.lite.internalLedgerV2")
+            || meta.containsKey("org.glukopapa.v4.lite.internalAttemptV2"));
+        boolean single=!trial && (info.splitNames==null || info.splitNames.length==0)
             && (app.splitSourceDirs==null || app.splitSourceDirs.length==0)
             && (app.flags&(ApplicationInfo.FLAG_DEBUGGABLE|ApplicationInfo.FLAG_TEST_ONLY))==0;
         return new WorkModuleUpdatePolicy.Identity(info.packageName,

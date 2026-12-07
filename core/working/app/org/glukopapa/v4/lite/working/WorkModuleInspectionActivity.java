@@ -20,12 +20,15 @@ public final class WorkModuleInspectionActivity extends Activity {
     private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private TextView status;
     private Button pick,install;
+    static final String READ_ONLY="gp4-module-inspection-read-only";
+    private boolean allowInstall;
     private WorkModuleArchive.Staged selected;
     private boolean foreground,waiting,askedSystem;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if(!WorkBuildFeatures.UPDATE_UI || !new WorkingOwnerState(this).ready()){finish();return;}
+        if(!new WorkingOwnerState(this).ready()){finish();return;}
+        allowInstall=WorkBuildFeatures.INSTALL_UI && !getIntent().getBooleanExtra(READ_ONLY,false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
@@ -45,7 +48,7 @@ public final class WorkModuleInspectionActivity extends Activity {
             }
         });
         box.addView(pick);
-        if(WorkBuildFeatures.INSTALL_UI) {
+        if(WorkBuildFeatures.INSTALL_UI && allowInstall) {
             install=new Button(this);install.setText("Запросить установку Android");install.setEnabled(false);
             install.setFilterTouchesWhenObscured(true);
             install.setOnTouchListener((v,e)->(e.getFlags()&(MotionEvent.FLAG_WINDOW_IS_OBSCURED
@@ -80,7 +83,7 @@ public final class WorkModuleInspectionActivity extends Activity {
             }
             var candidate=resultFile;
             String shown=message;runOnUiThread(()->{
-                if(candidate!=null && WorkBuildFeatures.INSTALL_UI && !isDestroyed() && !isFinishing()
+                if(candidate!=null && WorkBuildFeatures.INSTALL_UI && allowInstall && !isDestroyed() && !isFinishing()
                         && candidate.inspection().decision()==WorkModuleUpdatePolicy.Decision.ACCEPT
                         && "m01".equals(candidate.inspection().module())) {
                     closeSelected();selected=candidate;
@@ -115,6 +118,7 @@ public final class WorkModuleInspectionActivity extends Activity {
     }
 
     private void installSelected() {
+        if(!allowInstall)return;
         if(!foreground || selected==null || waiting || WorkModuleInstallResult.active(this)
                 || !new WorkingOwnerState(this).ready())return;
         if(!getPackageManager().canRequestPackageInstalls()) {
