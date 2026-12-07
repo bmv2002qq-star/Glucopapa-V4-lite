@@ -35,6 +35,19 @@ def read_preview():
     raise AssertionError("No original fixture value, unit, timestamp and view-only warning")
 
 
+def wait_resumed(adb, accept, failure):
+    until = time.monotonic() + 10
+    last = []
+    while time.monotonic() < until:
+        info = adb("shell", "dumpsys", "activity", "activities")
+        rows = re.findall(r"(?m)^\s*(?:topResumedActivity|mTopResumedActivity|mResumedActivity)\s*[:=]\s*ActivityRecord\{(\S+)\s+u\d+\s+([^ }\s]+)", info)
+        last = list(dict.fromkeys(rows))
+        if len(last) == 1 and accept(last[0]):
+            return last[0]
+        time.sleep(0.3)
+    raise AssertionError(f"{failure}: resumed records {last!r}")
+
+
 def main(out):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
@@ -61,24 +74,15 @@ def main(out):
             raise AssertionError("Fixture display timestamp is outside query interval")
         if p.traces() != before + 1:
             raise AssertionError("Preview did not do exactly one read")
-        record = re.search(r"ActivityRecord\{(\S+)[^\n]*" + ACTIVITY, adb("shell", "dumpsys", "activity", "activities"))
-        if not record:
-            raise AssertionError("Missing running preview Activity")
-        adb("shell", "input", "keyevent", "KEYCODE_HOME")
-        sleep_until = time.monotonic() + 10
-        while time.monotonic() < sleep_until:
-            info = adb("shell", "dumpsys", "window", "windows")
-            if any("mCurrentFocus=" in line and "Window{" in line and u.CORE not in line
-                   for line in info.splitlines()):
-                break
-            time.sleep(0.3)
-        else:
-            raise AssertionError("Preview did not leave foreground")
+        record = wait_resumed(adb, lambda row: row[1].split("/", 1)[0] == u.CORE and
+                              row[1].endswith("." + ACTIVITY), "Preview was not resumed before backgrounding")
+        adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
+        wait_resumed(adb, lambda row: row[1].startswith("com.android.settings/"),
+                     "Settings did not take foreground")
         adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
             "-f", "0x10200000", "-n", u.CORE_ACTIVITY)
+        wait_resumed(adb, lambda row: row == record, "The original preview Activity did not resume")
         u.node(u.CORE, INITIAL)
-        if record.group(1) not in adb("shell", "dumpsys", "activity", "activities"):
-            raise AssertionError("Preview Activity was recreated instead of resumed")
         if "123.5" in adb("shell", "cat", u.DUMP) or p.traces() != before + 1:
             raise AssertionError("Preview value survived background or provider reread")
         print("PASS one original-unit xDrip fixture preview; same Activity clears on background, no new read", flush=True)
