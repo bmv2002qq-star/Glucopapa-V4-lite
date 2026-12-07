@@ -57,7 +57,8 @@ def main(out):
         assert_absent(("Создать локальный профиль", "Подробности записей", CORRECTIONS))
         u.launch(e.ACTS["m03"])
         e.tap("m03", "Проверить квитанцию")
-        e.expect("m03", "CORE не разрешил сверку квитанции.")
+        # The blocked CORE does not publish its provider; M03 maps the absent receipt to UNAVAILABLE.
+        e.expect("m03", "Квитанция недоступна. Попробуйте сверить позже.")
         print("PASS same-signer functional upgrade refuses a populated V1 profile and denies prior receipt access", flush=True)
 
         if "Success" not in adb("shell", "pm", "clear", u.CORE).splitlines():
