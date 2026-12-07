@@ -31,21 +31,83 @@ final class WorkingJournalReader {
     }
     record Fact(String id, long revision, Instant occurred, Instant confirmed,
                 WorkingFactPayload.Payload payload) {}
-    record Page(Status status, long revision, List<Fact> facts, Continuation next) {
+    enum EffectiveStatus { VISIBLE, VOIDED, DAMAGED }
+    record Effective(EffectiveStatus status, WorkingFactPayload.Payload payload) {
+        Effective {
+            Objects.requireNonNull(status);
+            if ((status == EffectiveStatus.VISIBLE) != (payload != null))
+                throw new IllegalArgumentException("Invalid projection result");
+        }
+    }
+    interface ProjectedSnapshot {
+        long correctionSequence();
+        Effective apply(Fact original);
+    }
+    /** Open once in the reader's transaction, after the persisted profile head was matched. */
+    interface Projection {
+        ProjectedSnapshot open(SQLiteDatabase db, ReadScope scope, long factRevision);
+    }
+    private static final ProjectedSnapshot IDENTITY = new ProjectedSnapshot() {
+        @Override public long correctionSequence() { return 0; }
+        @Override public Effective apply(Fact original) { return new Effective(EffectiveStatus.VISIBLE, original.payload()); }
+    };
+    private record Pinned(ProjectedSnapshot snapshot,long sequence) {}
+
+    record Page(Status status, long revision, long correctionSequence, List<Fact> facts, Continuation next) {
+        Page(Status status,long revision,List<Fact> facts,Continuation next) { this(status,revision,0,facts,next); }
         Page { facts = List.copyOf(facts); }
         private static Page denied(Status status) { return new Page(status, 0, List.of(), null); }
     }
     static final class Continuation {
         private final ReadScope scope;
         private final Query query;
-        private final long revision;
+        private final long revision, correctionSequence;
         private final String when, id;
-        private Continuation(ReadScope scope, Query query, long revision, String when, String id) {
-            this.scope = scope; this.query = query; this.revision = revision; this.when = when; this.id = id;
+        private Continuation(ReadScope scope, Query query, long revision, long correctionSequence, String when, String id) {
+            this.scope = scope; this.query = query; this.revision = revision;
+            this.correctionSequence = correctionSequence; this.when = when; this.id = id;
         }
     }
     private final CoreFactLedger ledger;
-    WorkingJournalReader(CoreFactLedger ledger) { this.ledger = Objects.requireNonNull(ledger); }
+    private final Projection projection;
+    WorkingJournalReader(CoreFactLedger ledger) { this(ledger,(db,scope,revision)->IDENTITY); }
+    WorkingJournalReader(CoreFactLedger ledger,Projection projection) {
+        this.ledger = Objects.requireNonNull(ledger);
+        this.projection = Objects.requireNonNull(projection);
+    }
+    private Pinned pin(SQLiteDatabase db, ReadScope scope,long revision) {
+        var opened=projection.open(db,scope,revision);
+        if(opened==null)throw new IllegalArgumentException("Projection unavailable");
+        long sequence=opened.correctionSequence();
+        if(sequence<0 || sequence>CoreFactLedger.MAX_SAFE)throw new IllegalArgumentException("Invalid correction sequence");
+        return new Pinned(opened,sequence);
+    }
+    private static Fact effective(Pinned pin, Fact original) {
+        var projected=pin.snapshot().apply(original);
+        if(projected==null || projected.status()==EffectiveStatus.DAMAGED)
+            throw new IllegalArgumentException("Damaged projection");
+        if(projected.status()==EffectiveStatus.VOIDED)return null;
+        var payload=projected.payload();
+        if(!(original.payload() instanceof WorkingFactPayload.MealFact && payload instanceof WorkingFactPayload.MealFact)
+            && !(original.payload() instanceof WorkingFactPayload.InjectionFact a
+                && payload instanceof WorkingFactPayload.InjectionFact b
+                && Objects.equals(a.injection().mealFactId(),b.injection().mealFactId())))
+            throw new IllegalArgumentException("Changed projected fact identity");
+        return new Fact(original.id(),original.revision(),original.occurred(),original.confirmed(),payload);
+    }
+
+    /** Revalidate a cached owner detail without reading or rendering a stale fact. */
+    long snapshotSequence(ReadScope scope,CoreFactLedger.Head expected) {
+        if(scope==null || expected==null || scope.epoch()!=expected.epoch())return -1;
+        var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();
+        try {
+            try(var row=db.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
+                if(!row.moveToFirst() || row.getLong(0)!=expected.epoch() || row.getLong(1)!=expected.revision())return -1;
+            }
+            return pin(db,scope,expected.revision()).sequence();
+        }catch(RuntimeException damaged){return -1;}
+        finally{db.endTransaction();}
+    }
 
     Page page(ReadScope scope, Query query, Continuation continuation) {
         Objects.requireNonNull(scope);
@@ -66,36 +128,42 @@ final class WorkingJournalReader {
             if (epoch != scope.epoch()) return Page.denied(Status.STALE_EPOCH);
             if (continuation != null && continuation.revision != revision)
                 return Page.denied(Status.STALE_SNAPSHOT);
-            return read(d, scope, query, revision, continuation);
-        } finally { d.endTransaction(); }
+            var pinned=pin(d,scope,revision);
+            if(continuation!=null && continuation.correctionSequence!=pinned.sequence())
+                return Page.denied(Status.STALE_SNAPSHOT);
+            return read(d, scope, query, revision, pinned, continuation);
+        } catch (RuntimeException invalid) { return Page.denied(Status.DAMAGED_RECORD); }
+        finally { d.endTransaction(); }
     }
 
-    private Page read(SQLiteDatabase d, ReadScope scope, Query query, long revision, Continuation continuation) {
+    private Page read(SQLiteDatabase d, ReadScope scope, Query query, long revision, Pinned pinned, Continuation continuation) {
         var args = new ArrayList<>(List.of(scope.profile(), order(query.fromInclusive()), order(query.toExclusive())));
         String indexClause = "";
         if (continuation != null) {
             indexClause = " AND (occurred_order_utc > ? OR (occurred_order_utc = ? AND fact_id > ?))";
             args.add(continuation.when); args.add(continuation.when); args.add(continuation.id);
         }
-        args.add(Integer.toString(query.limit()+1));
+        // Visible rows may be sparse: bound raw scan independently of visible limit.
+        int scanLimit=pinned.snapshot()==IDENTITY?query.limit():Math.max(100,query.limit());
+        args.add(Integer.toString(scanLimit+1));
         var rows = new ArrayList<Fact>(query.limit());
         boolean more;
+        Fact lastScanned=null;
+        int scanned=0;
         try (var c = d.rawQuery("SELECT fact_id,revision,occurred_at_utc,confirmed_at_utc,kind,meal_fact_id,payload,occurred_order_utc" +
             " FROM core_fact WHERE profile_id=? AND occurred_order_utc>=? AND occurred_order_utc<?" +
             indexClause + " ORDER BY occurred_order_utc,fact_id LIMIT ?",args.toArray(String[]::new))) {
             more = c.moveToFirst();
-            while (more && rows.size() < query.limit()) {
-                try {
-                    rows.add(parse(c,revision));
-                } catch (java.time.DateTimeException | IllegalArgumentException e) {
-                    return Page.denied(Status.DAMAGED_RECORD);
-                }
-                more = c.moveToNext();
+            while (more && scanned < scanLimit && rows.size() < query.limit()) {
+                lastScanned=parse(c,revision);
+                var value=effective(pinned,lastScanned);
+                if(value!=null)rows.add(value);
+                scanned++;
+                more=c.moveToNext();
             }
         }
-        var last = rows.isEmpty() ? null : rows.get(rows.size()-1);
-        var next = more ? new Continuation(scope,query,revision,order(last.occurred()),last.id()) : null;
-        return new Page(Status.OK,revision,rows,next);
+        var next=more?new Continuation(scope,query,revision,pinned.sequence(),order(lastScanned.occurred()),lastScanned.id()):null;
+        return new Page(Status.OK,revision,pinned.sequence(),rows,next);
     }
 
     private static final int MAX_NUTRITION_MEALS=500;
@@ -105,15 +173,20 @@ final class WorkingJournalReader {
 
     /** Exact owner-local aggregation, within one unchanged snapshot and a bounded read. */
     Nutrition nutrition(ReadScope scope,CoreFactLedger.Head expected,Query period) {
+        return nutrition(scope,expected,0,period);
+    }
+    Nutrition nutrition(ReadScope scope,CoreFactLedger.Head expected,long expectedCorrectionSequence,Query period) {
         if(scope==null || expected==null || period==null || scope.epoch()!=expected.epoch())return null;
         var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();
         try {
             try(var c=db.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
                 if(!c.moveToFirst() || c.getLong(0)!=expected.epoch() || c.getLong(1)!=expected.revision())return null;
             }
+            var pinned=pin(db,scope,expected.revision());
+            if(pinned.sequence()!=expectedCorrectionSequence)return null;
             var total=new java.math.BigDecimal[]{java.math.BigDecimal.ZERO,java.math.BigDecimal.ZERO,
                 java.math.BigDecimal.ZERO,java.math.BigDecimal.ZERO};
-            int meals=0;
+            int meals=0, scanned=0;
             var missing=new int[4];
             try(var c=db.rawQuery("SELECT fact_id,revision,occurred_at_utc,confirmed_at_utc,kind,meal_fact_id,payload,occurred_order_utc"
                 +" FROM core_fact WHERE profile_id=? AND occurred_order_utc>=? AND occurred_order_utc<? AND kind='MEAL'"
@@ -121,9 +194,11 @@ final class WorkingJournalReader {
                 new String[]{scope.profile(),order(period.fromInclusive()),order(period.toExclusive()),
                     Integer.toString(MAX_NUTRITION_MEALS+1)})){
                 while(c.moveToNext()){
-                    if(++meals>MAX_NUTRITION_MEALS)return new Nutrition(0,true,null,null,null,null,null);
-                    var fact=parse(c,expected.revision());
+                    if(++scanned>MAX_NUTRITION_MEALS)return new Nutrition(0,true,null,null,null,null,null);
+                    var fact=effective(pinned,parse(c,expected.revision()));
+                    if(fact==null)continue;
                     if(!(fact.payload() instanceof WorkingFactPayload.MealFact meal))return null;
+                    meals++;
                     var n=meal.meal().totals();
                     var v=new java.math.BigDecimal[]{n.carbsG(),n.proteinG(),n.fatG(),n.kcal()};
                     for(int i=0;i<total.length;i++){
@@ -136,12 +211,15 @@ final class WorkingJournalReader {
             for(int i=0;i<total.length;i++)if(missing[i]!=0)total[i]=null;
             return new Nutrition(meals,false,total[0],total[1],total[2],total[3],
                 new MissingNutrients(missing[0],missing[1],missing[2],missing[3]));
-        } catch(java.time.DateTimeException|IllegalArgumentException invalid){return null;}
+        } catch(RuntimeException invalid){return null;}
         finally { db.endTransaction(); }
     }
 
     /** Owner-only local navigation: resolve the exact persisted link under the same snapshot. */
     Fact linkedMeal(ReadScope scope,CoreFactLedger.Head expected,String injectionId) {
+        return linkedMeal(scope,expected,0,injectionId);
+    }
+    Fact linkedMeal(ReadScope scope,CoreFactLedger.Head expected,long expectedCorrectionSequence,String injectionId) {
         if(scope==null || expected==null || scope.epoch()!=expected.epoch()
             || injectionId==null || !injectionId.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return null;
         var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();
@@ -149,12 +227,16 @@ final class WorkingJournalReader {
             try(var row=db.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
                 if(!row.moveToFirst() || row.getLong(0)!=expected.epoch() || row.getLong(1)!=expected.revision())return null;
             }
-            var source=factById(db,scope.profile(),injectionId,expected.revision());
+            var pinned=pin(db,scope,expected.revision());
+            if(pinned.sequence()!=expectedCorrectionSequence)return null;
+            var originalSource=factById(db,scope.profile(),injectionId,expected.revision());
+            var source=originalSource==null?null:effective(pinned,originalSource);
             if(source==null || !(source.payload() instanceof WorkingFactPayload.InjectionFact shot)
                 || shot.injection().mealFactId()==null)return null;
-            var target=factById(db,scope.profile(),shot.injection().mealFactId(),expected.revision());
+            var originalTarget=factById(db,scope.profile(),shot.injection().mealFactId(),expected.revision());
+            var target=originalTarget==null?null:effective(pinned,originalTarget);
             return target!=null && target.payload() instanceof WorkingFactPayload.MealFact?target:null;
-        }catch(java.time.DateTimeException|IllegalArgumentException invalid){return null;}
+        }catch(RuntimeException invalid){return null;}
         finally{db.endTransaction();}
     }
     private static Fact factById(SQLiteDatabase db,String profile,String id,long revision){

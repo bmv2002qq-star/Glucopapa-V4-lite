@@ -28,6 +28,7 @@ public final class WorkJournalDetailsActivity extends Activity {
     private ZoneId zone;
     private WorkingJournalReader.Continuation cursor;
     private CoreFactLedger.Head visibleHead;
+    private long visibleSequence;
     private boolean reading,foreground;
 
     @Override protected void onCreate(Bundle state) {
@@ -128,7 +129,7 @@ public final class WorkJournalDetailsActivity extends Activity {
             WorkingJournalReader.Page page=null;CoreFactLedger.Head head=null;
             try(var ledger=new CoreFactLedger(this)){
                 var profile=WorkingOwnerState.PROFILE;head=ledger.head(profile);
-                if(head!=null)page=new WorkingJournalReader(ledger).page(
+                if(head!=null)page=journalReader(ledger).page(
                     new WorkingJournalReader.ReadScope(profile,head.epoch()),
                     new WorkingJournalReader.Query(date.atStartOfDay(timeZone).toInstant(),
                         date.plusDays(1).atStartOfDay(timeZone).toInstant(),25),continuation);
@@ -141,14 +142,14 @@ public final class WorkJournalDetailsActivity extends Activity {
                 if(view==null || view.status()!=WorkingJournalReader.Status.OK || exact.revision()!=view.revision()){
                     cursor=null;visibleHead=null;status.setText(date+" · Журнал недоступен или изменился. Обновите день.");
                 } else {
-                    cursor=view.next();visibleHead=exact;
-                    status.setText(date+(view.facts().isEmpty()?" · За этот день нет записей.":" · Подтверждённые записи"));
+                    cursor=view.next();visibleHead=exact;visibleSequence=view.correctionSequence();
+                    status.setText(date+(view.facts().isEmpty() && view.next()==null && records.getChildCount()==0?" · За этот день нет записей.":" · Подтверждённые записи"));
                     for(var f:view.facts()){
                         var type=f.payload() instanceof WorkingFactPayload.InjectionFact inj
                             ? (inj.injection().insulinClass()==FactCodec.InsulinClass.RAPID?"Инъекция · быстрый":"Инъекция · базальный")
                             : "Еда";
                         button(records,type+" · "+DateTimeFormatter.ofPattern("HH:mm").format(f.occurred().atZone(timeZone)),
-                            ()->openDetail(f,token,exact));
+                            ()->openDetail(f,token,exact,view.correctionSequence()));
                     }
                 }
                 controls();
@@ -171,7 +172,7 @@ public final class WorkJournalDetailsActivity extends Activity {
         if(!foreground || reading || visibleHead==null || !owner.ready())return;
         if(refreshZone()){reset();return;}
         long token=generation;
-        var head=visibleHead;var endDay=selected;var first=endDay.minusDays(days-1);var timeZone=zone;
+        var head=visibleHead;long sequence=visibleSequence;var endDay=selected;var first=endDay.minusDays(days-1);var timeZone=zone;
         reading=true;controls();
         io.execute(()->{
             WorkingJournalReader.Nutrition result=null;
@@ -179,7 +180,7 @@ public final class WorkJournalDetailsActivity extends Activity {
                 var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
                 var query=new WorkingJournalReader.Query(first.atStartOfDay(timeZone).toInstant(),
                     endDay.plusDays(1).atStartOfDay(timeZone).toInstant(),1);
-                result=new WorkingJournalReader(ledger).nutrition(scope,head,query);
+                result=journalReader(ledger).nutrition(scope,head,sequence,query);
                 if(!head.equals(ledger.head(WorkingOwnerState.PROFILE)))result=null;
             }catch(RuntimeException ignored){}
             var totals=result;
@@ -214,13 +215,20 @@ public final class WorkJournalDetailsActivity extends Activity {
             : n.stripTrailingZeros().toPlainString()+" "+unit;
     }
 
-    private void openDetail(WorkingJournalReader.Fact fact,long pageToken,CoreFactLedger.Head head) {
-        if(reading || pageToken!=generation || !Objects.equals(head,visibleHead))return;
+    private WorkingJournalReader journalReader(CoreFactLedger ledger){
+        return WorkLedgerMode.reader(ledger,()->owner.ready()?WorkingOwnerState.PROFILE:null);
+    }
+
+    private void openDetail(WorkingJournalReader.Fact fact,long pageToken,CoreFactLedger.Head head,long sequence) {
+        if(reading || pageToken!=generation || !Objects.equals(head,visibleHead) || sequence!=visibleSequence)return;
         if(refreshZone()){reset();return;}
         reading=true;controls();
         io.execute(()->{
             boolean valid=false;
-            try(var ledger=new CoreFactLedger(this)){valid=head.equals(ledger.head(WorkingOwnerState.PROFILE));}
+            try(var ledger=new CoreFactLedger(this)){
+                var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
+                valid=journalReader(ledger).snapshotSequence(scope,head)==sequence;
+            }
             catch(RuntimeException ignored){}
             boolean show=valid;
             runOnUiThread(()->{
@@ -286,13 +294,13 @@ public final class WorkJournalDetailsActivity extends Activity {
         if(reading || visibleHead==null || !owner.ready())return;
         if(active!=null){active.dismiss();active=null;}
         if(refreshZone()){reset();return;}
-        long ticket=generation;var expected=visibleHead;
+        long ticket=generation;var expected=visibleHead;long sequence=visibleSequence;
         reading=true;controls();
         io.execute(()->{
             WorkingJournalReader.Fact found=null;
             try(var ledger=new CoreFactLedger(this)){
                 var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,expected.epoch());
-                found=new WorkingJournalReader(ledger).linkedMeal(scope,expected,injection.id());
+                found=journalReader(ledger).linkedMeal(scope,expected,sequence,injection.id());
                 if(!expected.equals(ledger.head(WorkingOwnerState.PROFILE)))found=null;
             }catch(RuntimeException ignored){}
             var target=found;

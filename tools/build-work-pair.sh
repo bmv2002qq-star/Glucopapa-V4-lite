@@ -132,6 +132,9 @@ JAVA
 package org.glukopapa.v4.lite.working;
 final class WorkLedgerMode {
     static final boolean V2 = true;
+    static WorkingJournalReader reader(CoreFactLedger ledger,java.util.function.Supplier<String> owner) {
+        return new WorkingJournalReader(ledger,new WorkingCorrectionJournalProjection(owner));
+    }
     static void openFiles(android.app.Activity activity) {
         activity.startActivity(new android.content.Intent(activity,WorkCoreV2FilesActivity.class));
     }
@@ -150,7 +153,7 @@ final class WorkLedgerMode {
 }
 JAVA
   else
-    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openCorrections(android.app.Activity a){} }' > "$t/WorkLedgerMode.java"
+    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openCorrections(android.app.Activity a){} }' > "$t/WorkLedgerMode.java"
   fi
   if [[ "$bound_v1_probe" == true ]]; then
     core_manifest="$t/BoundV1ProbeManifest.xml"

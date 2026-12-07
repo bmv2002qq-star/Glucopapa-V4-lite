@@ -39,6 +39,24 @@ final class WorkingCorrectionProjection {
         finally{db.endTransaction();}
     }
 
+    /** Only for an owner-authorized reader already holding this database's snapshot transaction. */
+    Scope openPinned(String profile) {
+        if(!owns(profile) || db.getVersion()!=2 || !db.inTransaction())return null;
+        try{return owns(profile)?head(profile):null;}
+        catch(RuntimeException invalid){return null;}
+    }
+
+    View readPinned(Scope opened,String id) {
+        if(opened==null || !owns(opened.profile()) || id==null || !id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+            || db.getVersion()!=2 || !db.inTransaction())return none(Status.DENIED);
+        try {
+            var exact=head(opened.profile());
+            if(!opened.equals(exact))return none(Status.STALE);
+            var result=readVerified(exact,id);
+            return owns(opened.profile())?result:none(Status.DENIED);
+        } catch(RuntimeException invalid){return none(Status.DAMAGED);}
+    }
+
     private View readVerified(Scope open,String id) {
         String profile=open.profile();
         WorkingFactPayload.Payload baseline;

@@ -29,7 +29,8 @@ public final class WorkJournalProvider extends WorkingJournalContentPort {
                     var head=ledger.head(WorkingOwnerState.PROFILE);
                     return head==null?null:new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
                 },
-                new WorkingJournalReader(ledger));
+                WorkLedgerMode.reader(ledger,()->owner.grant()==grant && !WorkModuleInstallResult.blocked(getContext())
+                    ?WorkingOwnerState.PROFILE:null));
             portForGrant=grant;
         }
         return current;

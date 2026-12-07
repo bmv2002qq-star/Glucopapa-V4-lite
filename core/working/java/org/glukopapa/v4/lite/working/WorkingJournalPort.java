@@ -95,7 +95,7 @@ final class WorkingJournalPort {
                     Nutrition nutrition = null;
                     if (withNutrition) {
                         // The reader checks this exact epoch/revision inside its aggregate transaction.
-                        nutrition=reader.nutrition(scope,new CoreFactLedger.Head(scope.epoch(),page.revision()),query);
+                        nutrition=reader.nutrition(scope,new CoreFactLedger.Head(scope.epoch(),page.revision()),page.correctionSequence(),query);
                         if (!scope.equals(active.current()) || auth.authorizedUid(profile,api) != uid)
                             yield View.empty(Code.DENIED);
                         if (nutrition==null) yield View.empty(Code.RESTART);
