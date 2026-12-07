@@ -1,5 +1,6 @@
 package org.glukopapa.v4.lite.source;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,8 +22,18 @@ public final class DisplaySourceStatus {
         public boolean historyProven() { return false; }
     }
 
-    private static Status status(State state) {
-        return new Status(state, null);
+    /** An ephemeral copy of the original provider display value, never a historical sample. */
+    public record Preview(Status status, BigDecimal displayMgDl) {
+        public Preview {
+            Objects.requireNonNull(status);
+            if (displayMgDl != null && (status.state() != State.RECENT_DISPLAY_ONLY ||
+                    status.measuredAt() == null || displayMgDl.signum() <= 0))
+                throw new IllegalArgumentException("Invalid read-only preview");
+        }
+    }
+
+    private static Preview status(State state) {
+        return new Preview(new Status(state, null), null);
     }
 
     /**
@@ -32,6 +43,16 @@ public final class DisplaySourceStatus {
      */
     public static Status check(String profile, Pin pin, ProviderReadGate.Port port,
                                Clock clock, Duration maxAge, CgmIntake intake) {
+        return inspect(profile, pin, port, clock, maxAge, intake, false).status();
+    }
+
+    public static Preview preview(String profile, Pin pin, ProviderReadGate.Port port,
+                                  Clock clock, Duration maxAge, CgmIntake intake) {
+        return inspect(profile, pin, port, clock, maxAge, intake, true);
+    }
+
+    private static Preview inspect(String profile, Pin pin, ProviderReadGate.Port port,
+                                   Clock clock, Duration maxAge, CgmIntake intake, boolean show) {
         Objects.requireNonNull(port);
         Objects.requireNonNull(clock);
         Objects.requireNonNull(intake);
@@ -79,10 +100,10 @@ public final class DisplaySourceStatus {
         if (Boolean.TRUE.equals(observed.upstreamStale()) ||
             Boolean.TRUE.equals(observed.upstreamReallyStale()) ||
             Duration.between(measured, received).compareTo(maxAge) > 0)
-            return new Status(State.STALE_DISPLAY_ONLY, measured);
+            return new Preview(new Status(State.STALE_DISPLAY_ONLY, measured), null);
         if (!Boolean.FALSE.equals(observed.upstreamStale()) ||
             !Boolean.FALSE.equals(observed.upstreamReallyStale()))
             return status(State.FRESHNESS_UNKNOWN);
-        return new Status(State.RECENT_DISPLAY_ONLY, measured);
+        return new Preview(new Status(State.RECENT_DISPLAY_ONLY, measured), show ? reading.raw().value() : null);
     }
 }

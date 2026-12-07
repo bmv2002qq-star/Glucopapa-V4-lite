@@ -23,4 +23,17 @@ public final class AndroidDisplayStatus {
         cancellation.throwIfCanceled();
         return result;
     }
+
+    public static DisplaySourceStatus.Preview preview(Context context, CancellationSignal cancellation,
+                                                      String profile, XdripDisplayContract.Pin approvedPin,
+                                                      Clock clock, Duration maxAge, CgmIntake intake) {
+        if (Looper.getMainLooper() == Looper.myLooper()) {
+            throw new IllegalStateException("CORE source preview requires a worker thread");
+        }
+        cancellation.throwIfCanceled();
+        var result = DisplaySourceStatus.preview(profile, approvedPin, new AndroidXdripPort(context, cancellation),
+            clock, maxAge, intake);
+        cancellation.throwIfCanceled();
+        return result;
+    }
 }

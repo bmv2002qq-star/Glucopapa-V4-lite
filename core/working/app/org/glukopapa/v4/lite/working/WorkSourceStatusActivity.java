@@ -12,6 +12,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -21,7 +23,7 @@ import org.glukopapa.v4.lite.source.AndroidDisplayStatus;
 import org.glukopapa.v4.lite.source.DisplaySourceStatus;
 import org.glukopapa.v4.lite.source.XdripDisplayContract;
 
-/** No glucose values, timestamps, alerts or writes. Checking does not connect a history feed. */
+/** Explicit technical preview stays on this screen; this never connects a history feed. */
 public final class WorkSourceStatusActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new SynchronousQueue<>());
@@ -34,6 +36,7 @@ public final class WorkSourceStatusActivity extends Activity {
     private final Runnable expireRecent=()->expireRecent();
     private TextView result;
     private Button check;
+    private Button preview;
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -48,10 +51,18 @@ public final class WorkSourceStatusActivity extends Activity {
         var title=new TextView(this);title.setText("Состояние источника xDrip");title.setTextSize(22);
         panel.addView(title);
         var note=new TextView(this);
-        note.setText("Только проверка источника. Значения не показываются, история не ведётся.");
+        boolean canPreview=WorkLedgerMode.functional() && WorkLedgerMode.canStart(this);
+        note.setText(canPreview
+            ? "Технический просмотр. Значение не проверено, не сохраняется и не предназначено для лечебных решений."
+            : "Только проверка источника. Значения не показываются, история не ведётся.");
         panel.addView(note);
-        check=new Button(this);check.setText("Проверить источник");check.setOnClickListener(v->begin());panel.addView(check);
+        check=new Button(this);check.setText("Проверить источник");check.setOnClickListener(v->begin(false));panel.addView(check);
+        if(canPreview){
+            preview=new Button(this);preview.setText("Показать одно показание xDrip");
+            preview.setOnClickListener(v->begin(true));panel.addView(preview);
+        }
         result=new TextView(this);result.setText(INITIAL);
+        result.setSaveEnabled(false);
         result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(result);
         outer.addView(panel);setContentView(outer);panel.requestApplyInsets();
     }
@@ -59,29 +70,43 @@ public final class WorkSourceStatusActivity extends Activity {
     @Override protected void onStop(){visible=false;main.removeCallbacks(expireRecent);if(current!=null)cancel(current);result.setText(INITIAL);super.onStop();}
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 
-    private void begin(){
-        if(!visible || current!=null)return;
+    private void begin(boolean show){
+        if(!visible || current!=null || (show && (!WorkLedgerMode.functional() || !WorkLedgerMode.canStart(this))))return;
         main.removeCallbacks(expireRecent);
         if(WorkXdripPin.SHA.isEmpty()){
             result.setText("Источник не настроен. Чтение не выполнялось.");return;
         }
         var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
             WorkXdripPin.SHA,WorkXdripPin.VERSION);
-        var signal=new CancellationSignal();current=signal;check.setEnabled(false);
+        var signal=new CancellationSignal();current=signal;setButtons(false);
         result.setText("Проверяю соединение…");
         deadline=()->{if(current==signal){cancel(signal);result.setText("xDrip не ответил вовремя.");}};
         main.postDelayed(deadline,5_000);
         try {
             worker.execute(()->{
                 var state=DisplaySourceStatus.State.UNAVAILABLE;
+                String display=null;
                 try{
-                    state=AndroidDisplayStatus.check(getApplicationContext(),signal,"local-owner",pin,
-                        Clock.systemUTC(),Duration.ofMinutes(10),new CgmIntake(Duration.ZERO)).state();
+                    var clock=Clock.systemUTC();
+                    var age=Duration.ofMinutes(10);
+                    var intake=new CgmIntake(Duration.ZERO);
+                    if(show){
+                        var snapshot=AndroidDisplayStatus.preview(getApplicationContext(),signal,"local-owner",pin,clock,age,intake);
+                        if(snapshot.displayMgDl()!=null){
+                            var time=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(ZoneId.systemDefault());
+                            display="xDrip: "+snapshot.displayMgDl().stripTrailingZeros().toPlainString()
+                                +" mg/dL · "+time.format(snapshot.status().measuredAt())+"\nТолько просмотр. Не для расчёта доз.";
+                        }
+                        state=snapshot.status().state();
+                    }else{
+                        state=AndroidDisplayStatus.check(getApplicationContext(),signal,"local-owner",pin,clock,age,intake).state();
+                    }
                 }catch(RuntimeException ignored){}
                 final var checked=state;
+                final var previewText=display;
                 main.post(()->{
                     if(!visible || current!=signal || isFinishing())return;
-                    finish(signal);result.setText(message(checked));
+                    finish(signal);result.setText(previewText==null?message(checked):previewText);
                     if(checked==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY)
                         main.postDelayed(expireRecent,RECENT_STATUS_MS);
                 });
@@ -91,7 +116,11 @@ public final class WorkSourceStatusActivity extends Activity {
     private void expireRecent(){if(visible && current==null && !isFinishing())result.setText(EXPIRED);}
     private void finish(CancellationSignal signal){
         if(current!=signal)return;
-        current=null;main.removeCallbacks(deadline);deadline=null;check.setEnabled(true);
+        current=null;main.removeCallbacks(deadline);deadline=null;setButtons(true);
+    }
+    private void setButtons(boolean enabled){
+        check.setEnabled(enabled);
+        if(preview!=null)preview.setEnabled(enabled);
     }
     private void cancel(CancellationSignal signal){
         finish(signal);
