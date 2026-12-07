@@ -29,6 +29,8 @@
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
     <instrumentation android:name="org.glukopapa.v4.lite.working.CgmStoreInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
+    <instrumentation android:name="org.glukopapa.v4.lite.working.CgmProjectionInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
     <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionPreviewInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
     <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionMigrationInstrument"

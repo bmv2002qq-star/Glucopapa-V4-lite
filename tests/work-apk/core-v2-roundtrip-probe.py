@@ -10,7 +10,7 @@ def load(name):
 
 
 e=load("entry-probe");f=load("backup-file-probe");u=e.ui
-NAME="Glucopapa-v2-roundtrip.gp4w"
+NAME="Glucopapa-v2-trial.gp4w"
 PATH="/sdcard/Download/"+NAME
 PHRASE="FixtureV2Roundtrip2026"
 READY="Подтверждение замены V2"

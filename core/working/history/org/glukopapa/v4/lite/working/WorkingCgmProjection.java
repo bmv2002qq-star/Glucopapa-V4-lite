@@ -1,0 +1,50 @@
+package org.glukopapa.v4.lite.working;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Objects;
+import java.util.Optional;
+import org.glukopapa.v4.lite.cgm.CgmIntake;
+import org.glukopapa.v4.lite.chart.CgmChart;
+
+/**
+ * Read-only bridge. The caller must supply independent approval for the exact pinned source
+ * AND its history contract. A stored row, successful display probe or installed signer is not
+ * that approval. There is intentionally no caller or runtime approval provider yet.
+ */
+final class WorkingCgmProjection {
+    enum Status { SOURCE_NOT_APPROVED, NO_LOCAL_ROWS, WINDOW_TOO_DENSE, LOCAL_ROWS }
+    record Result(Status status, Optional<CgmChart.Graph> graph) {}
+    private WorkingCgmProjection(){}
+
+    static Result read(WorkingCgmStore store,String profile,Optional<WorkingCgmStore.Source> approvedHistory,
+                       Instant start,Instant end,Instant now,Duration gap,Duration maxAge,int rowLimit) {
+        Objects.requireNonNull(store);Objects.requireNonNull(approvedHistory);
+        Objects.requireNonNull(start);Objects.requireNonNull(end);Objects.requireNonNull(now);
+        if(profile==null || !profile.matches("[A-Za-z0-9_.:-]{1,128}") || start.toEpochMilli()<=0
+            || start.getNano()%1_000_000!=0 || end.getNano()%1_000_000!=0 || !start.isBefore(end) || end.isAfter(now)
+            || rowLimit<1 || rowLimit>255 || gap==null || gap.isNegative() || gap.isZero()
+            || maxAge==null || maxAge.isNegative() || maxAge.isZero())
+            throw new IllegalArgumentException("Invalid chart window");
+        if(approvedHistory.isEmpty())return empty(Status.SOURCE_NOT_APPROVED);
+        var rows=store.window(profile,approvedHistory.orElseThrow(),start.toEpochMilli(),end.toEpochMilli(),rowLimit+1);
+        if(rows.isEmpty())return empty(Status.NO_LOCAL_ROWS);
+        // A LIMIT boundary can cut a conflicting timestamp in half. Do not graph any partial window.
+        if(rows.size()>rowLimit)return empty(Status.WINDOW_TOO_DENSE);
+        var source=new CgmIntake.Source(profile,"approved-local-history",true);
+        var intake=new CgmIntake(Duration.ZERO);
+        var readings=new ArrayList<CgmIntake.Reading>(rows.size());
+        for(var row:rows){
+            var unit=switch(row.unit()){
+                case MG_DL -> CgmIntake.Unit.MG_DL;
+                case MMOL_L -> CgmIntake.Unit.MMOL_L;
+            };
+            readings.add(intake.normalize(source,new CgmIntake.Raw(row.event(),row.raw(),unit,
+                Instant.ofEpochMilli(row.measuredMs()),null),Instant.ofEpochMilli(row.receivedMs())));
+        }
+        return new Result(Status.LOCAL_ROWS,Optional.of(
+            CgmChart.project(profile,source.id(),start,end,now,gap,maxAge,readings)));
+    }
+    private static Result empty(Status status){return new Result(status,Optional.empty());}
+}

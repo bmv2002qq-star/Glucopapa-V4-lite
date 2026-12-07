@@ -8,7 +8,7 @@ api="$sdk/platforms/android-35/android.jar"
 mode="${1:-build}"
 out="${2:-artifacts}"
 runner="${3:-LedgerInstrument}"
-case "$runner" in LedgerInstrument|TypedWriterInstrument|JournalReadInstrument|JournalPortInstrument|FactIntakeInstrument|FactReviewInstrument|FactInboxInstrument|CatalogStoreInstrument|LedgerBackupInstrument|LedgerRestoreInstrument|LedgerRollbackInstrument|CgmStoreInstrument|CorrectionPreviewInstrument|CorrectionMigrationInstrument|CorrectionAppendInstrument|CorrectionArchiveInstrument|CorrectionRestoreInstrument|CorrectionRestoreRollbackInstrument|CorrectionLegacyArchiveInstrument|CorrectionProjectionInstrument|CorrectionNativeInstrument|CorrectionFilesInstrument) ;; *) exit 2 ;; esac
+case "$runner" in LedgerInstrument|TypedWriterInstrument|JournalReadInstrument|JournalPortInstrument|FactIntakeInstrument|FactReviewInstrument|FactInboxInstrument|CatalogStoreInstrument|LedgerBackupInstrument|LedgerRestoreInstrument|LedgerRollbackInstrument|CgmStoreInstrument|CgmProjectionInstrument|CorrectionPreviewInstrument|CorrectionMigrationInstrument|CorrectionAppendInstrument|CorrectionArchiveInstrument|CorrectionRestoreInstrument|CorrectionRestoreRollbackInstrument|CorrectionLegacyArchiveInstrument|CorrectionProjectionInstrument|CorrectionNativeInstrument|CorrectionFilesInstrument) ;; *) exit 2 ;; esac
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 testdir=tests/core-working-ledger/android
 if [[ "$mode" == build ]]; then
@@ -19,6 +19,9 @@ if [[ "$mode" == build ]]; then
   "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
+    core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java \
+    core/chart/src/main/java/org/glukopapa/v4/lite/chart/CgmChart.java \
+    core/working/history/org/glukopapa/v4/lite/working/WorkingCgmProjection.java \
     modules/m02/catalog/src/main/java/org/glukopapa/v4/lite/plate/ManualCatalog.java \
     modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java \
     modules/m02/working/catalog/org/glukopapa/v4/lite/plate/PrivateManualCatalog.java \
