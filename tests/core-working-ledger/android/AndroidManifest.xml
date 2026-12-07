@@ -1,7 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.glukopapa.v4.lite.core.ledgerprobe" android:versionCode="1">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
-    <application android:allowBackup="false" android:hasCode="true"><activity android:name="org.glukopapa.v4.lite.working.FactReviewActivity" android:exported="false" /></application>
+    <application android:allowBackup="false" android:hasCode="true"><activity android:name="org.glukopapa.v4.lite.working.FactReviewActivity" android:exported="false" />
+        <activity android:name="org.glukopapa.v4.lite.working.WorkingV2DetailActivity" android:exported="false"/>
+    </application>
     <instrumentation android:name="org.glukopapa.v4.lite.working.LedgerInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
     <instrumentation android:name="org.glukopapa.v4.lite.working.TypedWriterInstrument"
