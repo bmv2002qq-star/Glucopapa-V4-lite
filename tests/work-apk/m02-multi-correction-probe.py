@@ -24,7 +24,7 @@ def select(label):
 
 def choose_row(product, amount):
     u.click(u.CORE,"Выбрать строку еды")
-    pattern=r"Строка [1-8]: "+re.escape(product)+r" · "+re.escape(amount)
+    pattern=re.compile(r"Строка [1-8]: "+re.escape(product)+r" · "+re.escape(amount))
     for _ in range(6):
         u.adb("shell","rm","-f",u.DUMP)
         u.adb("shell","uiautomator","dump",u.DUMP,check=False)
