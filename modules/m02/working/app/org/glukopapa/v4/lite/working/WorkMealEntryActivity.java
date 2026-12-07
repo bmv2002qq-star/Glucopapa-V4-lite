@@ -32,7 +32,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         var modes=new LinearLayout(this);box.addView(modes);
         plan=button(modes,"План еды",()->startActivityForResult(new android.content.Intent(this,MealPlanActivity.class),FROM_PLAN));
         plate=button(modes,"Состав тарелки",this::openPlate);
-        manual=button(box,"Вернуться к ручному вводу",()->{clearSource();clearEnteredAmount();replaceNameAndUnit("",0);});
+        manual=button(box,"Вернуться к ручному вводу",this::clearMealSelection);
     }
     private Button button(LinearLayout row,String title,Runnable fn) {
         var b=new Button(this);b.setText(title);b.setOnClickListener(v->fn.run());row.addView(b);return b;
@@ -48,6 +48,10 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     @Override protected boolean sourceSelected() {return selected!=null || prepared!=null;}
     @Override protected FactCodec.Meal preparedMeal(){return prepared;}
     @Override protected void clearSource() { selected=null;prepared=null; }
+    private void clearMealSelection(){
+        if(!inputUnlocked())return;
+        clearSource();clearEnteredAmount();resetEnteredTime();replaceNameAndUnit("",0);
+    }
     private void openPlate(){
         if(!inputUnlocked())return;
         show(ManualPlateDialog.build(this,prepared,meal->{
@@ -145,7 +149,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     }
     private void choose(ManualCatalog.Version item) {
         if(!inputUnlocked())return;
-        if(prepared!=null)clearEnteredAmount();
+        clearEnteredAmount();resetEnteredTime();
         prepared=null;selected=item;
         replaceNameAndUnit(item.displayName(),item.product().basis()==PortionLedger.Unit.G?1:2);
         setModuleMessage("Выбран продукт из каталога. Укажите съеденное количество и время.");
@@ -161,8 +165,8 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
             try(var db=new PrivateManualCatalog(this,"local-owner")) {
                 db.changeVisibility(item.id(),item.revision(),hide);
                 runOnUiThread(()->{
-                    if(!inputUnlocked())return;
-                    if(hide && selected!=null && selected.id().equals(item.id())){selected=null;replaceNameAndUnit("",0);}
+                    if(!catalogVisible || !inputUnlocked())return;
+                    if(hide && selected!=null && selected.id().equals(item.id()))clearMealSelection();
                     setModuleMessage(hide?"Продукт скрыт.":"Продукт возвращён в каталог.");
                 });
             }catch(RuntimeException failure){runOnUiThread(()->{
@@ -203,7 +207,10 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
             catalogExecutor.execute(()->{
                 try(var db=new PrivateManualCatalog(this,"local-owner")) {
                     var saved=entry==null?db.create(UUID.randomUUID().toString(),values):db.edit(entry.id(),entry.revision(),values);
-                    runOnUiThread(()->{if(isFinishing() || isDestroyed())return;dialog.dismiss();choose(saved);});
+                    runOnUiThread(()->{
+                        if(!catalogVisible || !inputUnlocked() || catalogDialog!=dialog || !dialog.isShowing())return;
+                        dialog.dismiss();choose(saved);
+                    });
                 } catch(RuntimeException failure) {runOnUiThread(()->{
                     if(isFinishing() || isDestroyed())return;
                     guidance.setText("Проверьте значения и актуальность версии.");submit.setEnabled(true);
