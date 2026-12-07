@@ -88,7 +88,9 @@ public final class WorkJournalDetailsActivity extends Activity {
                     cursor=view.next();visibleHead=exact;
                     status.setText(date+(view.facts().isEmpty()?" · За этот день нет записей.":" · Подтверждённые записи"));
                     for(var f:view.facts()){
-                        var type=f.payload() instanceof WorkingFactPayload.MealFact?"Еда":"Инъекция";
+                        var type=f.payload() instanceof WorkingFactPayload.InjectionFact inj
+                            ? (inj.injection().insulinClass()==FactCodec.InsulinClass.RAPID?"Инъекция · быстрый":"Инъекция · базальный")
+                            : "Еда";
                         button(records,type+" · "+DateTimeFormatter.ofPattern("HH:mm").format(f.occurred().atZone(zone)),
                             ()->openDetail(f,token,exact));
                     }
@@ -148,6 +150,7 @@ public final class WorkJournalDetailsActivity extends Activity {
         } else if(fact.payload() instanceof WorkingFactPayload.InjectionFact f) {
             var i=f.injection();
             line(body,"Название: "+safe(i.medicationId()));
+            line(body,WorkingFactReviewDialog.injectionClass(i.insulinClass()));
             line(body,"Записано: "+i.recordedUnits().toPlainString()+" ЕД");
             line(body,i.mealFactId()==null?"Связь с едой не указана.":"Связь с записью еды сохранена.");
         }

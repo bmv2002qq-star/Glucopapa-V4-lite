@@ -46,6 +46,9 @@ final class WorkingFactReviewDialog {
         });
         return dialog;
     }
+    static String injectionClass(org.glukopapa.v4.lite.contract.FactCodec.InsulinClass insulinClass){
+        return switch(insulinClass){case RAPID -> "Тип: быстрый";case BASAL -> "Тип: базальный";};
+    }
     static String describe(WorkingFactReview.Draft draft) {
         var t=DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss").format(draft.occurred().atZone(ZoneId.systemDefault()));
         var text=new StringBuilder("Указанное время: ").append(t).append('\n');
@@ -55,7 +58,8 @@ final class WorkingFactReviewDialog {
                 .append(entry.portion().toPlainString()).append(entry.unit().name().equals("G")?" г":" мл").append('\n');
         } else if(draft.data() instanceof WorkingFactPayload.InjectionFact i) {
             text.append("Уже сделанная инъекция\n").append(i.injection().medicationId())
-                .append(": ").append(i.injection().recordedUnits().toPlainString()).append(" ед. (указано вручную)");
+                .append(": ").append(i.injection().recordedUnits().toPlainString()).append(" ед. (указано вручную)\n")
+                .append(injectionClass(i.injection().insulinClass()));
         }
         return text.toString();
     }
