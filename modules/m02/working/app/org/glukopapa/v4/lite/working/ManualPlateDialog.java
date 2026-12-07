@@ -3,7 +3,6 @@ package org.glukopapa.v4.lite.working;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.text.InputFilter;
-import android.text.InputType;
 import android.widget.*;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -87,8 +86,8 @@ final class ManualPlateDialog {
     }
     private static EditText field(Activity c,String hint,int len,boolean decimal){
         var f=new EditText(c);f.setSingleLine(true);f.setSaveEnabled(false);f.setHint(hint);f.setContentDescription(hint);
-        f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(len)});
-        if(decimal)f.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        if(decimal)ExactDecimalField.configure(f);
+        else f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(len)});
         return f;
     }
 }

@@ -27,7 +27,7 @@ if [[ "${2:-}" == m03-update ]]; then
   WORK_ENTRY_KEYSTORE="$tmp/m03.p12" WORK_ENTRY_VERSION_CODE=2 \
     bash tools/build-work-entry.sh m03 "$1/upgrade"
 fi
-if [[ "${2:-}" == injection-input || "${2:-}" == m03-update || "${2:-}" == v1-legacy-fence || "${2:-}" == v1-bound ]]; then
+if [[ "${2:-}" == injection-input || "${2:-}" == meal-decimal || "${2:-}" == m03-update || "${2:-}" == v1-legacy-fence || "${2:-}" == v1-bound ]]; then
   PROBE_M03_KEY="$tmp/m03.p12" bash tests/work-apk/input-driver/build.sh "$1"
 fi
 if [[ "${2:-}" == transfer || "${2:-}" == v1-legacy-fence || "${2:-}" == v1-bound ]]; then

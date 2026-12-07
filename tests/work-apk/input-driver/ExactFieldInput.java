@@ -38,12 +38,21 @@ public final class ExactFieldInput extends Instrumentation {
             var text=switch(fixture) {
                 case "name" -> "QARecord";
                 case "mixed" -> "1x5";
-                case "comma" -> "1,5";
+                case "comma", "meal-comma", "meal-plan-comma", "meal-plate-comma" -> "1,5";
+                case "meal-mixed" -> "1x5";
+                case "meal-label-comma" -> "12,5";
+                case "meal-label-excess" -> "1234567,12345678";
                 case "meal-name" -> "QAMealRecord";
                 case "meal-qty" -> "25";
                 default -> throw new IllegalArgumentException("Unknown fixture");
             };
-            String description=fixture.equals("name")||fixture.equals("meal-name")?"Поле названия":"Поле количества";
+            String description=switch(fixture) {
+                case "name", "meal-name" -> "Поле названия";
+                case "meal-plan-comma" -> "Количество в плане";
+                case "meal-plate-comma" -> "Съедено в составе 1";
+                case "meal-label-comma", "meal-label-excess" -> "Углеводы на 100";
+                default -> "Поле количества";
+            };
             String packageName=fixture.startsWith("meal-")?M02:M03;
             var automation=getUiAutomation();
             for(int i=0;i<30;i++) {

@@ -1,7 +1,6 @@
 package org.glukopapa.v4.lite.working;
 
 import android.app.AlertDialog;
-import android.text.InputType;
 import android.text.InputFilter;
 import android.view.WindowManager;
 import android.widget.*;
@@ -240,8 +239,8 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     private static void put(EditText e,BigDecimal n) { if(n!=null)e.setText(n.toPlainString()); }
     private EditText field(LinearLayout box,String hint,int cap,boolean decimal) {
         var t=new EditText(this);t.setSingleLine(true);t.setSaveEnabled(false);t.setHint(hint);t.setContentDescription(hint);
-        t.setFilters(new InputFilter[]{new InputFilter.LengthFilter(cap)});
-        if(decimal)t.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        if(decimal)ExactDecimalField.configure(t);
+        else t.setFilters(new InputFilter[]{new InputFilter.LengthFilter(cap)});
         box.addView(t);return t;
     }
     private void show(AlertDialog dialog) {

@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.InputFilter;
-import android.text.InputType;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.*;
@@ -65,8 +64,8 @@ public final class MealPlanActivity extends Activity {
         var label=new EditText(this);label.setHint("Название в плане");label.setContentDescription("Название в плане");
         label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});label.setSingleLine(true);label.setSaveEnabled(false);box.addView(label);
         var q=new EditText(this);q.setHint("Количество в плане");q.setContentDescription("Количество в плане");
-        q.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});q.setSaveEnabled(false);
-        q.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);box.addView(q);
+        q.setSingleLine(true);q.setSaveEnabled(false);
+        ExactDecimalField.configure(q);box.addView(q);
         var unit=new Spinner(this);unit.setContentDescription("Единица плана");
         var ua=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"Выберите единицу","Граммы","Миллилитры"});
         ua.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);unit.setAdapter(ua);box.addView(unit);
