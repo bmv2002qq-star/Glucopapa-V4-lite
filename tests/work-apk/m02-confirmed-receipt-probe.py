@@ -1,6 +1,7 @@
 """Only the M02 saved-receipt button change; all records are invented."""
 import importlib.util
 import pathlib
+import re
 import sys
 
 spec = importlib.util.spec_from_file_location("entry", pathlib.Path(__file__).with_name("entry-probe.py"))
@@ -24,7 +25,7 @@ def main(out):
     installed = []
     try:
         adb("shell", "input", "keyevent", "82")
-        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
         for role in ("core", "m01", "m02"):
             if "Success" not in adb("install", str(out / (role + ".apk"))).splitlines():
                 raise AssertionError("APK install failed")
@@ -32,7 +33,21 @@ def main(out):
         u.launch(u.CORE_ACTIVITY)
         for label in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды"):
             e.tap("core", label)
-        e.write_form("m02", "FixtureReceiptOnly", "37", "Граммы")
+        u.launch(e.ACTS["m02"])
+        e.expect("m02", "Подтверждение проходит в CORE.")
+        for label, value in (("Поле названия", "MealReceipt"), ("Поле количества", "37")):
+            e.tap("m02", label)
+            adb("shell", "input", "text", value)
+            e.expect("m02", value)
+        e.tap("m02", "Выбор единицы или типа")
+        row = u.node(e.PKGS["m02"], "Граммы", True)
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", row.get("bounds", "")))
+        if x1 >= x2 or y1 >= y2:
+            raise AssertionError("Meal unit picker row has no bounds")
+        adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+        e.tap("m02", "Сейчас")
+        e.tap("m02", "Отправить на подтверждение")
+        e.expect("m02", "Предложение отправлено. Откройте CORE и подтвердите факт.")
         u.node(e.PKGS["m02"], "Повторить тот же запрос", True)
         e.approve()
         e.receipt("m02")
