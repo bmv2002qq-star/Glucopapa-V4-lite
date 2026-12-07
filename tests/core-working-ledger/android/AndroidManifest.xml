@@ -42,4 +42,6 @@
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
     <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionProjectionInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
+    <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionNativeInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
 </manifest>
