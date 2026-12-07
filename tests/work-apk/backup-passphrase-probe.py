@@ -10,6 +10,7 @@ spec.loader.exec_module(f)
 u = f.u
 LIMIT = "0123456789abcdef" * 16
 EXCESS = LIMIT + "Z"
+CANCELLED = "Ввод фразы отменён. Журнал не изменён."
 LENGTH_ERROR = "Фраза должна содержать от 12 до 256 символов. Ввод не обрезан."
 
 
@@ -34,6 +35,7 @@ def main(folder):
         u.click(u.CORE, "Подготовить копию")
         u.node(u.CORE, LENGTH_ERROR)
         u.click(u.CORE, "Отмена")
+        u.node(u.CORE, CANCELLED)
         if adb("shell", "ls", f.PATH, check=False) == f.PATH:
             raise AssertionError("Rejected input unexpectedly created an archive")
         print("PASS 257-character export request rejected before opening the file picker", flush=True)
@@ -51,10 +53,12 @@ def main(folder):
         u.click(u.CORE, "Проверить")
         u.node(u.CORE, LENGTH_ERROR)
         u.click(u.CORE, "Отмена")
+        u.node(u.CORE, CANCELLED)
         f.select_for_preview()
         f.secret("Фраза копии", LIMIT)
         u.click(u.CORE, "Проверить")
         u.node(u.CORE, "Копия проверена. Еда: 0. Инъекции: 0. Текущий журнал не изменён.")
+        print("PASS both cancellations returned to a clean backup screen; reopening worked", flush=True)
         print("PASS 256-character phrase worked byte-for-byte; adding one character was refused at preview", flush=True)
     finally:
         adb("shell", "rm", "-f", u.DUMP, f.PATH, check=False)

@@ -306,10 +306,19 @@ public final class WorkBackupActivity extends Activity {
         var field=password(box,"Фраза копии");
         var repeat=twice?password(box,"Повтор фразы"):null;
         var hint=new TextView(this);hint.setText("От 12 до 256 символов. Фраза не сохраняется.");box.addView(hint);
+        final long generation=visibleGeneration;
+        var submitted=new java.util.concurrent.atomic.AtomicBoolean();
         var dlg=new AlertDialog.Builder(this).setTitle(twice?"Защитить копию":"Проверить копию")
             .setView(box).setNegativeButton("Отмена",null)
             .setPositiveButton(twice?"Подготовить копию":"Проверить",null)
-            .setOnDismissListener(d->{field.getText().clear();if(repeat!=null)repeat.getText().clear();}).create();
+            .setOnDismissListener(d->{
+                field.getText().clear();if(repeat!=null)repeat.getText().clear();
+                if(passwordDialog==d)passwordDialog=null;
+                if(!submitted.get() && visible && visibleGeneration==generation && alive()) {
+                    clearArchiveDetails();
+                    setState("Ввод фразы отменён. Журнал не изменён.",false);
+                }
+            }).create();
         passwordDialog=dlg;
         if(dlg.getWindow()!=null)dlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dlg.show();
@@ -323,6 +332,10 @@ public final class WorkBackupActivity extends Activity {
             if(b!=null)Arrays.fill(b,'\u0000');
             if(!match) {
                 Arrays.fill(a,'\u0000');hint.setText("Фразы не совпадают.");return;
+            }
+            if(passwordDialog!=dlg || !visible || visibleGeneration!=generation || !alive()
+                    || !submitted.compareAndSet(false,true)) {
+                Arrays.fill(a,'\u0000');return;
             }
             dlg.dismiss();accept.accept(a);
         });
