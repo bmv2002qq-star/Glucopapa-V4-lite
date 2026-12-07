@@ -17,7 +17,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     private static final int FROM_PLAN=2747;
     private final java.util.concurrent.ExecutorService catalogExecutor=Executors.newSingleThreadExecutor();
     private ManualCatalog.Version selected;
-    private Button browse,add,manual,plan,plate;
+    private Button browse,add,manual,plan,plate,portionPreview;
     private FactCodec.Meal prepared;
     private AlertDialog catalogDialog;
     private long catalogGeneration;
@@ -31,6 +31,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         var modes=new LinearLayout(this);box.addView(modes);
         plan=button(modes,"План еды",()->startActivityForResult(new android.content.Intent(this,MealPlanActivity.class),FROM_PLAN));
         plate=button(modes,"Состав тарелки",this::openPlate);
+        portionPreview=button(box,"БЖУ и калории порции",this::showPortionPreview);
         manual=button(box,"Вернуться к ручному вводу",this::clearMealSelection);
     }
     private Button button(LinearLayout row,String title,Runnable fn) {
@@ -65,10 +66,36 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         if(browse!=null)browse.setEnabled(okay);
         if(plate!=null)plate.setEnabled(okay);
         if(add!=null)add.setEnabled(okay);
+        if(portionPreview!=null) {
+            portionPreview.setVisibility(selected==null?android.view.View.GONE:android.view.View.VISIBLE);
+            portionPreview.setEnabled(okay && selected!=null);
+        }
         if(manual!=null) {
             manual.setVisibility(selected==null && prepared==null?android.view.View.GONE:android.view.View.VISIBLE);
             manual.setEnabled(okay);
         }
+    }
+    private void showPortionPreview(){
+        if(!catalogVisible || !inputUnlocked() || selected==null ||
+                (catalogDialog!=null && catalogDialog.isShowing()))return;
+        final FactCodec.MealLine row;
+        try {
+            row=CatalogPortion.meal(selected,enteredQuantity(),enteredUnit()).items().get(0);
+        }catch(IllegalArgumentException invalid){
+            setModuleMessage("Укажите допустимое количество для порции из каталога.");
+            return;
+        }
+        var n=row.nutrients();
+        var portion=row.portion().stripTrailingZeros().toPlainString().replace('.',',');
+        var unit=row.unit()==FactCodec.Unit.G?" г":" мл";
+        var lines=row.productId()+" · "+portion+unit+"\n\n"
+            +nutrient("Углеводы",n.carbsG()," г")+"\n"
+            +nutrient("Белки",n.proteinG()," г")+"\n"
+            +nutrient("Жиры",n.fatG()," г")+"\n"
+            +nutrient("Энергия",n.kcal()," ккал")+"\n\n"
+            +"По выбранной версии этикетки. В журнал ничего не записано.";
+        show(new AlertDialog.Builder(this).setTitle("Состав указанной порции")
+            .setMessage(lines).setPositiveButton("Закрыть",null).create());
     }
     @Override protected FactCodec.Meal mealFrom(String n,BigDecimal q,int unit) {
         return selected==null?super.mealFrom(n,q,unit):CatalogPortion.meal(selected,q,unit);

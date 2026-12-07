@@ -167,15 +167,21 @@ public abstract class WorkEntryActivity extends Activity {
         if(timePicker!=null){var dialog=timePicker;timePicker=null;dialog.dismiss();}
         super.onStop();
     }
+    protected final int enteredUnit(){return unit.getSelectedItemPosition();}
+    protected final BigDecimal enteredQuantity(){
+        String number=amount.getText().toString().trim().replace(',','.');
+        if(!number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?"))throw new IllegalArgumentException("Invalid quantity");
+        return new BigDecimal(number);
+    }
     private Draft fromFields() {
         if(at==null || at.isAfter(Instant.now()))throw new IllegalArgumentException("Missing fact time");
         var plate=kind()==Kind.MEAL?preparedMeal():null;
         if(plate!=null)return meal("local-owner",at,plate);
-        String n=name.getText().toString().trim(), number=amount.getText().toString().trim().replace(',','.');
-        int picked=unit.getSelectedItemPosition();
-        if(n.isBlank() || n.length()>(kind()==Kind.MEAL?120:100) || !number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?") ||
-            picked<1 || at==null || at.isAfter(Instant.now())) throw new IllegalArgumentException("Missing fields");
-        var value=new BigDecimal(number);
+        String n=name.getText().toString().trim();
+        int picked=enteredUnit();
+        if(n.isBlank() || n.length()>(kind()==Kind.MEAL?120:100) || picked<1)
+            throw new IllegalArgumentException("Missing fields");
+        var value=enteredQuantity();
         if(kind()==Kind.MEAL) return meal("local-owner",at,mealFrom(n,value,picked));
         return injection("local-owner",at,new FactCodec.Injection(n,picked==1?FactCodec.InsulinClass.RAPID:FactCodec.InsulinClass.BASAL,value,injectionMealId()));
     }

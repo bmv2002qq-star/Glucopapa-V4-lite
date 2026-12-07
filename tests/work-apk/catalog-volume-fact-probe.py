@@ -42,7 +42,25 @@ def check_saved():
     raise AssertionError("Recorded origin and version were not shown")
 
 
-def main(folder):
+def check_preview():
+    label="БЖУ и калории порции"
+    e.tap("m02",label)
+    e.expect("m02","Укажите допустимое количество для порции из каталога.")
+    e.enter("m02","Поле количества","40")
+    e.tap("m02",label)
+    e.expect("m02","Состав указанной порции")
+    root=ET.fromstring(u.adb("shell","cat",u.DUMP))
+    message="\n".join(n.get("text","") for n in root.iter("node") if n.get("package")==e.PKGS["m02"])
+    for expected in ("VolumeFixture · 40 мл","Углеводы: 5 г","Белки: 0 г","Жиры: не указано",
+                     "Энергия: 20 ккал","В журнал ничего не записано."):
+        if expected not in message:
+            raise AssertionError("Portion preview mismatch: "+expected)
+    e.tap("m02","Закрыть")
+    e.journal("Нет записей за этот день.")
+    print("PASS exact selected portion nutrients before send; no fact created",flush=True)
+
+
+def main(folder, preview_only=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Requires disposable Android 16")
@@ -68,6 +86,9 @@ def main(folder):
         e.enter("m02","ккал на 100","50")
         e.tap("m02","Сохранить продукт")
         e.expect("m02","Выбран продукт из каталога. Укажите съеденное количество и время.")
+        if preview_only:
+            check_preview()
+            return
         e.enter("m02","Поле количества","40");e.tap("m02","Сейчас")
         ml=u.node(e.PKGS["m02"],"Миллилитры")
         if ml.get("enabled")!="false":
@@ -105,4 +126,4 @@ def main(folder):
 
 
 if __name__=="__main__":
-    main(pathlib.Path(sys.argv[1]))
+    main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--preview-only"])
