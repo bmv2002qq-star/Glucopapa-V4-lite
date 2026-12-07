@@ -34,11 +34,61 @@ def parse_identity(badging,manifest,signatures):
         raise ValueError("Unexpected xDrip package or version")
     if len(certs)!=1:
         raise ValueError("Expected one current APK signing certificate")
-    pattern=r'^\s*A: android:authorities\([^)]*\)="'+re.escape(AUTHORITY)+r'"(?:\s|$)'
-    if len(re.findall(pattern,manifest,re.M))!=1:
-        raise ValueError("Expected the known xDrip provider authority")
+    manifest_advisory(manifest)
     return (int(ids[0][1]),certs[0])
 
+
+ELEMENT = re.compile(r"^( *)E: ([A-Za-z-]+)(?:\s|$)")
+ATTR = re.compile(r"^( *)A: (?:android:|http://schemas\.android\.com/apk/res/android:)([A-Za-z]+)\([^)]*\)=(.*)$")
+
+
+def manifest_advisory(xml):
+    stack = []
+    providers = []
+    for line in xml.splitlines():
+        if node := ELEMENT.match(line):
+            indent, tag = len(node[1]), node[2]
+            while stack and stack[-1][0] >= indent:
+                stack.pop()
+            attrs = {}
+            if tag == "provider" and stack and stack[-1][1] == "application":
+                providers.append((stack[-1][2], attrs))
+            stack.append((indent, tag, attrs))
+        elif (field := ATTR.match(line)) and stack:
+            attrs = stack[-1][2]
+            if field[2] in attrs:
+                raise ValueError("Duplicate Android manifest attribute")
+            attrs[field[2]] = field[3].partition(" (Raw: ")[0]
+    matching = [(app, provider) for app, provider in providers if provider.get("authorities") == f'"{AUTHORITY}"']
+    if len(matching) != 1:
+        raise ValueError("Expected one known xDrip provider inside the application")
+    app, provider = matching[0]
+
+    def flag(attrs, name):
+        return {"true": True, "false": False}.get(attrs.get(name), None)
+
+    permission = None
+    for attrs, name in ((provider, "readPermission"), (provider, "permission"), (app, "permission")):
+        if name in attrs:
+            value = attrs[name]
+            permission = value[1:-1] if re.fullmatch(r'"[A-Za-z0-9_.-]{0,240}"', value) else "UNRESOLVED"
+            break
+    return {"providerExportedDeclared": flag(provider, "exported"),
+            "providerEnabledDeclared": flag(provider, "enabled"),
+            "applicationEnabledDeclared": flag(app, "enabled"),
+            "declaredReadPermission": permission}
+
+
+def offline(a):
+    before = file_stamp(a.trusted_apk)
+    (version, cert), digest = checked_apk(a.trusted_apk, a.build_tools, "36")
+    aapt = a.build_tools / ("aapt2.exe" if sys.platform == "win32" else "aapt2")
+    fields = manifest_advisory(invocation(aapt, "dump", "xmltree", "--file", "AndroidManifest.xml", a.trusted_apk))
+    if file_stamp(a.trusted_apk) != before:
+        raise ValueError("APK changed while checking its manifest")
+    print(json.dumps({"packageName": PACKAGE, "authority": AUTHORITY, "versionCode": version,
+        "signerSha256": cert, "apkSha256": digest, "verification": "OFFLINE_APK_MANIFEST_ONLY",
+        "deviceVerified": False, **fields}, sort_keys=True, indent=2))
 
 def compare(trusted,installed):
     if trusted!=installed:
@@ -147,11 +197,13 @@ def run(a):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--adb",default="adb")
-    p.add_argument("--serial",required=True)
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--serial")
+    mode.add_argument("--offline-apk",action="store_true",help="Report declared properties without contacting Android")
     p.add_argument("--build-tools",required=True,type=pathlib.Path)
     p.add_argument("--trusted-apk",required=True,type=pathlib.Path)
     a=p.parse_args()
-    try:run(a)
+    try:offline(a) if a.offline_apk else run(a)
     except (OSError,ValueError,subprocess.SubprocessError) as e:
         print("REJECTED: "+(str(e) if isinstance(e,ValueError) else "Local tools/device not available"),file=sys.stderr)
         return 1

@@ -19,9 +19,25 @@ assert x.parse_base("package:"+path+"\n")==path
 for bad in ("",path,"package:"+path+"\npackage:/data/app/x/split.apk","package:/data/app/../base.apk","package:/sdcard/base.apk"):
     reject(lambda:x.parse_base(bad))
 badging="package: name='com.eveningoutpost.dexdrip' versionCode='124' versionName='1'"
-xml=' A: android:authorities(0x01010018)="com.eveningoutpost.dexdrip.contentprovider"'
+xml = """  E: manifest (line=1)
+      E: application (line=2)
+        A: android:enabled(0x0101000e)=false
+          E: provider (line=3)
+            A: android:authorities(0x01010018)="com.eveningoutpost.dexdrip.contentprovider" (Raw: "com.eveningoutpost.dexdrip.contentprovider")
+            A: android:exported(0x01010010)=true
+            A: android:readPermission(0x01010007)="qa.permission.READ"
+"""
+full=xml.replace("android:","http://schemas.android.com/apk/res/android:")
+assert x.manifest_advisory(full)=={
+    "providerExportedDeclared":True,"providerEnabledDeclared":None,
+    "applicationEnabledDeclared":False,"declaredReadPermission":"qa.permission.READ",
+}
+reject(lambda:x.manifest_advisory(xml.replace("E: provider","E: service")))
+assert x.manifest_advisory(full.replace('"qa.permission.READ"',"@0x7f010011"))["declaredReadPermission"]=="UNRESOLVED"
+print("PASS 4 binary manifest namespace and provider checks")
 signed="Signer #1 certificate SHA-256 digest: "+"a"*64
 good=x.parse_identity(badging,xml,signed)
+assert x.parse_identity(badging,full,signed)==good
 assert good==(124,"a"*64)
 assert x.compare(good,good) is None
 reject(lambda:x.parse_identity(badging.replace("124","0"),xml,signed))
