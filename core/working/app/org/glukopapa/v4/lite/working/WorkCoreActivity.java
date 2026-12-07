@@ -13,7 +13,7 @@ import java.util.HexFormat;
 
 public final class WorkCoreActivity extends Activity {
     private WorkingOwnerState owner;
-    private TextView status;
+    private TextView status,trialSchema;
     private Button profile, access, open, mealAccess, injectionAccess, reviewButton, backup;
     private final java.util.concurrent.ExecutorService factExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.app.AlertDialog reviewDialog;
@@ -31,6 +31,7 @@ public final class WorkCoreActivity extends Activity {
             return insets;
         });
         status=new TextView(this); panel.addView(status);
+        if(WorkLedgerMode.V2){trialSchema=new TextView(this);panel.addView(trialSchema);}
         profile=button(panel,"Создать локальный профиль",()->{
             try (var ledger=new CoreFactLedger(this)) {
                 if(!owner.initialize(ledger)) { status.setText("Не удалось сохранить профиль."); return; }
@@ -75,7 +76,13 @@ public final class WorkCoreActivity extends Activity {
     private void refresh() {
         boolean ready=owner.ready(), enabled=owner.enabled();
         status.setText(!ready?"Локальный профиль не создан.":enabled?"Доступ к журналу разрешён.":"Доступ к журналу отключён.");
-        profile.setEnabled(!ready);access.setEnabled(ready);backup.setEnabled(ready);
+        profile.setEnabled(!ready);access.setEnabled(ready);backup.setEnabled(ready&&!WorkLedgerMode.V2);
+        if(WorkLedgerMode.V2){
+            backup.setVisibility(android.view.View.GONE);
+            if(ready)try(var ledger=new CoreFactLedger(this)){
+                trialSchema.setText("Испытательная схема журнала: "+ledger.getReadableDatabase().getVersion());
+            }catch(RuntimeException unavailable){trialSchema.setText("Испытательная схема журнала недоступна.");}
+        }
         access.setText(enabled?"Отключить журнал":"Разрешить журнал");
         open.setEnabled(enabled && trusted());
         boolean mealPinned=!WorkPairPins.M02.isEmpty(), injectionPinned=!WorkPairPins.M03.isEmpty();

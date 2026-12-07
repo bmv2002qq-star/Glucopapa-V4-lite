@@ -22,6 +22,13 @@ final class CoreFactLedger extends SQLiteOpenHelper {
     static final String DB = "v4-working-ledger.db";
     static final long MAX_SAFE = 9_007_199_254_740_991L;
     private final Context context;
+    private final TrialMigration migration;
+    private static volatile TrialMigration trial;
+    interface TrialMigration {void upgrade(Context c,SQLiteDatabase db)throws IOException;}
+    static synchronized void registerIsolatedV2(TrialMigration m) {
+        if(trial!=null)throw new IllegalStateException("Trial migration already selected");
+        trial=java.util.Objects.requireNonNull(m);
+    }
     enum Kind { MEAL, INJECTION }
     enum Status { COMMITTED, NOT_FOUND, PROFILE_ABSENT, STALE_EPOCH, CONFLICT, INVALID_MEAL_LINK }
     record Head(long epoch, long revision) {}
@@ -49,9 +56,10 @@ final class CoreFactLedger extends SQLiteOpenHelper {
         }
         @Override public byte[] payload() { return payload.clone(); }
     }
-    CoreFactLedger(Context c) {
-        super(c.getApplicationContext(), DB, null, 1);
-        context = c.getApplicationContext();
+    CoreFactLedger(Context c) {this(c,trial);}
+    private CoreFactLedger(Context c,TrialMigration migration) {
+        super(c.getApplicationContext(), DB, null, migration==null?1:2);
+        context=c.getApplicationContext();this.migration=migration;
     }
     @Override public void onConfigure(SQLiteDatabase d) { d.setForeignKeyConstraintsEnabled(true); }
     @Override public void onCreate(SQLiteDatabase d) {
@@ -61,10 +69,14 @@ final class CoreFactLedger extends SQLiteOpenHelper {
             for (String s : new String(schema, StandardCharsets.UTF_8).split("(?m)^-- @statement$")) {
                 if (!s.isBlank()) d.execSQL(s.trim());
             }
+            if(migration!=null){d.setVersion(1);migration.upgrade(context,d);}
         } catch (IOException e) { throw new IllegalStateException("Working ledger schema unavailable", e); }
     }
     @Override public void onUpgrade(SQLiteDatabase d, int oldVersion, int newVersion) {
-        throw new IllegalStateException("No approved working ledger migration");
+        if(migration==null || oldVersion!=1 || newVersion!=2)
+            throw new IllegalStateException("No approved working ledger migration");
+        try{migration.upgrade(context,d);}
+        catch(IOException e){throw new IllegalStateException("Trial ledger migration unavailable",e);}
     }
 
     /** Only explicit owner-approved CORE setup calls this; opening the db creates no profile. */

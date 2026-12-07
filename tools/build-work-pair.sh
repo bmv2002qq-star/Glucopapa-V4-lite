@@ -11,6 +11,11 @@ update_probe="${WORK_UPDATE_UI_PROBE:-false}"
 install_probe="${WORK_INSTALL_UI_PROBE:-false}"
 [[ "$install_probe" == false || "$install_probe" == true ]]
 if [[ "$install_probe" == true ]]; then update_probe=true; fi
+ledger_trial="${WORK_LEDGER_V2_TRIAL:-false}"
+[[ "$ledger_trial" == false || "$ledger_trial" == true ]]
+if [[ "$ledger_trial" == true ]]; then
+  [[ "$component" == core && "$restore_probe" == false && "$update_probe" == false && "$install_probe" == false ]]
+fi
 case "$component" in
   core|m01|pair) ;;
   *) echo "Component must be core, m01 or pair" >&2; exit 2 ;;
@@ -75,11 +80,39 @@ if [[ "$component" != m01 ]]; then
     sed '/<uses-sdk/a\    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>' \
       core/working/AndroidManifest.xml > "$core_manifest"
   fi
-  package_apk core "$core_manifest" "$WORK_CORE_VERSION_CODE" core/working/assets \
+  core_assets=core/working/assets
+  trial_sources=()
+  if [[ "$ledger_trial" == true ]]; then
+    core_manifest="$t/LedgerTrialManifest.xml"
+    sed '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.internalLedgerV2" android:value="true"/>' \
+      core/working/AndroidManifest.xml > "$core_manifest"
+    core_assets="$t/ledger-v2-assets"
+    mkdir "$core_assets"
+    cp core/working/assets/* core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$core_assets/"
+    trial_sources=(core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrectionMigration.java)
+    cat > "$t/WorkLedgerMode.java" <<'JAVA'
+package org.glukopapa.v4.lite.working;
+final class WorkLedgerMode {
+    static final boolean V2 = true;
+    static void attach(android.content.Context c) {
+        if (!"ranchu".equals(android.os.Build.HARDWARE) || android.os.Build.VERSION.SDK_INT != 36)
+            throw new IllegalStateException("Isolated Android 16 emulator only");
+        CoreFactLedger.registerIsolatedV2((context,db)->{
+            try(var sql=context.getAssets().open(WorkingCorrectionMigration.ASSET)){
+                WorkingCorrectionMigration.apply(db,sql);
+            }
+        });
+    }
+}
+JAVA
+  else
+    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static void attach(android.content.Context c){} }' > "$t/WorkLedgerMode.java"
+  fi
+  package_apk core "$core_manifest" "$WORK_CORE_VERSION_CODE" "$core_assets" \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
     core/working/java/org/glukopapa/v4/lite/working/*.java \
-    core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java"
+    core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java" "$t/WorkLedgerMode.java" "${trial_sources[@]}"
   sign_and_verify core "$WORK_CORE_KEYSTORE" "$WORK_CORE_ALIAS" WORK_CORE_PASS "$core_pin"
   files+=(core.apk)
 fi

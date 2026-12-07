@@ -13,7 +13,7 @@ sys.dont_write_bytecode=True
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("verify_set",ROOT/"tools/verify-work-set.py")
 verify=importlib.util.module_from_spec(spec);spec.loader.exec_module(verify)
-FLAGS=("WORK_INSTALL_UI_PROBE","WORK_RESTORE_UI_PROBE","WORK_UPDATE_UI_PROBE")
+FLAGS=("WORK_INSTALL_UI_PROBE","WORK_RESTORE_UI_PROBE","WORK_UPDATE_UI_PROBE","WORK_LEDGER_V2_TRIAL")
 
 
 def outside(path,root,exist=True):

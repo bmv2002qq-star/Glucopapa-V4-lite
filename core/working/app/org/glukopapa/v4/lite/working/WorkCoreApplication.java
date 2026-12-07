@@ -4,6 +4,10 @@ import android.app.Application;
 
 /** CORE has no secondary process. Clean known staging paths before any backup is opened. */
 public final class WorkCoreApplication extends Application {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(base);
+        WorkLedgerMode.attach(this);
+    }
     @Override public void onCreate() {
         super.onCreate();
         synchronized(WorkingBackupStage.LOCK) {
