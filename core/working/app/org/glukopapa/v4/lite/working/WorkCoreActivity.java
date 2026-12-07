@@ -14,7 +14,7 @@ import java.util.HexFormat;
 public final class WorkCoreActivity extends Activity {
     private WorkingOwnerState owner;
     private TextView status;
-    private Button profile, access, open, mealAccess, injectionAccess, reviewButton;
+    private Button profile, access, open, mealAccess, injectionAccess, reviewButton, backup;
     private final java.util.concurrent.ExecutorService factExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.app.AlertDialog reviewDialog;
     @Override public void onCreate(Bundle state) {
@@ -54,6 +54,7 @@ public final class WorkCoreActivity extends Activity {
         mealAccess=button(panel,"Разрешить предложения еды",()->toggleRecord(ConfirmedFactWriter.Role.M02));
         injectionAccess=button(panel,"Разрешить предложения инъекций",()->toggleRecord(ConfirmedFactWriter.Role.M03));
         reviewButton=button(panel,"Проверить предложение",this::review);
+        backup=button(panel,"Копия журнала",()->startActivity(new Intent(this,WorkBackupActivity.class)));
         var scroll=new android.widget.ScrollView(this);
         scroll.addView(panel);
         setContentView(scroll);
@@ -66,7 +67,7 @@ public final class WorkCoreActivity extends Activity {
     private void refresh() {
         boolean ready=owner.ready(), enabled=owner.enabled();
         status.setText(!ready?"Локальный профиль не создан.":enabled?"Доступ к журналу разрешён.":"Доступ к журналу отключён.");
-        profile.setEnabled(!ready);access.setEnabled(ready);
+        profile.setEnabled(!ready);access.setEnabled(ready);backup.setEnabled(ready);
         access.setText(enabled?"Отключить журнал":"Разрешить журнал");
         open.setEnabled(enabled && trusted());
         boolean mealPinned=!WorkPairPins.M02.isEmpty(), injectionPinned=!WorkPairPins.M03.isEmpty();

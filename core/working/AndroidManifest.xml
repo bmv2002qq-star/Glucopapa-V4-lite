@@ -22,5 +22,6 @@
         <provider android:name="org.glukopapa.v4.lite.working.WorkFactReceiptProvider"
             android:authorities="org.glukopapa.v4.lite.core.receipts"
             android:exported="true" android:grantUriPermissions="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.WorkBackupActivity" android:exported="false"/>
     </application>
 </manifest>
