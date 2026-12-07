@@ -1,6 +1,7 @@
 """Verified effective quantities in the ordinary owner journal details route, V2 trial only."""
 import importlib.util
 import pathlib
+import re
 import sys
 
 spec = importlib.util.spec_from_file_location("linked", pathlib.Path(__file__).with_name("explicit-meal-link-probe.py"))
@@ -59,7 +60,11 @@ def main(out):
         e.tap("core", "Журнал V2: поправки")
         amend("Инъекция · №2", "Уточнённое записанное количество", "4.5")
         e.tap("core", "Выбрать запись для поправки")
-        e.tap("core", "Еда · №1")
+        meal_choice=u.node(u.CORE,"Еда · №1")
+        x1,y1,x2,y2=map(int,re.findall(r"\d+",meal_choice.get("bounds","")))
+        if x1>=x2 or y1>=y2:
+            raise AssertionError("Meal picker row has no bounds")
+        adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
         amend("Еда · №1", "Уточнённая порция", "41")
 
         adb("shell", "am", "force-stop", u.CORE)
