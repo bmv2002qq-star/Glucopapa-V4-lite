@@ -6,7 +6,6 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.InputFilter;
 import android.text.InputType;
 import android.view.WindowInsets;
 import android.view.MotionEvent;
@@ -279,11 +278,10 @@ public final class WorkBackupActivity extends Activity {
             | MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0);
         action.setOnClickListener(v->{
             if(!alive() || generation!=visibleGeneration || !owner.ready() || !dlg.isShowing())return;
-            char[] phrase=chars(key);
-            if(phrase.length<12 || phrase.length>256) {
-                Arrays.fill(phrase,'\u0000');
+            if(!acceptedLength(key)) {
                 hint.setText("Введите фразу копии (от 12 до 256 символов).");return;
             }
+            char[] phrase=chars(key);
             if(!handedOff.compareAndSet(false,true)) {Arrays.fill(phrase,'\u0000');return;}
             dlg.dismiss();
             setState("Проверяю версию и сохраняю оригинал перед заменой…",true);
@@ -305,7 +303,7 @@ public final class WorkBackupActivity extends Activity {
         var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         var field=password(box,"Фраза копии");
         var repeat=twice?password(box,"Повтор фразы"):null;
-        var hint=new TextView(this);hint.setText("Не менее 12 символов. Фраза не сохраняется.");box.addView(hint);
+        var hint=new TextView(this);hint.setText("От 12 до 256 символов. Фраза не сохраняется.");box.addView(hint);
         var dlg=new AlertDialog.Builder(this).setTitle(twice?"Защитить копию":"Проверить копию")
             .setView(box).setNegativeButton("Отмена",null)
             .setPositiveButton(twice?"Подготовить копию":"Проверить",null)
@@ -315,11 +313,14 @@ public final class WorkBackupActivity extends Activity {
         dlg.show();
         var primary=dlg.getButton(AlertDialog.BUTTON_POSITIVE);primary.setFilterTouchesWhenObscured(true);
         primary.setOnClickListener(v->{
+            if(!acceptedLength(field) || (repeat!=null && !acceptedLength(repeat))) {
+                hint.setText("Фраза должна содержать от 12 до 256 символов. Ввод не обрезан.");return;
+            }
             char[] a=chars(field),b=repeat==null?null:chars(repeat);
             boolean match=b==null || Arrays.equals(a,b);
             if(b!=null)Arrays.fill(b,'\u0000');
-            if(!match || a.length<12 || a.length>256) {
-                Arrays.fill(a,'\u0000');hint.setText("Нужны совпадающие фразы длиной от 12 до 256 символов.");return;
+            if(!match) {
+                Arrays.fill(a,'\u0000');hint.setText("Фразы не совпадают.");return;
             }
             dlg.dismiss();accept.accept(a);
         });
@@ -329,7 +330,12 @@ public final class WorkBackupActivity extends Activity {
         v.setSingleLine();v.setSaveEnabled(false);
         v.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         v.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
-        v.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});box.addView(v);return v;
+        // A LengthFilter would silently change the encryption key, especially on paste.
+        box.addView(v);return v;
+    }
+    private static boolean acceptedLength(EditText field) {
+        int length=field.getText().length();
+        return length>=12 && length<=256;
     }
     private static char[] chars(EditText field) {
         var content=field.getText();var bytes=new char[content.length()];content.getChars(0,content.length(),bytes,0);return bytes;
