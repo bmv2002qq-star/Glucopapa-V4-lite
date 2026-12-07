@@ -32,4 +32,6 @@
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
     <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionAppendInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
+    <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionArchiveInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
 </manifest>
