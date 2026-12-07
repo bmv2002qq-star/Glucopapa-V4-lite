@@ -1,0 +1,41 @@
+"""Read the installed module inventory on a disposable physical-shaped API 36 emulator."""
+import importlib.util
+import pathlib
+import subprocess
+import sys
+
+s=importlib.util.spec_from_file_location("boot",pathlib.Path(__file__).with_name("boot-probe.py"))
+u=importlib.util.module_from_spec(s)
+s.loader.exec_module(u)
+adb=u.adb
+if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
+    raise RuntimeError("Requires disposable Android 16")
+folder=pathlib.Path(sys.argv[1])
+meal="org.glukopapa.v4.lite.m02"
+if any(adb("shell","pm","list","packages",p) for p in (u.CORE,u.M01,meal)):
+    raise RuntimeError("Refusing existing apps")
+installed=[]
+try:
+    for role,pkg in (("core",u.CORE),("m01",u.M01),("m02",meal)):
+        adb("install",str(folder/(role+".apk")));installed.append(pkg)
+    adb("shell","input","keyevent","82")
+    u.launch(u.CORE_ACTIVITY)
+    u.click(u.CORE,"Создать локальный профиль")
+    u.click(u.CORE,"Разрешить журнал")
+    u.node(u.CORE,"Доступ к журналу разрешён.")
+    adb("shell","input","swipe","160","560","160","260","350")
+    u.click(u.CORE,"Модули V4 Lite")
+    u.node(u.CORE,"Журнал: версия 1, подпись совпадает, разрешение выдано.")
+    u.node(u.CORE,"Моя тарелка: версия 1, подпись совпадает, разрешение не выдано.")
+    u.node(u.CORE,"Инсулин: не установлен.")
+    adb("shell","pm","disable-user","--user","0",meal)
+    u.click(u.CORE,"Обновить список модулей")
+    u.node(u.CORE,"Моя тарелка: отключён в Android.")
+    cls=u.CORE+"/org.glukopapa.v4.lite.working.WorkModuleStatusActivity"
+    r=subprocess.run(["adb","shell","am","start","-W","-n",cls],capture_output=True,text=True,timeout=30)
+    if "Permission Denial" not in r.stdout+r.stderr:
+        raise AssertionError("Private module screen was not explicitly denied to shell")
+    print("PASS exact installed signatures and distinct grants, missing module and OS-disabled module; external launch denied",flush=True)
+finally:
+    adb("shell","rm","-f",u.DUMP,check=False)
+    for pkg in reversed(installed):adb("uninstall",pkg,check=False)
