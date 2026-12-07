@@ -57,6 +57,10 @@ def main(path):
         assert "INSTRUMENTATION_RESULT: result=PASS" in log,log
         u.launch(u.M01_ACTIVITY);u.node(u.M01,"Показано записей: 1")
         print("PASS real force-stop with residual SQLite files; restart purged only staging; owner grant, readable fact and validated encrypted original survived",flush=True)
+    except Exception:
+        print(adb("logcat","-d","-b","crash","-t","100",check=False),flush=True)
+        print(adb("shell","pm","list","instrumentation","-f",check=False),flush=True)
+        raise
     finally:
         if proc is not None and proc.poll() is None:
             adb("shell","am","force-stop",u.CORE,check=False);proc.terminate()

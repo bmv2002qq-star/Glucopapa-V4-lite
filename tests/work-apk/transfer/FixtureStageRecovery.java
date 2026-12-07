@@ -66,8 +66,8 @@ public final class FixtureStageRecovery extends Instrumentation {
                     throw new IllegalStateException("Protected original invalid");
             }
             out.putString("result","PASS");finish(Activity.RESULT_OK,out);
-        } catch(Exception e) {
-            out.putString("result","FAIL");out.putString("phase",e.getMessage());finish(Activity.RESULT_CANCELED,out);
+        } catch(Throwable e) {
+            out.putString("result","FAIL");out.putString("phase",android.util.Log.getStackTraceString(e));finish(Activity.RESULT_CANCELED,out);
         } finally {Arrays.fill(key,'\u0000');}
     }
 }
