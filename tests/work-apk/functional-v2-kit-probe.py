@@ -105,5 +105,43 @@ def main(out):
             adb("uninstall", pkg, check=False)
 
 
+def refresh(out):
+    """Verify connectivity of the exact four APKs being delivered, not old cases."""
+    adb = u.adb
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
+        raise RuntimeError("Requires disposable Android 16")
+    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in e.PKGS.values()):
+        raise RuntimeError("Refusing existing apps")
+    installed = []
+    try:
+        adb("shell", "input", "keyevent", "82")
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+        for role, pkg in e.PKGS.items():
+            install(out / ("functional/core.apk" if role == "core" else role + ".apk"))
+            installed.append(pkg)
+        u.launch(e.ACTS["core"])
+        for label in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды",
+                      "Разрешить предложения инъекций"):
+            e.tap("core", label)
+        u.node(u.CORE, "Техническая схема журнала: 2")
+        u.launch(e.ACTS["m03"])
+        e.expect("m03", "Подтверждение проходит в CORE.")
+        e.expect("m03", "Записать уже сделанную инъекцию")
+        e.write_form("m02", "FixtureKitRefresh", "37", "Граммы")
+        e.approve()
+        e.receipt("m02")
+        e.journal("Показано записей: 1")
+        print("PASS exact fresh Android 16 kit: four installed; CORE V2, M03 opens, M02 owner receipt and one M01 record", flush=True)
+    finally:
+        adb("shell", "rm", "-f", u.DUMP, check=False)
+        for pkg in reversed(installed):
+            adb("uninstall", pkg, check=False)
+
+
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]))
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh":
+        refresh(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 2:
+        main(pathlib.Path(sys.argv[1]))
+    else:
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh]")
