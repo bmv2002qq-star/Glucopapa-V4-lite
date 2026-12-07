@@ -26,5 +26,10 @@ fi
 if [[ "${2:-}" == transfer ]]; then
   PROBE_CORE_KEY="$tmp/core.p12" bash tests/work-apk/transfer/build-instrument.sh "$1"
 fi
+if [[ "${2:-}" == inventory ]]; then
+  WORK_INSTALL_UI_PROBE=true WORK_RESTORE_UI_PROBE=true WORK_CORE_KEYSTORE="$tmp/core.p12" \
+    WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=1 \
+    WORK_PEER_SIGNER_SHA256="$(pin m01)" bash tools/build-work-pair.sh "$1/diagnostic" core
+fi
 out="$(realpath "$1")"
 (cd "$out"; sha256sum core.apk m01.apk m02.apk m03.apk > SHA256SUMS)

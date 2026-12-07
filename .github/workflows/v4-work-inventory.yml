@@ -1,0 +1,38 @@
+name: V4 Lite QA APK inventory
+on:
+  push:
+    branches: [work/dot-v4-work-inventory]
+    paths:
+      - 'tools/**'
+      - 'tests/work-apk/**'
+      - '.github/workflows/v4-work-inventory.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'build-tools;34.0.0'
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+      - name: Build temporary signed APKs, not release artifacts
+        run: env -u WORK_INSTALL_UI_PROBE -u WORK_UPDATE_UI_PROBE -u WORK_RESTORE_UI_PROBE bash tests/work-apk/build-entry-probe.sh artifacts inventory
+      - name: Verify exact set and targeted rejections
+        run: python3 tests/work-apk/verify-set-probe.py artifacts "$ANDROID_SDK_ROOT/build-tools/34.0.0"
