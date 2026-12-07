@@ -1,5 +1,6 @@
 package org.glukopapa.v4.lite.working;
 
+import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import java.time.Duration;
 import java.time.Instant;
@@ -85,18 +86,7 @@ final class WorkingJournalReader {
             more = c.moveToFirst();
             while (more && rows.size() < query.limit()) {
                 try {
-                    var occurred = Instant.parse(c.getString(2));
-                    var confirmed = Instant.parse(c.getString(3));
-                    long rowRevision = c.getLong(1);
-                    String mealId = c.getString(5);
-                    var payload = WorkingFactPayload.decode(c.getBlob(6));
-                    if (!order(occurred).equals(c.getString(7)) || occurred.isAfter(confirmed) ||
-                        rowRevision < 1 || rowRevision > revision ||
-                        !(("MEAL".equals(c.getString(4)) && mealId == null && payload instanceof WorkingFactPayload.MealFact) ||
-                        ("INJECTION".equals(c.getString(4)) && payload instanceof WorkingFactPayload.InjectionFact i &&
-                        Objects.equals(mealId, i.injection().mealFactId()))))
-                        return Page.denied(Status.DAMAGED_RECORD);
-                    rows.add(new Fact(c.getString(0),rowRevision,occurred,confirmed,payload));
+                    rows.add(parse(c,revision));
                 } catch (java.time.DateTimeException | IllegalArgumentException e) {
                     return Page.denied(Status.DAMAGED_RECORD);
                 }
@@ -106,6 +96,43 @@ final class WorkingJournalReader {
         var last = rows.isEmpty() ? null : rows.get(rows.size()-1);
         var next = more ? new Continuation(scope,query,revision,order(last.occurred()),last.id()) : null;
         return new Page(Status.OK,revision,rows,next);
+    }
+
+    /** Owner-only local navigation: resolve the exact persisted link under the same snapshot. */
+    Fact linkedMeal(ReadScope scope,CoreFactLedger.Head expected,String injectionId) {
+        if(scope==null || expected==null || scope.epoch()!=expected.epoch()
+            || injectionId==null || !injectionId.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return null;
+        var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();
+        try{
+            try(var row=db.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
+                if(!row.moveToFirst() || row.getLong(0)!=expected.epoch() || row.getLong(1)!=expected.revision())return null;
+            }
+            var source=factById(db,scope.profile(),injectionId,expected.revision());
+            if(source==null || !(source.payload() instanceof WorkingFactPayload.InjectionFact shot)
+                || shot.injection().mealFactId()==null)return null;
+            var target=factById(db,scope.profile(),shot.injection().mealFactId(),expected.revision());
+            return target!=null && target.payload() instanceof WorkingFactPayload.MealFact?target:null;
+        }catch(java.time.DateTimeException|IllegalArgumentException invalid){return null;}
+        finally{db.endTransaction();}
+    }
+    private static Fact factById(SQLiteDatabase db,String profile,String id,long revision){
+        try(var c=db.rawQuery("SELECT fact_id,revision,occurred_at_utc,confirmed_at_utc,kind,meal_fact_id,payload,occurred_order_utc"
+            +" FROM core_fact WHERE profile_id=? AND fact_id=?",new String[]{profile,id})){
+            return c.moveToFirst()?parse(c,revision):null;
+        }
+    }
+    private static Fact parse(Cursor c,long revision) {
+        var occurred=Instant.parse(c.getString(2));
+        var confirmed=Instant.parse(c.getString(3));
+        long rowRevision=c.getLong(1);
+        var mealId=c.getString(5);
+        var payload=WorkingFactPayload.decode(c.getBlob(6));
+        if(!order(occurred).equals(c.getString(7)) || occurred.isAfter(confirmed) || rowRevision<1 || rowRevision>revision ||
+            !(("MEAL".equals(c.getString(4)) && mealId==null && payload instanceof WorkingFactPayload.MealFact) ||
+              ("INJECTION".equals(c.getString(4)) && payload instanceof WorkingFactPayload.InjectionFact shot &&
+                Objects.equals(mealId,shot.injection().mealFactId()))))
+            throw new IllegalArgumentException("Damaged fact");
+        return new Fact(c.getString(0),rowRevision,occurred,confirmed,payload);
     }
 
     private static String order(Instant value) {

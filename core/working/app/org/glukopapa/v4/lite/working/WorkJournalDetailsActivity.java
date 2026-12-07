@@ -26,7 +26,7 @@ public final class WorkJournalDetailsActivity extends Activity {
     private ZoneId zone;
     private WorkingJournalReader.Continuation cursor;
     private CoreFactLedger.Head visibleHead;
-    private boolean reading;
+    private boolean reading,foreground;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -52,7 +52,7 @@ public final class WorkJournalDetailsActivity extends Activity {
         setContentView(sc);root.requestApplyInsets();
     }
 
-    @Override protected void onResume(){super.onResume();if(records!=null)reset();}
+    @Override protected void onResume(){super.onResume();foreground=true;if(records!=null)reset();}
     @Override protected void onStop(){
         generation++;cursor=null;visibleHead=null;reading=false;
         if(records!=null){records.removeAllViews();status.setText("");}
@@ -120,6 +120,7 @@ public final class WorkJournalDetailsActivity extends Activity {
 
     private android.app.AlertDialog active;
     @Override protected void onPause(){
+        foreground=false;
         if(active!=null){active.dismiss();active=null;}
         super.onPause();
     }
@@ -154,12 +155,40 @@ public final class WorkJournalDetailsActivity extends Activity {
             line(body,WorkingFactReviewDialog.injectionClass(i.insulinClass()));
             line(body,"Записано: "+i.recordedUnits().toPlainString()+" ЕД");
             line(body,i.mealFactId()==null?"Связь с едой не указана.":"Связь с записью еды сохранена.");
-            if(i.mealFactId()!=null)line(body,"Код связанной еды: "+i.mealFactId()).setTextIsSelectable(true);
+            if(i.mealFactId()!=null){
+                line(body,"Код связанной еды: "+i.mealFactId()).setTextIsSelectable(true);
+                button(body,"Открыть связанную запись еды",()->openLinkedMeal(fact));
+            }
         }
         var scroll=new ScrollView(this);scroll.addView(body);
         var d=new android.app.AlertDialog.Builder(this).setTitle("Подтверждённая запись").setView(scroll)
             .setPositiveButton("Закрыть",null).create();
         active=d;if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show();
+    }
+
+    private void openLinkedMeal(WorkingJournalReader.Fact injection){
+        if(reading || visibleHead==null || !owner.ready())return;
+        long ticket=generation;var expected=visibleHead;
+        if(active!=null){active.dismiss();active=null;}
+        reading=true;controls();
+        io.execute(()->{
+            WorkingJournalReader.Fact found=null;
+            try(var ledger=new CoreFactLedger(this)){
+                var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,expected.epoch());
+                found=new WorkingJournalReader(ledger).linkedMeal(scope,expected,injection.id());
+                if(!expected.equals(ledger.head(WorkingOwnerState.PROFILE)))found=null;
+            }catch(RuntimeException ignored){}
+            var target=found;
+            runOnUiThread(()->{
+                if(!foreground || ticket!=generation || !owner.ready() || isFinishing() || isDestroyed())return;
+                reading=false;
+                if(target==null){
+                    cursor=null;visibleHead=null;records.removeAllViews();controls();
+                    status.setText("Связанная запись недоступна или журнал изменился. Обновите день.");return;
+                }
+                controls();detailDialog(target);
+            });
+        });
     }
 
     private static String safe(String value) {
