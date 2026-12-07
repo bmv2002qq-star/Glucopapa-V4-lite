@@ -27,10 +27,10 @@ if [[ "${2:-}" == m03-update ]]; then
   WORK_ENTRY_KEYSTORE="$tmp/m03.p12" WORK_ENTRY_VERSION_CODE=2 \
     bash tools/build-work-entry.sh m03 "$1/upgrade"
 fi
-if [[ "${2:-}" == injection-input || "${2:-}" == m03-update || "${2:-}" == v1-legacy-fence ]]; then
+if [[ "${2:-}" == injection-input || "${2:-}" == m03-update || "${2:-}" == v1-legacy-fence || "${2:-}" == v1-bound ]]; then
   PROBE_M03_KEY="$tmp/m03.p12" bash tests/work-apk/input-driver/build.sh "$1"
 fi
-if [[ "${2:-}" == transfer || "${2:-}" == v1-legacy-fence ]]; then
+if [[ "${2:-}" == transfer || "${2:-}" == v1-legacy-fence || "${2:-}" == v1-bound ]]; then
   PROBE_CORE_KEY="$tmp/core.p12" bash tests/work-apk/transfer/build-instrument.sh "$1"
 fi
 if [[ "${2:-}" == inventory ]]; then
@@ -59,6 +59,15 @@ if [[ "${2:-}" == bound-v2 ]]; then
   for role in m02 m03; do
     WORK_ENTRY_BOUND_TRIAL=true WORK_ENTRY_KEYSTORE="$tmp/$role.p12" WORK_ENTRY_VERSION_CODE=2 \
       bash tools/build-work-entry.sh "$role" "$1/v2"
+  done
+fi
+if [[ "${2:-}" == v1-bound ]]; then
+  WORK_V1_BOUND_PROBE=true WORK_CORE_KEYSTORE="$tmp/core.p12" WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" \
+    WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=2 WORK_PEER_SIGNER_SHA256="$(pin m01)" \
+    bash tools/build-work-pair.sh "$1/v1bound" core
+  for role in m02 m03; do
+    WORK_ENTRY_BOUND_TRIAL=true WORK_ENTRY_KEYSTORE="$tmp/$role.p12" WORK_ENTRY_VERSION_CODE=2 \
+      bash tools/build-work-entry.sh "$role" "$1/v1bound"
   done
 fi
 if [[ "${2:-}" == module-verify ]]; then

@@ -51,13 +51,13 @@ public final class WorkFactStageProvider extends WorkingFactProposalProvider {
                 WorkingOwnerState.PROFILE,Set.of(meal?Port.SUBMIT_MEAL_FACT:Port.SUBMIT_INJECTION_FACT,Port.LOOKUP_RECEIPT));
         };
     }
-    static WorkFactStageProvider boundTrialService() {return WorkLedgerMode.V2?local:null;}
+    static WorkFactStageProvider boundTrialService() {return WorkBuildFeatures.BOUND_ATTEMPTS?local:null;}
     ConfirmedFactWriter boundTrialWriter() {
-        if(!WorkLedgerMode.V2)throw new IllegalStateException("Trial only");
+        if(!WorkBuildFeatures.BOUND_ATTEMPTS)throw new IllegalStateException("Trial only");
         return new ConfirmedFactWriter(ledger);
     }
     DeferredFactAuthorization.OwnerState boundTrialOwner() {
-        return WorkLedgerMode.V2?ownerScope(true):role->null;
+        return WorkBuildFeatures.BOUND_ATTEMPTS?ownerScope(true):role->null;
     }
     @Override DeferredFactAuthorization.OwnerState ownerState() {return ownerScope(false);}
     private DeferredFactAuthorization.OwnerState ownerScope(boolean boundTrial) {

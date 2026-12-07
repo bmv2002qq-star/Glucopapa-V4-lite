@@ -13,6 +13,13 @@ install_probe="${WORK_INSTALL_UI_PROBE:-false}"
 if [[ "$install_probe" == true ]]; then update_probe=true; fi
 ledger_trial="${WORK_LEDGER_V2_TRIAL:-false}"
 [[ "$ledger_trial" == false || "$ledger_trial" == true ]]
+bound_v1_probe="${WORK_V1_BOUND_PROBE:-false}"
+[[ "$bound_v1_probe" == false || "$bound_v1_probe" == true ]]
+if [[ "$bound_v1_probe" == true ]]; then
+  [[ "$component" == core && "$ledger_trial" == false && "$restore_probe" == false && "$update_probe" == false && "$install_probe" == false ]]
+fi
+bound_attempts=false
+if [[ "$ledger_trial" == true || "$bound_v1_probe" == true ]]; then bound_attempts=true; fi
 if [[ "$ledger_trial" == true ]]; then
   [[ "$component" == core && "$restore_probe" == false && "$update_probe" == false && "$install_probe" == false ]]
 fi
@@ -49,8 +56,8 @@ m03_pin="${WORK_M03_SIGNER_SHA256:-}"
 [[ -z "$m03_pin" || "$m03_pin" =~ ^[0-9a-f]{64}$ ]]
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
   "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
-printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; }\n' \
-  "$restore_probe" "$update_probe" "$install_probe" > "$t/WorkBuildFeatures.java"
+printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; static final boolean BOUND_ATTEMPTS = %s; }\n' \
+  "$restore_probe" "$update_probe" "$install_probe" "$bound_attempts" > "$t/WorkBuildFeatures.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 
@@ -92,9 +99,7 @@ if [[ "$component" != m01 ]]; then
     core_assets="$t/ledger-v2-assets"
     mkdir "$core_assets"
     cp core/working/assets/* core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$core_assets/"
-    trial_sources=(core/attempt/src/main/java/org/glukopapa/v4/lite/attempt/WorkAttemptBinding.java
-      core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java
-      core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java
+    trial_sources=(core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java
       core/working/correction/org/glukopapa/v4/lite/working/*.java "$t/WorkCoreV2FilesActivity.java" "$t/WorkCoreV2DetailsActivity.java")
     cat > "$t/WorkCoreV2FilesActivity.java" <<'JAVA'
 package org.glukopapa.v4.lite.working;
@@ -137,6 +142,16 @@ final class WorkLedgerMode {
 JAVA
   else
     printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openCorrections(android.app.Activity a){} }' > "$t/WorkLedgerMode.java"
+  fi
+  if [[ "$bound_v1_probe" == true ]]; then
+    core_manifest="$t/BoundV1ProbeManifest.xml"
+    sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.internalBoundV1" android:value="true"/>' \
+      -e '/<\/application>/i\        <provider android:name="org.glukopapa.v4.lite.working.WorkBoundAttemptProvider" android:authorities="org.glukopapa.v4.lite.core.attempts" android:exported="true" android:grantUriPermissions="false"/>' \
+      core/working/AndroidManifest.xml > "$core_manifest"
+  fi
+  if [[ "$bound_attempts" == true ]]; then
+    trial_sources+=(core/attempt/src/main/java/org/glukopapa/v4/lite/attempt/WorkAttemptBinding.java
+      core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java)
   fi
   xdrip_sha="${WORK_XDRIP_SIGNER_SHA256:-}"
   xdrip_version="${WORK_XDRIP_VERSION_CODE:-0}"

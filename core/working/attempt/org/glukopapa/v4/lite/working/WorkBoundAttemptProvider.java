@@ -31,11 +31,14 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
     private static final Set<String> DRAFT=Set.of("profile","kind","occurred","fact");
     private static final Set<String> OFFER=Set.of("profile","kind","occurred","fact","request","draftDigest","proof");
     private static final Set<String> LOOKUP=Set.of("profile","request","draftDigest","proof");
-    @Override public boolean onCreate() {
-        return WorkLedgerMode.V2 && "org.glukopapa.v4.lite.core".equals(getContext().getPackageName());
+    private boolean trial(){
+        return WorkBuildFeatures.BOUND_ATTEMPTS && "ranchu".equals(android.os.Build.HARDWARE)
+            && android.os.Build.VERSION.SDK_INT==36 && getContext()!=null
+            && "org.glukopapa.v4.lite.core".equals(getContext().getPackageName());
     }
+    @Override public boolean onCreate() { return trial(); }
     @Override public Bundle call(String method,String arg,Bundle input) {
-        if(!WorkLedgerMode.V2 || method==null || arg!=null || input==null || !Set.of("issue.v2","offer.v2","lookup.v2").contains(method))
+        if(!trial() || method==null || arg!=null || input==null || !Set.of("issue.v2","offer.v2","lookup.v2").contains(method))
             return code("DENIED");
         var stage=WorkFactStageProvider.boundTrialService();
         if(stage==null)return code("UNAVAILABLE");

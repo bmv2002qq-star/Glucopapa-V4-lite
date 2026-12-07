@@ -68,8 +68,8 @@ def inspect(path,expected,tools):
         if len(fields)!=1 or fields[0][:2]!=(gate.PACKAGE[role],str(item["versionCode"])):
             raise ValueError("Unexpected installed identity/version: "+role)
         xml=gate.cmd(tools/"aapt2","dump","xmltree","--file","AndroidManifest.xml",apk)
-        if any(marker in xml for marker in ("org.glukopapa.v4.lite.internalLedgerV2","org.glukopapa.v4.lite.internalAttemptV2")):
-            raise ValueError("Isolated V2 ledger cannot enter an ordinary APK set")
+        if any(marker in xml for marker in ("org.glukopapa.v4.lite.internalLedgerV2","org.glukopapa.v4.lite.internalAttemptV2","org.glukopapa.v4.lite.internalBoundV1")):
+            raise ValueError("Isolated ledger or attempt path cannot enter an ordinary APK set")
         if "android.permission.REQUEST_INSTALL_PACKAGES" in xml:
             raise ValueError("Installer probe permission present")
         peers=tuple(r for r in ROLES if r!="core") if role=="core" else ("core",)
