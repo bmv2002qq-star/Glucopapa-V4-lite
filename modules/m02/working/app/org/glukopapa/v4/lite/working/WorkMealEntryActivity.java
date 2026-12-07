@@ -141,11 +141,29 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     }
     private void product(ManualCatalog.Version entry) {
         if(!inputUnlocked())return;
+        var scroll=new ScrollView(this);
+        var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
+        int padding=Math.round(24*getResources().getDisplayMetrics().density);
+        box.setPadding(padding,padding,padding,padding);
+        scroll.addView(box);
+        labelLine(box,"Источник: "+entry.declaredSource()+"\nВерсия: "+entry.revision());
+        labelLine(box,entry.product().basis()==PortionLedger.Unit.G?"На 100 г":"На 100 мл");
+        var nutrients=entry.product().per100();
+        labelLine(box,nutrient("Углеводы",nutrients.carbsG()," г"));
+        labelLine(box,nutrient("Белки",nutrients.proteinG()," г"));
+        labelLine(box,nutrient("Жиры",nutrients.fatG()," г"));
+        labelLine(box,nutrient("Энергия",nutrients.kcal()," ккал"));
         show(new AlertDialog.Builder(this).setTitle(entry.displayName())
-            .setMessage("Источник: "+entry.declaredSource()+"\nВерсия: "+entry.revision())
+            .setView(scroll)
             .setPositiveButton("Выбрать продукт",(d,w)->choose(entry))
             .setNeutralButton("Изменить",(d,w)->edit(entry))
             .setNegativeButton("Скрыть",(d,w)->askHidden(entry)).create());
+    }
+    private void labelLine(LinearLayout view,String text){
+        var value=new TextView(this);value.setText(text);value.setTextSize(16);view.addView(value);
+    }
+    private static String nutrient(String name,BigDecimal value,String unit){
+        return name+": "+(value==null?"не указано":value.stripTrailingZeros().toPlainString().replace('.',',')+unit);
     }
     private void choose(ManualCatalog.Version item) {
         if(!inputUnlocked())return;
