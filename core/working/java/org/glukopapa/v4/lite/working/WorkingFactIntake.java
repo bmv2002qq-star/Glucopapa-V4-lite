@@ -33,8 +33,23 @@ final class WorkingFactIntake {
 
     Reply submit(Operation op,String profile,int api,String request,boolean explicitlyConfirmed,
             Instant occurred,Instant confirmed,byte[] frozenPayload) {
+        return submitWithExpected(op,profile,api,request,explicitlyConfirmed,occurred,confirmed,frozenPayload,null);
+    }
+
+    Lease reviewLease(Operation op,String profile,int api) {
+        return op==Operation.COMMIT_MEAL || op==Operation.COMMIT_INJECTION ? allowed(op,profile,api):null;
+    }
+
+    Reply submitReviewed(Operation op,String request,Instant occurred,Instant confirmed,byte[] frozenPayload,Lease expected) {
+        if(expected==null) return Reply.empty(Code.DENIED);
+        return submitWithExpected(op,expected.profile(),1,request,true,occurred,confirmed,frozenPayload,expected);
+    }
+
+    private Reply submitWithExpected(Operation op,String profile,int api,String request,boolean explicitlyConfirmed,
+            Instant occurred,Instant confirmed,byte[] frozenPayload,Lease expected) {
         if(op!=Operation.COMMIT_MEAL && op!=Operation.COMMIT_INJECTION) return Reply.empty(Code.DENIED);
         Lease lease=allowed(op,profile,api);
+        if(expected!=null && !sameLease(expected,lease)) return Reply.empty(Code.RESTART);
         if(lease==null || !explicitlyConfirmed) return Reply.empty(Code.DENIED);
         if(!validId(request) || occurred==null || confirmed==null || occurred.isAfter(confirmed)
             || confirmed.isAfter(now.get()) || frozenPayload==null || frozenPayload.length>131_072)

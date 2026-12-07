@@ -8,7 +8,7 @@ api="$sdk/platforms/android-35/android.jar"
 mode="${1:-build}"
 out="${2:-artifacts}"
 runner="${3:-LedgerInstrument}"
-case "$runner" in LedgerInstrument|TypedWriterInstrument|JournalReadInstrument|JournalPortInstrument|FactIntakeInstrument) ;; *) exit 2 ;; esac
+case "$runner" in LedgerInstrument|TypedWriterInstrument|JournalReadInstrument|JournalPortInstrument|FactIntakeInstrument|FactReviewInstrument) ;; *) exit 2 ;; esac
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 testdir=tests/core-working-ledger/android
 if [[ "$mode" == build ]]; then
@@ -18,7 +18,7 @@ if [[ "$mode" == build ]]; then
   "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
-    core/working/java/org/glukopapa/v4/lite/working/*.java "$testdir"/*Instrument.java
+    core/working/java/org/glukopapa/v4/lite/working/*.java "$testdir"/*Instrument.java "$testdir"/FactReviewActivity.java
   "$JAVA_HOME/bin/jar" cf "$tmp/test.jar" -C "$tmp/classes" .
   "$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/test.jar"
   "$tools/aapt2" link -o "$tmp/unsigned.apk" -I "$api" -A core/working/assets --manifest "$testdir/AndroidManifest.xml"
