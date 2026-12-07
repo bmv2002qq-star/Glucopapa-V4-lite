@@ -102,6 +102,8 @@ def main(folder):
         e.tap("core",effective.link.detail_button("Еда · "))
         before_id=effective.link.exact_meal_code()
         e.tap("core","Закрыть")
+        adb("shell","am","force-stop",u.CORE)
+        u.launch(u.CORE_ACTIVITY)
         e.tap("core","Журнал: поправки")
         e.tap("core","Выбрать строку еды")
         choose_core_row("Строка 1: VolumeFixture · 40 мл")
