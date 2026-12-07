@@ -12,6 +12,9 @@ PACKAGE="com.eveningoutpost.dexdrip"
 AUTHORITY=PACKAGE+".contentprovider"
 SERIAL=re.compile(r"[A-Za-z0-9_.:\-]{1,128}")
 BASE=re.compile(r"/data/app/[A-Za-z0-9_=~.+/\-]+/base\.apk")
+USER_ID=re.compile(r"(?:0|[1-9][0-9]{0,8})")
+APK_BYTES=re.compile(r"[1-9][0-9]{0,8}")
+MAX_APK_BYTES=256*1024*1024
 DIGEST=re.compile(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$",re.M)
 
 
@@ -49,13 +52,28 @@ def invocation(*cmd,timeout=30):
 
 
 def read_apk(apk,tools,sdk):
-    if not apk.is_file() or apk.stat().st_size>256*1024*1024:
+    if not apk.is_file() or apk.stat().st_size>MAX_APK_BYTES:
         raise ValueError("APK missing or exceeds limit")
     aapt=tools/("aapt2.exe" if sys.platform=="win32" else "aapt2")
     signer=tools/("apksigner.bat" if sys.platform=="win32" else "apksigner")
     return parse_identity(invocation(aapt,"dump","badging",apk),
         invocation(aapt,"dump","xmltree","--file","AndroidManifest.xml",apk),
         invocation(signer,"verify","--min-sdk-version",sdk,"--max-sdk-version",sdk,"--print-certs",apk))
+
+
+def current_user(device):
+    value=device("shell","am","get-current-user")
+    if not USER_ID.fullmatch(value):
+        raise ValueError("Active Android user could not be verified")
+    return value
+
+
+def snapshot(device,user):
+    base=parse_base(device("shell","pm","path","--user",user,PACKAGE))
+    size=device("shell","stat","-c","%s",base)
+    if not APK_BYTES.fullmatch(size) or int(size)>MAX_APK_BYTES:
+        raise ValueError("Installed xDrip APK size is missing or outside limit")
+    return base,int(size)
 
 
 def run(a):
@@ -74,13 +92,20 @@ def run(a):
     sdk=device("shell","getprop","ro.build.version.sdk")
     if sdk!="36":
         raise ValueError("This physical validation plan is for Android 16")
+    user=current_user(device)
     expected=read_apk(a.trusted_apk,a.build_tools,sdk)
-    base=parse_base(device("shell","pm","path",PACKAGE))
+    if current_user(device)!=user:
+        raise ValueError("Active Android user changed while checking")
+    base,size=snapshot(device,user)
     with tempfile.TemporaryDirectory(prefix="gp4-xdrip-identity-") as scratch:
         apk=pathlib.Path(scratch)/"installed-base.apk"
         device("pull",base,str(apk),timeout=90)
+        if not apk.is_file() or apk.is_symlink() or apk.stat().st_size!=size:
+            raise ValueError("Installed xDrip APK copy has an unexpected size")
         installed=read_apk(apk,a.build_tools,sdk)
-    if base!=parse_base(device("shell","pm","path",PACKAGE)):
+    if current_user(device)!=user:
+        raise ValueError("Active Android user changed while checking")
+    if (base,size)!=snapshot(device,user) or current_user(device)!=user:
         raise ValueError("Installed xDrip changed while checking")
     compare(expected,installed)
     print(json.dumps({"packageName":PACKAGE,"authority":AUTHORITY,"versionCode":installed[0],

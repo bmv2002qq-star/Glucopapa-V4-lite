@@ -31,3 +31,52 @@ reject(lambda:x.parse_identity(badging,xml,signed+"\n"+signed.replace("#1","#2")
 reject(lambda:x.compare(good,(124,"b"*64)))
 reject(lambda:x.compare(good,(125,"a"*64)))
 print("PASS installed xDrip identity preflight: constrained paths, single certificate, exact provider/version and independent pin")
+
+# Exercise the complete read-only flow with an independent fake device.
+import contextlib
+import io
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
+
+with tempfile.TemporaryDirectory() as tmp:
+    trusted=pathlib.Path(tmp)/"owner-trusted.apk"
+    trusted.write_bytes(b"local")
+    args=SimpleNamespace(serial="test-serial",adb="fake-adb",build_tools=pathlib.Path(tmp),trusted_apk=trusted)
+
+    def scenario(users, sizes=("4","4"), paths=(path,path), copied=b"test", ok=False, early=False):
+        user_values,size_values,path_values=map(iter,(users,sizes,paths))
+        commands=[]
+        def stub(adb, select, serial, *cmd, timeout=30):
+            assert (adb,select,serial)==("fake-adb","-s","test-serial")
+            commands.append(cmd)
+            if cmd==("get-state",):return "device"
+            if cmd[:2]==("shell","getprop"):return "36" if cmd[2]=="ro.build.version.sdk" else ""
+            if cmd==("shell","am","get-current-user"):return next(user_values)
+            if cmd==("shell","pm","path","--user","10",x.PACKAGE):return "package:"+next(path_values)
+            if cmd[:4]==("shell","stat","-c","%s"):return next(size_values)
+            if cmd[:2]==("pull",path):
+                pathlib.Path(cmd[2]).write_bytes(copied)
+                return ""
+            raise AssertionError(cmd)
+        out=io.StringIO()
+        with patch.object(x,"invocation",stub), patch.object(x,"read_apk",return_value=good), contextlib.redirect_stdout(out):
+            if ok:
+                x.run(args)
+                assert "INSTALLED_APK_IDENTITY_ONLY" in out.getvalue() and "test-serial" not in out.getvalue()
+                assert '"user"' not in out.getvalue()
+            else:
+                reject(lambda:x.run(args))
+                assert not out.getvalue()
+        if early:assert not any(c[0]=="pull" for c in commands)
+        return commands
+
+    scenario(("10","10","10","10"),ok=True)
+    scenario(("10","0"),early=True)
+    scenario(("10","10","0"))
+    scenario(("10","10","10","0"))
+    scenario(("10","10"),sizes=(str(x.MAX_APK_BYTES+1),),early=True)
+    scenario(("10","10"),copied=b"different")
+    scenario(("10","10","10"),sizes=("4","5"))
+    scenario(("10","10","10"),paths=(path,path.replace("r4=","r5=")))
+print("PASS 8 physical preflight simulations: same foreground user, bounded copy, stable path and no identifiers")
