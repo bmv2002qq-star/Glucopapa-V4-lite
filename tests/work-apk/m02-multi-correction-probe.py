@@ -30,11 +30,15 @@ def choose_row(product, amount):
         u.adb("shell","uiautomator","dump",u.DUMP,check=False)
         try:
             root=ElementTree.fromstring(u.adb("shell","cat",u.DUMP,check=False))
-            labels=[n.get("text","") for n in root.iter("node")
-                    if n.get("package")==u.CORE and pattern.fullmatch(n.get("text",""))]
-            if len(labels)==1:
-                u.click(u.CORE,labels[0])
-                return labels[0].split(" · ",1)[0]
+            rows=[n for n in root.iter("node") if n.get("package")==u.CORE
+                  and n.get("enabled")=="true" and pattern.fullmatch(n.get("text",""))]
+            if len(rows)==1:
+                label=rows[0].get("text","")
+                x1,y1,x2,y2=map(int,re.findall(r"\d+",rows[0].get("bounds","")))
+                if x1<x2 and y1<y2:
+                    # Android's list owns the click; the exact text child by itself is not clickable.
+                    u.adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                    return label.split(" · ",1)[0]
         except ElementTree.ParseError:
             pass
         time.sleep(0.2)
