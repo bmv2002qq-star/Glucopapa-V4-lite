@@ -66,10 +66,10 @@ public final class WorkFactStageProvider extends WorkingFactProposalProvider {
             if(grant==0 || pinned(role).isEmpty()) return null;
             try {
                 var head=ledger.head(WorkingOwnerState.PROFILE);
-                // The current companion protocol has no durable request epoch. In the trial,
-                // do not let a pending request (even one absent from the restored archive)
-                // silently acquire a new epoch. The separate journal read port is unaffected.
-                if(head==null || (WorkLedgerMode.V2 && !boundTrial && head.epoch()!=0))return null;
+                // A legacy draft without a stored epoch must never acquire the journal's new
+                // epoch after restoration. This applies to V1 as well as the isolated V2 build.
+                // The journal read port is unaffected; only bound clients can write in a new epoch.
+                if(head==null || (!boundTrial && head.epoch()!=0))return null;
                 return new DeferredFactAuthorization.Active(WorkingOwnerState.PROFILE,head.epoch(),grant);
             } catch(android.database.sqlite.SQLiteException error) { return null; }
         };
