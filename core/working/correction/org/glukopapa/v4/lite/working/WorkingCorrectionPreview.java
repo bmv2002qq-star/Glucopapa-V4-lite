@@ -12,7 +12,7 @@ import org.glukopapa.v4.lite.correction.CorrectionCodec;
 final class WorkingCorrectionPreview {
     private static final long MAX_AGE_MS=120_000;
     enum Status { MATCHED_FOR_PREVIEW_ONLY, NO_ACTIVE_SCOPE, TARGET_UNAVAILABLE, STALE, EXPIRED, CLOSED }
-    private record Fact(String id,String digest,long revision,WorkingFactPayload.Payload payload) {}
+    private record Fact(String id,String digest,long revision,Instant occurredAt,WorkingFactPayload.Payload payload) {}
     private record Snapshot(CoreFactLedger.Head head,long correctionSequence,Fact fact) {}
     private final Supplier<SQLiteDatabase> database;
     private final Supplier<String> localOwner;
@@ -85,10 +85,18 @@ final class WorkingCorrectionPreview {
     }
 
     private static boolean permittedPreview(CorrectionCodec.Request request,Fact fact) {
-        // Keep link edits out of this typed proof until separately validated with the history migration.
-        if(fact.payload() instanceof WorkingFactPayload.InjectionFact i
-            && request.replacement() instanceof CorrectionCodec.Injection j)
-            return Objects.equals(i.injection().mealFactId(),j.payload().mealFactId());
+        // Injection replacement in this V2 trial may change only the amount of the recorded fact.
+        // prepare() and the actual writer's in-transaction claim both call this exact policy.
+        if(request.replacement() instanceof CorrectionCodec.Injection correction) {
+            if(!(fact.payload() instanceof WorkingFactPayload.InjectionFact recorded))return false;
+            var before=recorded.injection();
+            var after=correction.payload();
+            return fact.occurredAt().equals(request.occurredAt())
+                && before.medicationId().equals(after.medicationId())
+                && before.insulinClass()==after.insulinClass()
+                && Objects.equals(before.mealFactId(),after.mealFactId())
+                && before.recordedUnits().compareTo(after.recordedUnits())!=0;
+        }
         return true;
     }
 
@@ -112,11 +120,12 @@ final class WorkingCorrectionPreview {
                 if((r.kind()==FactIntent.Kind.MEAL && !(data instanceof WorkingFactPayload.MealFact))
                     || (r.kind()==FactIntent.Kind.INJECTION && (!(data instanceof WorkingFactPayload.InjectionFact i)
                         || !Objects.equals(link,i.injection().mealFactId()))))return null;
+                Instant occurred=Instant.parse(q.getString(5));
                 var base=new CoreFactLedger.Command(new CoreFactLedger.Scope(profile,q.getString(1),q.getLong(4),q.getString(3)),
-                    kind,Instant.parse(q.getString(5)),Instant.parse(q.getString(6)),link,bytes);
+                    kind,occurred,Instant.parse(q.getString(6)),link,bytes);
                 String digest=CoreFactLedger.digest(base);
                 if(!digest.equals(q.getString(9)))return null;
-                return new Snapshot(head,correctionSequence(db,profile),new Fact(r.factId(),digest,q.getLong(0),data));
+                return new Snapshot(head,correctionSequence(db,profile),new Fact(r.factId(),digest,q.getLong(0),occurred,data));
             }
         } catch(RuntimeException invalid) {
             return null;
