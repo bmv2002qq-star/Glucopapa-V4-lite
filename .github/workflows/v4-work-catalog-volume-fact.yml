@@ -48,14 +48,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: |
-            bash -o pipefail -c '
-              case "$V4_CATALOG_PROBE" in
-                mixed) python3 tests/work-apk/mixed-catalog-plate-probe.py artifacts ;;
-                preview) python3 tests/work-apk/catalog-volume-fact-probe.py artifacts --preview-only ;;
-                recorded) python3 tests/work-apk/catalog-volume-fact-probe.py artifacts ;;
-                *) exit 2 ;;
-              esac 2>&1 | tee artifacts/catalog-volume-fact.txt'
+          script: bash -o pipefail -c 'case "$V4_CATALOG_PROBE" in mixed) python3 tests/work-apk/mixed-catalog-plate-probe.py artifacts ;; preview) python3 tests/work-apk/catalog-volume-fact-probe.py artifacts --preview-only ;; recorded) python3 tests/work-apk/catalog-volume-fact-probe.py artifacts ;; *) exit 2 ;; esac 2>&1 | tee artifacts/catalog-volume-fact.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
