@@ -6,7 +6,8 @@ cd "$(dirname "$0")/../../.."
 case "${2:-pair}" in
   pair) modes=(trusted foreign); manifest=AndroidManifest.xml ;;
   --permission-only) modes=(trusted); manifest=PermissionManifest.xml ;;
-  *) echo "Expected --permission-only or no option" >&2; exit 2 ;;
+  --functional-preview) modes=(trusted); manifest=AndroidManifest.xml ;;
+  *) echo "Expected --permission-only, --functional-preview or no option" >&2; exit 2 ;;
 esac
 mkdir -p "$1"; out="$(realpath "$1")"
 tmp="$(mktemp -d)"
@@ -32,7 +33,11 @@ done
 cert() { "$t/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
 pin="$(cert "$out/sim-trusted.apk")"
 [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
-if [[ "$manifest" == AndroidManifest.xml ]]; then
+if [[ ${#modes[@]} == 2 ]]; then
   [[ "$pin" != "$(cert "$out/sim-foreign.apk")" ]]
 fi
-WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 bash tests/work-apk/build-probe.sh "$out"
+if [[ "${2:-}" == --functional-preview ]]; then
+  WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 bash tests/work-apk/build-entry-probe.sh "$out" functional
+else
+  WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 bash tests/work-apk/build-probe.sh "$out"
+fi

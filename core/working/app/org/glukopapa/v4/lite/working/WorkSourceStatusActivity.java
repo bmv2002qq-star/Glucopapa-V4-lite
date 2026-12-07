@@ -67,7 +67,14 @@ public final class WorkSourceStatusActivity extends Activity {
         outer.addView(panel);setContentView(outer);panel.requestApplyInsets();
     }
     @Override protected void onStart(){super.onStart();visible=true;}
-    @Override protected void onStop(){visible=false;main.removeCallbacks(expireRecent);if(current!=null)cancel(current);result.setText(INITIAL);super.onStop();}
+    @Override protected void onResume(){super.onResume();if(WorkLedgerMode.functional())visible=true;}
+    @Override protected void onPause(){if(WorkLedgerMode.functional())clearVisibleResult();super.onPause();}
+    @Override protected void onStop(){clearVisibleResult();super.onStop();}
+    private void clearVisibleResult(){
+        visible=false;main.removeCallbacks(expireRecent);
+        if(current!=null)cancel(current);
+        result.setText(INITIAL);
+    }
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 
     private void begin(boolean show){
