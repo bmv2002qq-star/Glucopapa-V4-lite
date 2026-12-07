@@ -138,11 +138,21 @@ JAVA
   else
     printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openCorrections(android.app.Activity a){} }' > "$t/WorkLedgerMode.java"
   fi
+  xdrip_sha="${WORK_XDRIP_SIGNER_SHA256:-}"
+  xdrip_version="${WORK_XDRIP_VERSION_CODE:-0}"
+  if [[ -n "$xdrip_sha" || "$xdrip_version" != 0 ]]; then
+    [[ "$xdrip_sha" =~ ^[0-9a-f]{64}$ && "$xdrip_version" =~ ^[1-9][0-9]{0,17}$ ]]
+  fi
+  printf 'package org.glukopapa.v4.lite.working; final class WorkXdripPin { static final String SHA="%s"; static final long VERSION=%sL; }\n' \
+    "$xdrip_sha" "$xdrip_version" > "$t/WorkXdripPin.java"
   package_apk core "$core_manifest" "$WORK_CORE_VERSION_CODE" "$core_assets" \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
     core/working/java/org/glukopapa/v4/lite/working/*.java \
-    core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java" "$t/WorkLedgerMode.java" "${trial_sources[@]}"
+    core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java \
+    core/source/src/main/java/org/glukopapa/v4/lite/source/{DisplaySourceStatus,ProviderReadGate,XdripDisplayContract}.java \
+    core/source/android/org/glukopapa/v4/lite/source/{AndroidDisplayStatus,AndroidXdripPort}.java \
+    core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkXdripPin.java" "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java" "$t/WorkLedgerMode.java" "${trial_sources[@]}"
   sign_and_verify core "$WORK_CORE_KEYSTORE" "$WORK_CORE_ALIAS" WORK_CORE_PASS "$core_pin"
   files+=(core.apk)
 fi

@@ -11,16 +11,30 @@ public final class ProviderReadGate {
         Observed observe();
         DisplayRow readDisplay();
     }
-    public static Observation read(String profile,Pin pin,Port port,Instant received,CgmIntake intake){
-        Objects.requireNonNull(port);Objects.requireNonNull(received);Objects.requireNonNull(intake);
-        if(pin==null)throw new SecurityException("No approved provider pin");
-        Observed before=port.observe();
-        if(!XdripDisplayContract.match(pin,before).matched())throw new SecurityException("Provider identity refused");
-        DisplayRow row=port.readDisplay();
-        Observed after=port.observe();
-        if(!Objects.equals(before,after)||!XdripDisplayContract.match(pin,after).matched())
-            throw new SecurityException("Provider identity changed");
-        if(row==null)throw new IllegalStateException("Provider returned no display row");
-        return XdripDisplayContract.decode(profile,pin,after,row,received,intake);
+    enum Rejection { NO_PIN, ABSENT, IDENTITY_REJECTED, IDENTITY_CHANGED }
+    static final class Rejected extends SecurityException {
+        final Rejection reason;
+        Rejected(Rejection reason) { super(reason.name()); this.reason = reason; }
+    }
+    record CheckedRow(Observed identity, DisplayRow row) {}
+    static CheckedRow readRow(Pin pin, Port port) {
+        Objects.requireNonNull(port);
+        if (pin == null) throw new Rejected(Rejection.NO_PIN);
+        var before = port.observe();
+        if (before == null) throw new Rejected(Rejection.ABSENT);
+        if (!XdripDisplayContract.match(pin, before).matched())
+            throw new Rejected(Rejection.IDENTITY_REJECTED);
+        var row = port.readDisplay();
+        var after = port.observe();
+        if (!Objects.equals(before, after) || !XdripDisplayContract.match(pin, after).matched())
+            throw new Rejected(Rejection.IDENTITY_CHANGED);
+        return new CheckedRow(after, row);
+    }
+    public static Observation read(String profile, Pin pin, Port port, Instant received, CgmIntake intake) {
+        Objects.requireNonNull(received);
+        Objects.requireNonNull(intake);
+        var checked = readRow(pin, port);
+        if (checked.row() == null) throw new IllegalStateException("Provider returned no display row");
+        return XdripDisplayContract.decode(profile, pin, checked.identity(), checked.row(), received, intake);
     }
 }

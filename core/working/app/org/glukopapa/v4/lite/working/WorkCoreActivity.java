@@ -74,6 +74,7 @@ public final class WorkCoreActivity extends Activity {
         if(WorkLedgerMode.V2){
             trialLegacyNotice=new TextView(this);panel.addView(trialLegacyNotice);
         }
+        button(panel,"Состояние источника xDrip",()->startActivity(new Intent(this,WorkSourceStatusActivity.class)));
         var scroll=new android.widget.ScrollView(this);
         scroll.addView(panel);
         setContentView(scroll);
