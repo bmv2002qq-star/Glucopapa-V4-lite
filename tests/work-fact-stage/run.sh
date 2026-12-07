@@ -3,10 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 base=tests/work-fact-stage
 variant="${3:-stage}"
-[[ "$variant" == stage || "$variant" == flow ]]
+[[ "$variant" == stage || "$variant" == flow || "$variant" == typed ]]
 mkdir -p "$2"; out="$(realpath "$2")"
 if [[ "$1" == test ]]; then
-  if [[ "$variant" == flow ]]; then exec python3 "$base/flow.py" "$out"; fi
+  if [[ "$variant" != stage ]]; then exec python3 "$base/flow.py" "$out" "$variant"; fi
   provider=org.glukopapa.v4.lite.core.factstageprobe
   m02=org.glukopapa.v4.lite.m02; m03=org.glukopapa.v4.lite.m03
   [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
@@ -35,7 +35,7 @@ trap 'rm -rf "$tmp"' EXIT
 export JOURNAL_TEST_PASS=temporary-journal-binder-probe
 
 keys=(core m02 m03)
-if [[ "$variant" == flow ]]; then keys+=(m01); else keys+=(different); fi
+if [[ "$variant" != stage ]]; then keys+=(m01); else keys+=(different); fi
 for key in "${keys[@]}"; do
   "$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -keystore "$tmp/$key.p12" \
     -storetype PKCS12 -storepass:env JOURNAL_TEST_PASS -alias probe -dname "CN=Temporary staging test $key" -validity 1 >/dev/null
@@ -65,7 +65,7 @@ codec=contracts/src/main/java/org/glukopapa/v4/lite/contract
 work=core/working/java/org/glukopapa/v4/lite/working
 server_manifest="$base/core.xml"
 server_sources=()
-if [[ "$variant" == flow ]]; then
+if [[ "$variant" != stage ]]; then
   server_manifest="$base/flow-core.xml"
   p1="$(pin m01)"
   [[ "$p1" =~ ^[0-9a-f]{64}$ ]]
@@ -76,11 +76,20 @@ compile server "$server_manifest" core/working/assets "$codec/FactCodec.java" "$
   core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java "$work"/*.java "$base/StageProbeProvider.java" "$tmp/StageProbePins.java" "${server_sources[@]}"
 sign server core core
 for role in m02 m03; do
-  sed "s/CLIENTROLE/$role/g" "$base/client.xml" > "$tmp/$role.xml"
-  compile "$role" "$tmp/$role.xml" "" "$codec/FactCodec.java" "$codec/FactIntent.java" "$work/WorkingFactPayload.java" "$base/StageClientInstrument.java"
+  if [[ "$variant" == typed ]]; then
+    core_pin="$(pin core)"
+    [[ "$core_pin" =~ ^[0-9a-f]{64}$ ]]
+    printf 'package org.glukopapa.v4.lite.working; final class TypedCorePin { static final String SHA="%s"; }\n' "$core_pin" > "$tmp/TypedCorePin.java"
+    sed -e "s/CLIENTROLE/$role/g" -e 's/StageClientInstrument/TypedOfferInstrument/g' "$base/client.xml" > "$tmp/$role.xml"
+    compile "$role" "$tmp/$role.xml" "" "$codec/FactCodec.java" "$codec/FactIntent.java" "$work/WorkingFactPayload.java" \
+      contracts/working/android/org/glukopapa/v4/lite/working/WorkingFactProposalClient.java "$base/TypedOfferInstrument.java" "$tmp/TypedCorePin.java"
+  else
+    sed "s/CLIENTROLE/$role/g" "$base/client.xml" > "$tmp/$role.xml"
+    compile "$role" "$tmp/$role.xml" "" "$codec/FactCodec.java" "$codec/FactIntent.java" "$work/WorkingFactPayload.java" "$base/StageClientInstrument.java"
+  fi
   sign "$role" "$role" "$role"
 done
-if [[ "$variant" == flow ]]; then
+if [[ "$variant" != stage ]]; then
   compile m01 "$base/flow-journal.xml" "" "$base/FlowJournalInstrument.java"
   sign m01 m01 m01
 else sign m02 different m02-denied; fi

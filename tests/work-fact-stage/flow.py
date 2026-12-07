@@ -24,7 +24,7 @@ def journal(expected):
 
 
 def offer(role):
-    instrument(role,"StageClientInstrument","flow","yes")
+    instrument(role,"TypedOfferInstrument" if TYPED else "StageClientInstrument","flow","yes")
 
 
 def review(action):
@@ -73,4 +73,5 @@ def main(folder):
 
 
 if __name__=="__main__":
+    TYPED=len(sys.argv)>2 and sys.argv[2]=="typed"
     main(pathlib.Path(sys.argv[1]))
