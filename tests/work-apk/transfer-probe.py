@@ -67,6 +67,8 @@ def main(path):
             install("core.apk",u.CORE);install("m01.apk",u.M01)
             core();u.node(u.CORE,"Локальный профиль не создан.")
             u.click(u.CORE,"Создать локальный профиль")
+            # input tap returns before UI dispatch; wait for the committed profile before stopping.
+            u.node(u.CORE,"Доступ к журналу отключён.")
             grant_disabled()
             adb("push",str(a),f.PATH)
             assert adb("shell","sha256sum",f.PATH).split()[0]==sha
