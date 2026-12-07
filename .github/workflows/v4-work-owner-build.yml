@@ -1,0 +1,18 @@
+name: V4 Lite local owner signing preflight
+on:
+  push:
+    branches: [work/dot-v4-work-owner-build]
+    paths:
+      - 'tools/build-owner-work-set.py'
+      - 'tests/work-apk/owner-build-preflight.py'
+      - '.github/workflows/v4-work-owner-build.yml'
+permissions:
+  contents: read
+jobs:
+  no-keys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise owner build policy without any keys
+        run: python3 tests/work-apk/owner-build-preflight.py
