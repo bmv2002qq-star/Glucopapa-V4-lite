@@ -93,6 +93,8 @@ def main(folder):
         e.tap("core","Подробности записей");e.tap("core",detail_button("Еда · "))
         code=exact_meal_code()
         e.tap("core","Закрыть")
+        adb("shell","input","keyevent","4")
+        e.expect("core","Проверить предложение")
         fill_shot("aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa")
         e.expect("core","Факт не сохранён. Проверьте код записи еды и данные.")
         e.journal("Показано записей: 1")
