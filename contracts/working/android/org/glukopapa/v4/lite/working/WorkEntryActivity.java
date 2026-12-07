@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.os.Bundle;
+import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.*;
@@ -22,7 +23,7 @@ public abstract class WorkEntryActivity extends Activity {
     private PrivateFactDraftFile drafts;
     private EditText name,amount;
     private Spinner unit;
-    private TextView status,timeLabel;
+    private TextView status,timeLabel,savedAttempt;
     private Button send,check,forget;
     private Instant at;
     private AlertDialog timePicker;
@@ -90,6 +91,8 @@ public abstract class WorkEntryActivity extends Activity {
         send=button(root,"Отправить на подтверждение",this::submit);
         check=button(root,"Проверить квитанцию",this::lookup);
         forget=button(root,"Закрыть попытку",this::forget);
+        savedAttempt=new TextView(this);savedAttempt.setSaveEnabled(false);
+        savedAttempt.setContentDescription("Сохранённая попытка");savedAttempt.setVisibility(View.GONE);root.addView(savedAttempt);
         var scroll=new ScrollView(this);scroll.addView(root);setContentView(scroll);root.requestApplyInsets();
         updateButtons();
         executor.execute(()->{
@@ -124,8 +127,35 @@ public abstract class WorkEntryActivity extends Activity {
         name.setEnabled(pending==null && !busy && !sourceSelected());
         amount.setEnabled(pending==null && !busy && preparedMeal()==null);
         unit.setEnabled(pending==null && !busy && !sourceSelected());
+        showSavedAttempt();
         moduleBusyChanged();
     }
+    private void showSavedAttempt() {
+        var draft=pending;
+        if(draft==null){savedAttempt.setText("");savedAttempt.setVisibility(View.GONE);return;}
+        var summary=new StringBuilder("Сохранённая попытка\nЭто локальная попытка. Подтверждение проверяйте по квитанции CORE.\nВремя факта: ");
+        summary.append(draft.occurred().atZone(ZoneId.systemDefault()).toOffsetDateTime());
+        var payload=WorkingFactPayload.decode(draft.canonicalCopy());
+        if(payload instanceof WorkingFactPayload.InjectionFact record){
+            var shot=record.injection();
+            summary.append("\nПрепарат: ").append(shot.medicationId())
+                .append("\nТип: ").append(shot.insulinClass()==FactCodec.InsulinClass.RAPID?"быстрый":"базальный")
+                .append("\nЗаписанное количество: ").append(shownQuantity(shot.recordedUnits())).append(" ЕД");
+        } else if(payload instanceof WorkingFactPayload.MealFact record){
+            var items=record.meal().items();
+            summary.append("\nПозиций в записи: ").append(items.size());
+            int shown=Math.min(3,items.size());
+            for(int i=0;i<shown;i++){
+                var row=items.get(i);
+                summary.append("\n").append(row.productId()).append(" · ").append(shownQuantity(row.portion()))
+                    .append(row.unit()==FactCodec.Unit.G?" г":" мл");
+            }
+            if(items.size()>shown)summary.append("\nОстальных позиций: ").append(items.size()-shown);
+        }
+        savedAttempt.setText(summary);savedAttempt.setVisibility(View.VISIBLE);
+    }
+    private static String shownQuantity(BigDecimal number) {return number.toPlainString().replace('.',',');}
+
     private void setTime(Instant when) {
         if(pending!=null || busy) return;
         at=when;timeLabel.setText(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
