@@ -30,8 +30,38 @@ def main():
         assert b.outside(p/"outside",root,False)==p.resolve()/"outside"
         symlink=p/"inside-link";symlink.symlink_to(root/"WORKLOG.md")
         rejects(lambda:b.outside(symlink,root),"outside the source checkout")
+    class Terminal:
+        def isatty(self):return True
+    class NotTerminal:
+        def isatty(self):return False
+    with tempfile.TemporaryDirectory() as temp:
+        folder=pathlib.Path(temp)
+        asked=[]
+        def hidden(prompt):
+            asked.append(prompt)
+            return "fixture-secret"
+        rejects(lambda:b.prompt_credentials(folder,"glucopapa",NotTerminal(),hidden),"local terminal")
+        rejects(lambda:b.prompt_credentials(folder,"glucopapa",Terminal(),hidden),"existing local core.p12")
+        assert not asked
+        for role in b.verify.ROLES:(folder/(role+".p12")).touch()
+        rejected=folder/"m03.p12";rejected.unlink();rejected.symlink_to(folder/"core.p12")
+        rejects(lambda:b.prompt_credentials(folder,"glucopapa",Terminal(),hidden),"existing local m03.p12")
+        assert not asked
+        rejected.unlink();rejected.touch()
+        got=b.prompt_credentials(folder,"glucopapa",Terminal(),hidden)
+        assert len(asked)==4 and got["V4_CORE_PASS"]=="fixture-secret"
+        assert got["V4_M03_KEYSTORE"]==str(folder/"m03.p12")
+        assert b.xdrip_bindings(None,folder)=={}
+        source=folder/"approved.apk";source.touch()
+        assert b.xdrip_bindings(source,folder,lambda p,d,sdk:(5,"c"*64))=={
+            "WORK_XDRIP_SIGNER_SHA256":"c"*64,"WORK_XDRIP_VERSION_CODE":"5"}
+        rejects(lambda:b.xdrip_bindings(source,folder,lambda p,d,sdk:(0,"d"*64)),"Invalid xDrip identity")
+        def replaced(p,d,sdk):
+            p.write_bytes(b"changed")
+            return 5,"e"*64
+        rejects(lambda:b.xdrip_bindings(source,folder,replaced),"changed while checking")
     rejects(lambda:b.owner_keys(approved,{},pathlib.Path("/unused")),"Missing local signing settings")
-    print("PASS owner-build preflight: forbidden trial flags, QA purpose, wrong source, in-repo path, symlink and absent credentials")
+    print("PASS owner-build preflight: forbidden trial flags, QA purpose, wrong source, in-repo path, symlink and absent credentials; hidden interactive flow; no xDrip trust on omission or changed APK")
 
 
 if __name__=="__main__":
