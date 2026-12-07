@@ -68,7 +68,7 @@ def copy_checked(src, dst):
 
 
 def json_bytes(obj):
-    return (json.dumps(obj, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    return policy.canonical_json(obj)
 
 
 def publish_new(staged, target):
@@ -136,12 +136,7 @@ def prepare(current, current_pins, candidate_pins, role, replacement, out, build
             raise ValueError("Staged output is not the requested single-role update")
 
         # The set declaration does not assert source provenance of inherited APKs.
-        lineage = {"schema": "glucopapa-v4-lite-owner-update-v1", "scope": "offline-bytes-only",
-                   "baselineSetDeclaredCommit": baseline["declaredSourceCommit"],
-                   "baselineInventoryCanonicalSha256": hashlib.sha256(json_bytes(baseline)).hexdigest(),
-                   "replacementDeclaredSourceCommit": after["declaredSourceCommit"],
-                   "change": changes[0],
-                   "retainedApkSha256": {r: old[r]["sha256"] for r in verify.ROLES if r != role}}
+        lineage = policy.lineage_v2(baseline, result)
         files = {
             "apk-inventory.json": json_bytes(result),
             "SHA256SUMS": "".join(x["sha256"] + "  " + x["file"] + "\n" for x in result["apk"]).encode("ascii"),

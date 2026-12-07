@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline, read-only APK update comparison. Does not authorize or perform installation."""
 import argparse
+import hashlib
 import importlib.util
 import json
 import pathlib
@@ -55,6 +56,50 @@ def plan(current, candidate):
     return changes
 
 
+LINEAGE_V2 = "glucopapa-v4-lite-owner-update-v2"
+LINEAGE_MAX_BYTES = 65536
+
+
+def canonical_json(value):
+    return (json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+
+def lineage_v2(current, candidate):
+    """Derive the sidecar only from independently verified APK inventories."""
+    changes = plan(current, candidate)
+    if len(changes) != 1:
+        raise ValueError("Strict lineage requires exactly one updated APK")
+    role = changes[0]["role"]
+    old = {row["role"]: row for row in current["apk"]}
+    new = {row["role"]: row for row in candidate["apk"]}
+    return {
+        "schema": LINEAGE_V2,
+        "scope": "offline-bytes-only",
+        "baselineSetDeclaredCommit": current["declaredSourceCommit"],
+        "baselineInventoryCanonicalSha256": hashlib.sha256(canonical_json(current)).hexdigest(),
+        "replacementDeclaredSourceCommit": candidate["declaredSourceCommit"],
+        "candidateInventoryCanonicalSha256": hashlib.sha256(canonical_json(candidate)).hexdigest(),
+        "replacementApkSha256": new[role]["sha256"],
+        "change": changes[0],
+        "retainedApkSha256": {r: old[r]["sha256"] for r in verify.ROLES if r != role},
+    }
+
+
+def verify_lineage(path, current, candidate):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular v2 update-lineage.json")
+    with path.open("rb") as stream:
+        raw = stream.read(LINEAGE_MAX_BYTES + 1)
+    if len(raw) > LINEAGE_MAX_BYTES:
+        raise ValueError("Update lineage exceeds inspection limit")
+    observed = json.loads(raw.decode("utf-8"), object_pairs_hook=verify.no_duplicates)
+    if not isinstance(observed, dict) or observed.get("schema") != LINEAGE_V2:
+        raise ValueError("Strict lineage requires the v2 sidecar")
+    # Comparing canonical encodings checks exact keys and types (e.g. True != 1).
+    if canonical_json(observed) != canonical_json(lineage_v2(current, candidate)):
+        raise ValueError("Update lineage does not match the verified pair and replacement APK")
+
+
 def run(current,candidate,serial=None,adb="adb",*,verify_candidate=False):
     if verify_candidate and not serial:
         raise ValueError("Post-update verification requires an explicit device")
@@ -77,6 +122,8 @@ def main():
     p.add_argument("--device-serial",help="Additionally read installed APK bytes from this authorized physical Android 16")
     p.add_argument("--verify-installed-candidate",action="store_true",
                    help="After a manual update, compare installed APKs against the verified candidate instead")
+    p.add_argument("--verify-lineage",action="store_true",
+                   help="Require the v2 one-module sidecar to match both verified sets exactly")
     p.add_argument("--adb",default="adb")
     a=p.parse_args()
     if a.verify_installed_candidate and not a.device_serial:
@@ -84,7 +131,11 @@ def main():
     try:
         installed=read_set(a.current,a.current_pins,a.build_tools)
         candidate=read_set(a.candidate,a.candidate_pins,a.build_tools)
+        if a.verify_lineage:
+            verify_lineage(a.candidate/"update-lineage.json",installed,candidate)
         result=run(installed,candidate,a.device_serial,a.adb,verify_candidate=a.verify_installed_candidate)
+        if a.verify_lineage:
+            result["lineageVerified"]=True
         print(json.dumps(result,separators=(",",":")))
         return 0
     except (ValueError,OSError,verify.gate.subprocess.SubprocessError,verify.zipfile.BadZipFile) as e:
