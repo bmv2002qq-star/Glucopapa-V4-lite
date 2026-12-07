@@ -15,7 +15,7 @@ public final class FixtureLinkedWriter extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         fixture=args==null?"":args.getString("fixture","");
-        if(!List.of("GP4TRANSFER","GP4NUTRITION").contains(fixture)) {
+        if(!List.of("GP4TRANSFER","GP4NUTRITION","GP4ARCHIVERANGE").contains(fixture)) {
             finish(Activity.RESULT_CANCELED,new Bundle());return;
         }
         start();
@@ -33,7 +33,13 @@ public final class FixtureLinkedWriter extends Instrumentation {
                 var writer=new ConfirmedFactWriter(ledger);
                 var owner=new ConfirmedFactWriter.VerifiedScope(p,0,ConfirmedFactWriter.Role.M02);
                 var injector=new ConfirmedFactWriter.VerifiedScope(p,0,ConfirmedFactWriter.Role.M03);
-                if(fixture.equals("GP4NUTRITION")) {
+                if(fixture.equals("GP4ARCHIVERANGE")) {
+                    var latest=Instant.parse("2026-02-05T12:30:00Z");
+                    var oldest=latest.minus(java.time.Duration.ofDays(2));
+                    writer.confirmMeal(owner,"range-newer-entered-first",latest,t,meal("1","0","0","5"));
+                    var last=writer.confirmMeal(owner,"range-older-entered-last",oldest,t,meal("2","0","0","9"));
+                    if(last.revision()!=2)throw new IllegalStateException("Archive range fixture insert");
+                } else if(fixture.equals("GP4NUTRITION")) {
                     writer.confirmMeal(owner,"nutrition-day-a",t,t,meal("2.50","0","1","10"));
                     writer.confirmMeal(owner,"nutrition-day-b",t,t,meal("1.25","0",null,"20"));
                     var older=t.minus(java.time.Duration.ofDays(10));
