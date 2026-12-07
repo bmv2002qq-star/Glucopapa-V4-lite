@@ -59,12 +59,19 @@ def main(folder):
         no_totals()
         u.click(u.M01, "Все записи")
         u.node(u.M01, MONTH)
-        u.launch(u.CORE_ACTIVITY)
+        before=adb("shell","pidof",u.M01)
+        if not before.isdigit(): raise AssertionError("Expected one running M01 process")
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        # CORE opened the journal in this back stack; do not start a fresh task.
         u.click(u.CORE, "Отключить журнал")
+        if adb("shell","pidof",u.M01)!=before:
+            raise AssertionError("M01 process changed before verification of revoke")
         u.node(u.CORE, "Доступ к журналу отключён.")
         u.launch(u.M01_ACTIVITY)
         u.node(u.M01, "Нет доступа к журналу.")
         no_totals()
+        if adb("shell","pidof",u.M01)!=before:
+            raise AssertionError("M01 process restarted across revoke")
         print("PASS filter hides totals and revoke clears the previous aggregate without restarting M01", flush=True)
     finally:
         adb("shell", "rm", "-f", u.DUMP, check=False)
