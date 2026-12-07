@@ -55,7 +55,11 @@ public final class WorkCoreActivity extends Activity {
         mealAccess=button(panel,"Разрешить предложения еды",()->toggleRecord(ConfirmedFactWriter.Role.M02));
         injectionAccess=button(panel,"Разрешить предложения инъекций",()->toggleRecord(ConfirmedFactWriter.Role.M03));
         reviewButton=button(panel,"Проверить предложение",this::review);
-        backup=button(panel,"Копия журнала",()->startActivity(new Intent(this,WorkBackupActivity.class)));
+        backup=button(panel,WorkLedgerMode.V2?"Копия журнала V2":"Копия журнала",()->{
+            if(!owner.ready())return;
+            if(WorkLedgerMode.V2)WorkLedgerMode.openFiles(this);
+            else startActivity(new Intent(this,WorkBackupActivity.class));
+        });
         if(WorkBuildFeatures.UPDATE_UI) {
             button(panel,"Проверить файл модуля",()->{
                 if(owner.ready())startActivity(new Intent(this,WorkModuleInspectionActivity.class));
@@ -76,9 +80,8 @@ public final class WorkCoreActivity extends Activity {
     private void refresh() {
         boolean ready=owner.ready(), enabled=owner.enabled();
         status.setText(!ready?"Локальный профиль не создан.":enabled?"Доступ к журналу разрешён.":"Доступ к журналу отключён.");
-        profile.setEnabled(!ready);access.setEnabled(ready);backup.setEnabled(ready&&!WorkLedgerMode.V2);
+        profile.setEnabled(!ready);access.setEnabled(ready);backup.setEnabled(ready);
         if(WorkLedgerMode.V2){
-            backup.setVisibility(android.view.View.GONE);
             if(ready)try(var ledger=new CoreFactLedger(this)){
                 trialSchema.setText("Испытательная схема журнала: "+ledger.getReadableDatabase().getVersion());
             }catch(RuntimeException unavailable){trialSchema.setText("Испытательная схема журнала недоступна.");}

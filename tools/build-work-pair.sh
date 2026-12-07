@@ -84,16 +84,30 @@ if [[ "$component" != m01 ]]; then
   trial_sources=()
   if [[ "$ledger_trial" == true ]]; then
     core_manifest="$t/LedgerTrialManifest.xml"
-    sed '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.internalLedgerV2" android:value="true"/>' \
+    sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.internalLedgerV2" android:value="true"/>' \
+      -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkCoreV2FilesActivity" android:exported="false"/>' \
       core/working/AndroidManifest.xml > "$core_manifest"
     core_assets="$t/ledger-v2-assets"
     mkdir "$core_assets"
     cp core/working/assets/* core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$core_assets/"
-    trial_sources=(core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrectionMigration.java)
+    trial_sources=(core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java
+      core/working/correction/org/glukopapa/v4/lite/working/*.java "$t/WorkCoreV2FilesActivity.java")
+    cat > "$t/WorkCoreV2FilesActivity.java" <<'JAVA'
+package org.glukopapa.v4.lite.working;
+public final class WorkCoreV2FilesActivity extends WorkingV2FilesActivity {
+    @Override protected boolean allowedPackage(){
+        return WorkLedgerMode.V2 && "org.glukopapa.v4.lite.core".equals(getPackageName());
+    }
+    @Override protected boolean activeOwner(){return new WorkingOwnerState(this).ready();}
+}
+JAVA
     cat > "$t/WorkLedgerMode.java" <<'JAVA'
 package org.glukopapa.v4.lite.working;
 final class WorkLedgerMode {
     static final boolean V2 = true;
+    static void openFiles(android.app.Activity activity) {
+        activity.startActivity(new android.content.Intent(activity,WorkCoreV2FilesActivity.class));
+    }
     static void attach(android.content.Context c) {
         if (!"ranchu".equals(android.os.Build.HARDWARE) || android.os.Build.VERSION.SDK_INT != 36)
             throw new IllegalStateException("Isolated Android 16 emulator only");
@@ -106,7 +120,7 @@ final class WorkLedgerMode {
 }
 JAVA
   else
-    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static void attach(android.content.Context c){} }' > "$t/WorkLedgerMode.java"
+    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} }' > "$t/WorkLedgerMode.java"
   fi
   package_apk core "$core_manifest" "$WORK_CORE_VERSION_CODE" "$core_assets" \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \

@@ -21,7 +21,7 @@ import java.util.Arrays;
 import java.util.function.Consumer;
 
 /** Uses real Android documents in the isolated V2 trial. Never a component of ordinary WORK. */
-public final class WorkingV2FilesActivity extends Activity {
+public class WorkingV2FilesActivity extends Activity {
     static final String NAME="Glucopapa-v2-trial.gp4w";
     private static final int CREATE=91,OPEN=92;
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -36,7 +36,7 @@ public final class WorkingV2FilesActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        if(!WorkingV2DetailActivity.TRIAL.equals(getPackageName()) || !"ranchu".equals(android.os.Build.HARDWARE)
+        if(!allowedPackage() || !"ranchu".equals(android.os.Build.HARDWARE)
             || android.os.Build.VERSION.SDK_INT!=36){finish();return;}
         db=new WorkingV2DetailActivity.Journal(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -52,8 +52,10 @@ public final class WorkingV2FilesActivity extends Activity {
         show("Копия журнала V2",false);
     }
 
+    protected boolean allowedPackage(){return WorkingV2DetailActivity.TRIAL.equals(getPackageName());}
+    protected boolean activeOwner(){return true;} // isolated fixture only; integrated trial verifies actual local owner state
     private String profile(){
-        if(!alive)return null;
+        if(!alive||!activeOwner())return null;
         String expected=WorkingV2DetailActivity.PROFILE;
         try(var q=db.getReadableDatabase().rawQuery("SELECT profile_id FROM core_profile LIMIT 2",null)){
             return q.moveToFirst() && expected.equals(q.getString(0)) && !q.moveToNext()?expected:null;
@@ -114,7 +116,7 @@ public final class WorkingV2FilesActivity extends Activity {
                 var owner=profile();if(owner==null)throw new IOException("No active owner");
                 var exact=new WorkingCorrectionArchive(this).create(db.getWritableDatabase(),owner,key);
                 runOnUiThread(()->{
-                    if(!alive || token!=visibleGeneration){Arrays.fill(exact,(byte)0);return;}
+                    if(!alive || token!=visibleGeneration){Arrays.fill(exact,(byte)0);show("Экспорт отменён.",false);return;}
                     clearPrepared();prepared=exact;picker(true);
                 });
             }catch(IOException|RuntimeException e){runOnUiThread(()->show("Не удалось создать копию.",false));}
@@ -133,7 +135,7 @@ public final class WorkingV2FilesActivity extends Activity {
                 var restore=new WorkingCorrectionRestore(this,db.getWritableDatabase(),this::profile,SystemClock::elapsedRealtime);
                 var review=restore.prepare(exact,owner,key);
                 runOnUiThread(()->{
-                    if(!alive || token!=visibleGeneration){review.close();return;}
+                    if(!alive || token!=visibleGeneration){review.close();show("Предпросмотр закрыт.",false);return;}
                     show("Копия V2 проверена. Журнал не изменён.",true);
                     phrase("Подтверждение замены V2","Восстановить V2",review,
                         confirmation->apply(restore,review,confirmation));
@@ -159,7 +161,7 @@ public final class WorkingV2FilesActivity extends Activity {
     private void phrase(String title,String positive,WorkingCorrectionRestore.Review ticket,Consumer<char[]> next){
         if(!alive){if(ticket!=null)ticket.close();return;}
         var root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-        if(ticket!=null){var warning=new TextView(this);warning.setText("Текущий журнал заменится. Сначала будет сохранён зашифрованный оригинал.");root.addView(warning);}
+        if(ticket!=null){var warning=new TextView(this);warning.setText("Текущих записей: "+ticket.currentFacts()+". В копии записей: "+ticket.incomingFacts()+", поправок: "+ticket.incomingCorrections()+". Текущий журнал заменится. Сначала будет сохранён зашифрованный оригинал.");root.addView(warning);}
         var key=new EditText(this);key.setHint("Фраза копии");key.setContentDescription("Фраза копии");
         key.setSingleLine();key.setSaveEnabled(false);
         key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

@@ -50,6 +50,9 @@ final class WorkingCorrectionRestore {
             if(origin!=claimant || exact==null || now<start || now-start>=120_000)throw new IOException("Closed or expired review");
             var result=exact;exact=null;return result;
         }
+        long currentFacts(){return current.facts();}
+        long incomingFacts(){return saved.facts();}
+        long incomingCorrections(){return saved.corrections();}
         @Override public synchronized void close(){if(exact!=null){Arrays.fill(exact,(byte)0);exact=null;}}
     }
 
