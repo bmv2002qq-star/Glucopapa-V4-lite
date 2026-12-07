@@ -43,6 +43,16 @@ public abstract class WorkEntryActivity extends Activity {
     protected final void replaceNameAndUnit(String label,int selection) {
         name.setText(label);unit.setSelection(selection);updateButtons();
     }
+    protected final boolean prepareManualEntry(String label,int selection) {
+        if(!inputUnlocked() || label==null || label.isBlank() || label.length()>120
+            || label.codePoints().anyMatch(ch->Character.isISOControl(ch)||Character.getType(ch)==Character.FORMAT)
+            || selection<1 || selection>2)return false;
+        clearSource();
+        amount.setText("");at=null;
+        timeLabel.setText("Укажите время факта.");
+        replaceNameAndUnit(label.strip(),selection);
+        return true;
+    }
     @Override public final void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -120,7 +130,7 @@ public abstract class WorkEntryActivity extends Activity {
     private Draft fromFields() {
         String n=name.getText().toString().trim(), number=amount.getText().toString().trim().replace(',','.');
         int picked=unit.getSelectedItemPosition();
-        if(n.isBlank() || n.length()>(sourceSelected()?120:100) || !number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?") ||
+        if(n.isBlank() || n.length()>(kind()==Kind.MEAL?120:100) || !number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?") ||
             picked<1 || at==null || at.isAfter(Instant.now())) throw new IllegalArgumentException("Missing fields");
         var value=new BigDecimal(number);
         if(kind()==Kind.MEAL) return meal("local-owner",at,mealFrom(n,value,picked));

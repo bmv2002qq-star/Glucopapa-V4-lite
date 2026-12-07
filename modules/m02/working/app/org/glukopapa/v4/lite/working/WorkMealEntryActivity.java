@@ -15,6 +15,7 @@ import org.glukopapa.v4.lite.plate.PortionLedger;
 import org.glukopapa.v4.lite.plate.PrivateManualCatalog;
 
 public final class WorkMealEntryActivity extends WorkEntryActivity {
+    private static final int FROM_PLAN=2747;
     private final java.util.concurrent.ExecutorService catalogExecutor=Executors.newSingleThreadExecutor();
     private ManualCatalog.Version selected;
     private Button browse,add,manual,plan;
@@ -27,11 +28,19 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         var row=new LinearLayout(this);box.addView(row);
         browse=button(row,"Каталог еды",this::loadCatalog);
         add=button(row,"Новый продукт",()->edit(null));
-        plan=button(box,"План еды",()->startActivity(new android.content.Intent(this,MealPlanActivity.class)));
+        plan=button(box,"План еды",()->startActivityForResult(new android.content.Intent(this,MealPlanActivity.class),FROM_PLAN));
         manual=button(box,"Вернуться к ручному вводу",()->{selected=null;replaceNameAndUnit("",0);});
     }
     private Button button(LinearLayout row,String title,Runnable fn) {
         var b=new Button(this);b.setText(title);b.setOnClickListener(v->fn.run());row.addView(b);return b;
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data) {
+        super.onActivityResult(request,result,data);
+        if(request!=FROM_PLAN || result!=RESULT_OK || data==null || !inputUnlocked())return;
+        var title=data.getStringExtra(MealPlanActivity.LABEL);
+        String unit=data.getStringExtra(MealPlanActivity.UNIT);
+        if(prepareManualEntry(title,"G".equals(unit)?1:"ML".equals(unit)?2:0))
+            setModuleMessage("Из плана взяты только название и единица. Укажите съеденное количество и время.");
     }
     @Override protected boolean sourceSelected() { return selected!=null; }
     @Override protected void clearSource() { selected=null; }

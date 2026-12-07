@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 import org.glukopapa.v4.lite.plate.PortionLedger.Unit;
 
 public final class MealPlanActivity extends Activity {
+    static final String LABEL="gp4-plan-label",UNIT="gp4-plan-unit";
     private final java.util.concurrent.ExecutorService io=Executors.newSingleThreadExecutor();
     private PrivateMealPlan.Snapshot view;
     private TextView status;
@@ -58,7 +59,8 @@ public final class MealPlanActivity extends Activity {
     }
     private void edit(int index) {
         if(busy || view==null)return;
-        var prior=index<0?null:view.rows().get(index);
+        var shown=view;
+        var prior=index<0?null:shown.rows().get(index);
         var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         var label=new EditText(this);label.setHint("Название в плане");label.setContentDescription("Название в плане");
         label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});label.setSingleLine(true);label.setSaveEnabled(false);box.addView(label);
@@ -75,6 +77,11 @@ public final class MealPlanActivity extends Activity {
         if(prior!=null)builder.setNeutralButton("Убрать из плана",(d,w)->change(index,null));
         var dialog=builder.create();
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(prior!=null){
+            var copy=new Button(this);copy.setText("Взять название из плана");
+            copy.setFilterTouchesWhenObscured(true);box.addView(copy);
+            copy.setOnClickListener(v->{dialog.dismiss();useSavedName(shown,index);});
+        }
         dialog.show();
         var primary=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         primary.setFilterTouchesWhenObscured(true);
@@ -86,6 +93,26 @@ public final class MealPlanActivity extends Activity {
                 var intended=new PrivateMealPlan.Row(label.getText().toString(),picked==1?Unit.G:Unit.ML,new BigDecimal(n));
                 dialog.dismiss();change(index,intended);
             } catch(IllegalArgumentException wrong) { hint.setText("Укажите название, положительное количество и единицу."); }
+        });
+    }
+    private void useSavedName(PrivateMealPlan.Snapshot shown,int index){
+        if(busy || view!=shown)return;
+        busy=true;add.setEnabled(false);
+        io.execute(()->{
+            try(var p=new PrivateMealPlan(this,"local-owner")){
+                var latest=p.load();
+                runOnUiThread(()->{
+                    if(!alive())return;
+                    if(latest.revision()!=shown.revision()){
+                        refresh(latest);status.setText("План изменился. Выберите строку снова.");return;
+                    }
+                    var row=latest.rows().get(index);
+                    // This is just a manual-entry convenience, never a plan-to-fact conversion.
+                    setResult(RESULT_OK,new android.content.Intent().putExtra(LABEL,row.label())
+                        .putExtra(UNIT,row.unit().name()));
+                    finish();
+                });
+            }catch(RuntimeException failure){runOnUiThread(()->{if(alive())load();});}
         });
     }
     private void change(int index,PrivateMealPlan.Row value) {
