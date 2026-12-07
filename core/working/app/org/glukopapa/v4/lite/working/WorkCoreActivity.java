@@ -68,6 +68,9 @@ public final class WorkCoreActivity extends Activity {
         button(panel,"Подробности записей",()->{
             if(owner.ready())startActivity(new Intent(this,WorkJournalDetailsActivity.class));
         });
+        if(WorkLedgerMode.V2)button(panel,"Журнал V2: поправки",()->{
+            if(owner.ready())WorkLedgerMode.openCorrections(this);
+        });
         var scroll=new android.widget.ScrollView(this);
         scroll.addView(panel);
         setContentView(scroll);

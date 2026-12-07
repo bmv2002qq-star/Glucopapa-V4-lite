@@ -26,7 +26,7 @@ import org.glukopapa.v4.lite.contract.FactIntent;
 import org.glukopapa.v4.lite.correction.CorrectionCodec;
 
 /** Unexported in a disposable native UI trial; never shipped with the ordinary CORE. */
-public final class WorkingV2DetailActivity extends Activity {
+public class WorkingV2DetailActivity extends Activity {
     static final String TRIAL="org.glukopapa.v4.lite.core.ledgerprobe", PROFILE="local-owner";
     private Journal store;
     private WorkingCorrectionPreview previews;
@@ -35,13 +35,16 @@ public final class WorkingV2DetailActivity extends Activity {
     private WorkingCorrectionProjection.Scope scope;
     private WorkingCorrectionProjection.View selected;
     private AlertDialog active;
+    private android.widget.Spinner picker;
+    private java.util.List<String> choices=List.of();
+    private String selectedId;
     TextView details, outcome;
     EditText amount;
     Button review;
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        if(!TRIAL.equals(getPackageName()) || !"ranchu".equals(android.os.Build.HARDWARE)
+        if(!allowedPackage() || !"ranchu".equals(android.os.Build.HARDWARE)
             || android.os.Build.VERSION.SDK_INT!=36){finish();return;}
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
@@ -50,6 +53,20 @@ public final class WorkingV2DetailActivity extends Activity {
             var bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             v.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return i;
         });
+        var title=new TextView(this);title.setText("Поправка подтверждённой записи");box.addView(title);
+        picker=new android.widget.Spinner(this);
+        picker.setContentDescription("Выбрать запись для поправки");picker.setSaveEnabled(false);
+        picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(android.widget.AdapterView<?> a,android.view.View v,int index,long id){
+                if(index>=0 && index<choices.size()){
+                    String next=choices.get(index);
+                    if(!java.util.Objects.equals(selectedId,next)&&amount!=null)amount.getText().clear();
+                    selectedId=next;showRecord();
+                }
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> a){}
+        });
+        box.addView(picker);
         details=new TextView(this);box.addView(details);
         amount=new EditText(this);amount.setHint("Уточнённая порция");
         amount.setContentDescription("Уточнённая порция");amount.setSaveEnabled(false);
@@ -73,12 +90,15 @@ public final class WorkingV2DetailActivity extends Activity {
         if(active!=null){active.dismiss();active=null;}
         if(amount!=null)amount.getText().clear();
         if(details!=null)details.setText("");
+        choices=List.of();if(picker!=null)picker.setAdapter(null);
         super.onPause();
     }
     @Override protected void onDestroy(){if(store!=null)store.close();super.onDestroy();}
 
+    protected boolean allowedPackage(){return TRIAL.equals(getPackageName());}
+    protected boolean activeOwner(){return true;} // isolated fixture; real module trial verifies stored owner readiness
     private String allowedProfile() {
-        if(isFinishing() || isDestroyed() || store==null)return null;
+        if(isFinishing() || isDestroyed() || store==null || !activeOwner())return null;
         try(var q=store.getReadableDatabase().rawQuery("SELECT profile_id FROM core_profile LIMIT 2",null)){
             return q.moveToFirst() && PROFILE.equals(q.getString(0)) && !q.moveToNext()?PROFILE:null;
         }catch(RuntimeException unavailable){return null;}
@@ -88,11 +108,29 @@ public final class WorkingV2DetailActivity extends Activity {
         if(views==null || details==null)return;
         review.setEnabled(false);amount.setEnabled(false);selected=null;
         scope=views.open(PROFILE);
-        if(scope==null){details.setText("Локальный журнал недоступен.");return;}
-        try(var q=store.getReadableDatabase().rawQuery("SELECT fact_id FROM core_fact WHERE profile_id=? ORDER BY revision LIMIT 1",new String[]{PROFILE})){
-            if(!q.moveToFirst()){details.setText("Записей нет.");return;}
-            selected=views.read(scope,q.getString(0));
+        if(scope==null){choices=List.of();picker.setAdapter(null);details.setText("Локальный журнал недоступен.");return;}
+        var ids=new java.util.ArrayList<String>();var labels=new java.util.ArrayList<String>();
+        try(var q=store.getReadableDatabase().rawQuery("SELECT fact_id,kind,revision FROM core_fact WHERE profile_id=? ORDER BY revision DESC LIMIT 24",new String[]{PROFILE})){
+            while(q.moveToNext()){
+                ids.add(q.getString(0));
+                labels.add(("MEAL".equals(q.getString(1))?"Еда":"Инъекция")+" · №"+q.getLong(2));
+            }
         }
+        choices=List.copyOf(ids);
+        if(choices.isEmpty()){picker.setAdapter(null);details.setText("Записей нет.");return;}
+        int idx=selectedId==null?-1:choices.indexOf(selectedId);
+        if(idx<0)idx=0;
+        selectedId=choices.get(idx);
+        var adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        picker.setAdapter(adapter);picker.setSelection(idx,false);
+        showRecord();
+    }
+
+    private void showRecord() {
+        review.setEnabled(false);amount.setEnabled(false);selected=null;
+        if(scope==null || selectedId==null || !choices.contains(selectedId)) return;
+        selected=views.read(scope,selectedId);
         if(selected.original()==null || !(selected.original().payload() instanceof WorkingFactPayload.MealFact first)
             || first.meal().items().size()!=1){details.setText("Подтверждённая порция недоступна.");return;}
         var original=first.meal().items().get(0);
@@ -134,7 +172,7 @@ public final class WorkingV2DetailActivity extends Activity {
         if(prepared.ticket()==null){outcome.setText("Предпросмотр устарел.");render();return;}
         var dialog=new AlertDialog.Builder(this).setTitle("Подтвердить исправление записи")
             .setMessage("Было: "+text(original)+". Станет: "+text(updated)+". Исходная запись останется в истории.")
-            .setNegativeButton("Отмена",(d,w)->outcome.setText("Поправка отменена."))
+            .setNegativeButton("Отмена",(d,w)->{amount.getText().clear();outcome.setText("Поправка отменена.");})
             .setPositiveButton("Сохранить поправку",null).create();
         active=dialog;
         dialog.setOnDismissListener(d->{prepared.ticket().close();active=null;});
