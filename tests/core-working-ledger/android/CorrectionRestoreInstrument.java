@@ -15,7 +15,8 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 import org.glukopapa.v4.lite.contract.FactIntent;
 import org.glukopapa.v4.lite.correction.CorrectionCodec;
 
-public final class CorrectionRestoreInstrument extends Instrumentation {
+public class CorrectionRestoreInstrument extends Instrumentation {
+    protected boolean rollbackProbe(){return false;}
     @Override public void onCreate(Bundle args){super.onCreate(args);start();}
     private static void check(boolean ok,String problem){if(!ok)throw new AssertionError(problem);}
     interface Try {void run()throws Exception;}
@@ -68,28 +69,56 @@ public final class CorrectionRestoreInstrument extends Instrumentation {
                 check(writer.confirmed(preview.prepare(secondRequest).ticket()).code()==WorkingCorrectionWriter.Code.SAVED,"Live correction advances");
                 reject(()->restore.confirmed(stale,pass),"Stale");
                 var ready=restore.prepare(clean,profile,pass);
-                var result=restore.confirmed(ready,pass);
-                stored=result.protectedOriginal();
-                check(result.epoch()==1 && result.facts()==2 && result.corrections()==1,"Applied V2 and advanced epoch");
-                reject(()->restore.confirmed(ready,pass),"Closed");
-                check(writer.lookup(firstRequest).code()==WorkingCorrectionWriter.Code.DENIED,"Old receipt epoch denied");
+                if(rollbackProbe()){
+                    // Fixture only: exact marker fires after old rows are gone and one archived correction is back.
+                    var marker="fixture_v2_receipt_after_replace";
+                    live.execSQL("CREATE TEMP TRIGGER gp4_restore_receipt_fault BEFORE INSERT ON main.core_correction_receipt "
+                        +"WHEN (SELECT count(*) FROM main.core_fact)=2 "
+                        +"AND (SELECT count(*) FROM main.core_correction_event)=1 "
+                        +"AND NOT EXISTS(SELECT 1 FROM main.core_correction_receipt) "
+                        +"BEGIN SELECT RAISE(ABORT,'"+marker+"'); END");
+                    try {
+                        restore.confirmed(ready,pass);
+                        throw new AssertionError("The receipt insert did not fail");
+                    } catch(IOException expected){
+                        check(expected.getCause()!=null && expected.getCause().getMessage().contains(marker),"Exact late SQLite failure");
+                    } finally {live.execSQL("DROP TRIGGER IF EXISTS temp.gp4_restore_receipt_fault");}
+                    reject(()->restore.confirmed(ready,pass),"Closed");
+                    var directory=c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2");
+                    try(var files=Files.list(directory)){
+                        var candidates=files.toList();
+                        check(candidates.size()==1,"Protected original exists");
+                        stored=candidates.get(0).getFileName().toString();
+                    }
+                } else {
+                    var result=restore.confirmed(ready,pass);
+                    stored=result.protectedOriginal();
+                    check(result.epoch()==1 && result.facts()==2 && result.corrections()==1,"Applied V2 and advanced epoch");
+                    reject(()->restore.confirmed(ready,pass),"Closed");
+                    check(writer.lookup(firstRequest).code()==WorkingCorrectionWriter.Code.DENIED,"Old receipt epoch denied");
+                }
             }
             try(var reopened=new CorrectionMigrationInstrument.Upgrade(c,false)){
                 var db=reopened.getWritableDatabase();
                 check(meal.factId().equals(value(db,"SELECT meal_fact_id FROM core_fact WHERE fact_id=?",shot.factId())),"Base link retained");
                 check(meal.digest().equals(value(db,"SELECT request_digest FROM core_fact WHERE fact_id=?",meal.factId())),"Base receipt retained");
                 check(CorrectionCodec.digest(firstRequest).equals(value(db,"SELECT digest FROM core_correction_receipt WHERE request_id=?","correction-one")),"Exact correction receipt");
-                check("1".equals(value(db,"SELECT count(*) FROM core_correction_receipt")),"Later receipt not imported");
+                check((rollbackProbe()?"2":"1").equals(value(db,"SELECT count(*) FROM core_correction_receipt")),"Expected receipt count");
+                if(rollbackProbe())check(CorrectionCodec.digest(secondRequest).equals(
+                    value(db,"SELECT digest FROM core_correction_receipt WHERE request_id=?","correction-two")),"Later receipt survives rollback");
                 var backup=new WorkingCorrectionArchive(c);
                 var live=backup.review(db,backup.create(db,profile,pass),profile,pass);
-                check(live.epoch()==1 && live.facts()==2 && live.corrections()==1,"Restored archive passes V2 validation");
+                check(live.epoch()==(rollbackProbe()?0:1) && live.facts()==2 && live.corrections()==(rollbackProbe()?2:1),
+                    "Open database matches expected epoch and exact archive validation");
                 var originalPath=c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2").resolve(stored);
                 var original=backup.review(db,Files.readAllBytes(originalPath),profile,pass);
                 check(original.epoch()==0 && original.facts()==2 && original.corrections()==2,"Protected original remains verifiable");
                 try{db.execSQL("DELETE FROM core_correction_receipt");throw new AssertionError("No protection");}
                 catch(android.database.sqlite.SQLiteConstraintException preserved){}
             }
-            out.putString("result","PASS");out.putString("detail","Confirmed isolated V2 replacement preserves base link and first correction receipt, protects prior V2, changes epoch, denies stale/closed/old lookup");
+            out.putString("result","PASS");out.putString("detail",rollbackProbe()
+                ?"Exact late V2 receipt failure rolled back base, correction history and epoch; both receipts and encrypted original remained valid"
+                :"Confirmed isolated V2 replacement preserves base link and first correction receipt, protects prior V2, changes epoch, denies stale/closed/old lookup");
             finish(Activity.RESULT_OK,out);
         }catch(Exception|AssertionError e){out.putString("result","FAIL");out.putString("reason",android.util.Log.getStackTraceString(e));finish(Activity.RESULT_CANCELED,out);}
         finally{Arrays.fill(pass,'\u0000');}
