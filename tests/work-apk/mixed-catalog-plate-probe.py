@@ -68,11 +68,13 @@ def main(folder):
         e.tap("m02","Состав тарелки")
         e.expect("m02","Укажите количество продукта из каталога перед добавлением в состав.")
         e.enter("m02","Поле количества","40")
+        # ADB injects input on the disposable emulator; keep the soft IME out of the dialog.
+        adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
         e.tap("m02","Состав тарелки")
         e.expect("m02","VolumeFixture · 40 мл · из каталога")
         e.tap("m02","Добавить продукт в состав")
-        e.enter("m02","Название в составе 2","ManualSide")
-        e.enter("m02","Съедено в составе 2","37")
+        for label,value in (("Название в составе 2","ManualSide"),("Съедено в составе 2","37")):
+            e.tap("m02",label);adb("shell","input","text",value);e.expect("m02",value)
         e.tap("m02","Единица состава 2");volume.case.select("Граммы")
         e.tap("m02","Внести состав")
         e.expect("m02","Состав тарелки: 2")
