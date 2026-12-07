@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 component="${2:-pair}"
 restore_probe="${WORK_RESTORE_UI_PROBE:-false}"
 [[ "$restore_probe" == false || "$restore_probe" == true ]]
+update_probe="${WORK_UPDATE_UI_PROBE:-false}"
+[[ "$update_probe" == false || "$update_probe" == true ]]
 case "$component" in
   core|m01|pair) ;;
   *) echo "Component must be core, m01 or pair" >&2; exit 2 ;;
@@ -39,8 +41,8 @@ m03_pin="${WORK_M03_SIGNER_SHA256:-}"
 [[ -z "$m03_pin" || "$m03_pin" =~ ^[0-9a-f]{64}$ ]]
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
   "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
-printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; }\n' \
-  "$restore_probe" > "$t/WorkBuildFeatures.java"
+printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; }\n' \
+  "$restore_probe" "$update_probe" > "$t/WorkBuildFeatures.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 

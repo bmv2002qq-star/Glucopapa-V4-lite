@@ -5,6 +5,9 @@
     <provider android:authorities="org.glukopapa.v4.lite.core.receipts"/>
   </queries>
   <application android:label="ГлюкоПапа · Инъекции" android:allowBackup="false">
+    <meta-data android:name="org.glukopapa.v4.lite.work.module" android:value="m03"/>
+    <meta-data android:name="org.glukopapa.v4.lite.work.apiMin" android:value="1"/>
+    <meta-data android:name="org.glukopapa.v4.lite.work.apiMax" android:value="1"/>
     <activity android:name="org.glukopapa.v4.lite.working.WorkInjectionEntryActivity" android:exported="true">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>

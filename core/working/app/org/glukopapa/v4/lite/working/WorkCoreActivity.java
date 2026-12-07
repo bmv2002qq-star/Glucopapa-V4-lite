@@ -55,6 +55,11 @@ public final class WorkCoreActivity extends Activity {
         injectionAccess=button(panel,"Разрешить предложения инъекций",()->toggleRecord(ConfirmedFactWriter.Role.M03));
         reviewButton=button(panel,"Проверить предложение",this::review);
         backup=button(panel,"Копия журнала",()->startActivity(new Intent(this,WorkBackupActivity.class)));
+        if(WorkBuildFeatures.UPDATE_UI) {
+            button(panel,"Проверить файл модуля",()->{
+                if(owner.ready())startActivity(new Intent(this,WorkModuleInspectionActivity.class));
+            });
+        }
         var scroll=new android.widget.ScrollView(this);
         scroll.addView(panel);
         setContentView(scroll);

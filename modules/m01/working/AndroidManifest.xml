@@ -3,6 +3,9 @@
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
     <queries><provider android:authorities="org.glukopapa.v4.lite.core.journal"/></queries>
     <application android:label="ГлюкоПапа · Журнал" android:allowBackup="false">
+    <meta-data android:name="org.glukopapa.v4.lite.work.module" android:value="m01"/>
+    <meta-data android:name="org.glukopapa.v4.lite.work.apiMin" android:value="1"/>
+    <meta-data android:name="org.glukopapa.v4.lite.work.apiMax" android:value="1"/>
         <activity android:name="org.glukopapa.v4.lite.m01.WorkJournalActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
