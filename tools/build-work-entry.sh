@@ -16,10 +16,16 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/classes" "$tmp/dex"
 printf 'package org.glukopapa.v4.lite.working; final class EntryCorePin { static final String SHA="%s"; }\n' \
   "$WORK_CORE_SIGNER_SHA256" > "$tmp/EntryCorePin.java"
+m02_sources=()
+if [[ "$role" == m02 ]]; then
+  m02_sources=(modules/m02/catalog/src/main/java/org/glukopapa/v4/lite/plate/ManualCatalog.java
+    modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java
+    modules/m02/working/catalog/org/glukopapa/v4/lite/plate/PrivateManualCatalog.java)
+fi
 "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$platform" -d "$tmp/classes" \
   contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
   core/working/java/org/glukopapa/v4/lite/working/WorkingFactPayload.java \
-  contracts/working/android/org/glukopapa/v4/lite/working/*.java \
+  contracts/working/android/org/glukopapa/v4/lite/working/*.java "${m02_sources[@]}" \
   modules/"$role"/working/app/org/glukopapa/v4/lite/working/*.java "$tmp/EntryCorePin.java"
 "$JAVA_HOME/bin/jar" cf "$tmp/client.jar" -C "$tmp/classes" .
 "$tools/d8" --release --min-api 34 --lib "$platform" --output "$tmp/dex" "$tmp/client.jar"

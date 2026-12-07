@@ -29,6 +29,20 @@ public abstract class WorkEntryActivity extends Activity {
     private boolean available,busy;
     protected abstract Kind kind();
     protected abstract String corePin();
+    protected void addModuleControls(LinearLayout container) {}
+    protected void moduleBusyChanged() {}
+    protected boolean sourceSelected() { return false; }
+    protected void clearSource() {}
+    protected FactCodec.Meal mealFrom(String name,BigDecimal quantity,int picked) {
+        var item=new FactCodec.MealLine("manual-row",name,"manual","v1",picked==1?FactCodec.Unit.G:FactCodec.Unit.ML,
+            quantity,new FactCodec.Nutrients(null,null,null,null));
+        return new FactCodec.Meal(java.util.List.of(item),null);
+    }
+    protected final boolean inputUnlocked() { return available && !busy && pending==null && !finishing(); }
+    protected final void setModuleMessage(String msg) { status.setText(msg); }
+    protected final void replaceNameAndUnit(String label,int selection) {
+        name.setText(label);unit.setSelection(selection);updateButtons();
+    }
     @Override public final void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -51,6 +65,7 @@ public abstract class WorkEntryActivity extends Activity {
             new String[]{"Выберите тип","Быстрый","Базальный"};
         var adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);unit.setAdapter(adapter);root.addView(unit);
+        addModuleControls(root);
         timeLabel=new TextView(this);timeLabel.setText("Укажите время факта.");root.addView(timeLabel);
         button(root,"Сейчас",()->setTime(Instant.now()));
         button(root,"Другое время",this::chooseTime);
@@ -79,7 +94,10 @@ public abstract class WorkEntryActivity extends Activity {
         send.setEnabled(available && !busy);check.setEnabled(available && !busy && pending!=null);
         forget.setEnabled(available && !busy && pending!=null);
         send.setText(pending==null?"Отправить на подтверждение":"Повторить тот же запрос");
-        name.setEnabled(pending==null && !busy);amount.setEnabled(pending==null && !busy);unit.setEnabled(pending==null && !busy);
+        name.setEnabled(pending==null && !busy && !sourceSelected());
+        amount.setEnabled(pending==null && !busy);
+        unit.setEnabled(pending==null && !busy && !sourceSelected());
+        moduleBusyChanged();
     }
     private void setTime(Instant when) {
         if(pending!=null || busy) return;
@@ -101,14 +119,10 @@ public abstract class WorkEntryActivity extends Activity {
     private Draft fromFields() {
         String n=name.getText().toString().trim(), number=amount.getText().toString().trim().replace(',','.');
         int picked=unit.getSelectedItemPosition();
-        if(n.isBlank() || n.length()>100 || !number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?") ||
+        if(n.isBlank() || n.length()>(sourceSelected()?120:100) || !number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?") ||
             picked<1 || at==null || at.isAfter(Instant.now())) throw new IllegalArgumentException("Missing fields");
         var value=new BigDecimal(number);
-        if(kind()==Kind.MEAL) {
-            var item=new FactCodec.MealLine("manual-row",n,"manual","v1",picked==1?FactCodec.Unit.G:FactCodec.Unit.ML,
-                value,new FactCodec.Nutrients(null,null,null,null));
-            return meal("local-owner",at,new FactCodec.Meal(java.util.List.of(item),null));
-        }
+        if(kind()==Kind.MEAL) return meal("local-owner",at,mealFrom(n,value,picked));
         return injection("local-owner",at,new FactCodec.Injection(n,picked==1?FactCodec.InsulinClass.RAPID:FactCodec.InsulinClass.BASAL,value,null));
     }
     private CoreEndpoint endpoint(String service) {
@@ -160,7 +174,7 @@ public abstract class WorkEntryActivity extends Activity {
                 executor.execute(()->{
                     drafts.clear();
                     runOnUiThread(()->{
-                        if(finishing())return;pending=null;name.setText("");amount.setText("");unit.setSelection(0);at=null;
+                        if(finishing())return;pending=null;clearSource();name.setText("");amount.setText("");unit.setSelection(0);at=null;
                         timeLabel.setText("Укажите время факта.");complete("Локальная попытка закрыта.");
                     });
                 });
