@@ -24,7 +24,7 @@ public final class WorkBackupActivity extends Activity {
     private static final int SAVE=71, OPEN=72, RESTORE=73, SAVE_ORIGINAL=74;
     private static final String FILE_NAME="Glucopapa-journal.gp4w";
     private final ExecutorService io=Executors.newSingleThreadExecutor();
-    private TextView status,archiveRange;
+    private TextView status,archiveRange,archiveComparison;
     private Button export,inspect,restore,original;
     private byte[] waitingExport;
     private AlertDialog passwordDialog,restoreDialog;
@@ -57,6 +57,7 @@ public final class WorkBackupActivity extends Activity {
         }
         status=new TextView(this);box.addView(status);
         archiveRange=new TextView(this);box.addView(archiveRange);
+        archiveComparison=new TextView(this);box.addView(archiveComparison);
         setContentView(box);box.requestApplyInsets();
         setState(owner.ready()?"Выберите действие.":"Сначала создайте локальный профиль.",false);
     }
@@ -76,7 +77,7 @@ public final class WorkBackupActivity extends Activity {
     private void openPicker(int request) {
         boolean save=request==SAVE || request==SAVE_ORIGINAL;
         if(!alive() || !owner.ready()) { wipePrepared();return; }
-        archiveRange.setText("");
+        clearArchiveDetails();
         var intent=new Intent(save?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(save?"application/octet-stream":"*/*");
@@ -176,27 +177,33 @@ public final class WorkBackupActivity extends Activity {
     private void previewDocument(Uri uri,char[] key) {
         if(!visible || !alive() || previewGeneration!=-1){Arrays.fill(key,'\u0000');return;}
         final long generation=visibleGeneration;
-        previewGeneration=generation;archiveRange.setText("");
+        previewGeneration=generation;clearArchiveDetails();
         setState("Проверяю копию без восстановления…",true);
         io.execute(()->{
-            byte[] data=null;String msg;String range="";
+            byte[] data=null;String msg;String range="",comparison="";
             try(var ledger=new CoreFactLedger(this)) {
                 data=read(uri);
-                var p=new WorkingLedgerBackup(this,ledger).preview(data,WorkingOwnerState.PROFILE,key);
+                var checked=new WorkingLedgerBackup(this,ledger).compare(data,WorkingOwnerState.PROFILE,key);
+                var p=checked.preview();
                 msg="Копия проверена. Еда: "+p.meals()+". Инъекции: "+p.injections()+". Текущий журнал не изменён.";
                 range=period(p);
+                var before=checked.comparison();
+                comparison=before==null?"Сравнение с текущим журналом недоступно.":
+                    "На момент проверки: совпадают "+before.same()+", только в копии "+before.onlyInArchive()
+                    +", только в журнале "+before.onlyInJournal()+", различаются "+before.different()+".";
             } catch(IOException | RuntimeException e) {
                 msg="Копия не подтверждена. Проверьте файл и фразу. Текущий журнал не изменён.";
             } finally {
                 Arrays.fill(key,'\u0000');if(data!=null)Arrays.fill(data,(byte)0);
             }
-            String note=msg,dates=range;
+            String note=msg,dates=range,delta=comparison;
             runOnUiThread(()->{
                 if(previewGeneration!=generation || visibleGeneration!=generation || !visible || !alive())return;
-                previewGeneration=-1;setState(note,false);archiveRange.setText(dates);
+                previewGeneration=-1;setState(note,false);archiveRange.setText(dates);archiveComparison.setText(delta);
             });
         });
     }
+    private void clearArchiveDetails(){archiveRange.setText("");archiveComparison.setText("");}
     private static String period(WorkingLedgerBackup.Preview archive){
         if(archive.oldest()==null || archive.latest()==null)return "В копии нет записей.";
         var fmt=java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(java.time.ZoneId.systemDefault());
@@ -330,7 +337,7 @@ public final class WorkBackupActivity extends Activity {
     @Override protected void onStop() {
         visible=false;
         ++visibleGeneration;
-        archiveRange.setText("");
+        clearArchiveDetails();
         if(previewGeneration!=-1){
             previewGeneration=-1;
             setState("Проверка копии прекращена при выходе с экрана.",false);

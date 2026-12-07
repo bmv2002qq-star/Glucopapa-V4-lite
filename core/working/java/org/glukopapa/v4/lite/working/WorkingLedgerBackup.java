@@ -46,7 +46,7 @@ final class WorkingLedgerBackup {
             try(var in=Files.newInputStream(raw)) { bytes=in.readNBytes(WorkingBackupEnvelope.MAX_PLAIN+1); }
             try {
                 if(bytes.length==0 || bytes.length>WorkingBackupEnvelope.MAX_PLAIN) throw new IOException("Copy size");
-                inspect(raw,owner,expected,null);
+                inspect(raw,owner,expected,null,0);
                 return WorkingBackupEnvelope.pack(bytes,passphrase);
             } finally { Arrays.fill(bytes,(byte)0); }
         } catch(android.database.sqlite.SQLiteException e) { throw new IOException("Could not create validated journal snapshot",e); }
@@ -63,28 +63,79 @@ final class WorkingLedgerBackup {
         return new Material(p,collected);
     }
 
+    record Comparison(long same,long onlyInArchive,long onlyInJournal,long different) {}
+    record CheckedComparison(Preview preview,Comparison comparison) {}
+    private static final int MAX_COMPARISON=5_000;
+
+    /** Counts exact record identities, never writes the journal, and returns no record details. */
+    CheckedComparison compare(byte[] packed,String owner,char[] phrase)throws IOException {
+        var start=ledger.head(owner);
+        var details=new ArrayList<ArchivedFact>();
+        try {
+            var preview=load(packed,owner,phrase,details,MAX_COMPARISON);
+            if(start==null || start.revision()>MAX_COMPARISON || preview.revision()>MAX_COMPARISON)
+                return new CheckedComparison(preview,null);
+            var remaining=new java.util.HashMap<String,ArchivedFact>();
+            for(var f:details)if(remaining.put(f.id(),f)!=null)return new CheckedComparison(preview,null);
+            var live=ledger.getWritableDatabase();live.beginTransactionNonExclusive();
+            try {
+                if(!start.equals(ledger.head(owner)))return new CheckedComparison(preview,null);
+                long same=0,onlyLive=0,different=0,count=0;
+                try(var rows=live.rawQuery("SELECT fact_id,owner,kind,request_id,request_digest,epoch,revision,"
+                    +"occurred_at_utc,confirmed_at_utc,meal_fact_id,payload FROM core_fact WHERE profile_id=? LIMIT ?",
+                    new String[]{owner,Integer.toString(MAX_COMPARISON+1)})){
+                    while(rows.moveToNext()){
+                        if(++count>MAX_COMPARISON)return new CheckedComparison(preview,null);
+                        var archived=remaining.remove(rows.getString(0));
+                        if(archived==null){onlyLive++;continue;}
+                        var raw=rows.getBlob(10);
+                        try {
+                            boolean exact=Objects.equals(archived.owner(),rows.getString(1))
+                                && Objects.equals(archived.kind(),rows.getString(2))
+                                && Objects.equals(archived.request(),rows.getString(3))
+                                && Objects.equals(archived.digest(),rows.getString(4))
+                                && archived.epoch()==rows.getLong(5) && archived.revision()==rows.getLong(6)
+                                && Objects.equals(archived.occurred(),rows.getString(7))
+                                && Objects.equals(archived.confirmed(),rows.getString(8))
+                                && Objects.equals(archived.linked(),rows.getString(9))
+                                && raw!=null && java.security.MessageDigest.isEqual(archived.payload(),raw);
+                            if(exact)same++;else different++;
+                        } finally {if(raw!=null)Arrays.fill(raw,(byte)0);}
+                    }
+                }
+                return new CheckedComparison(preview,count!=start.revision()?null:
+                    new Comparison(same,remaining.size(),onlyLive,different));
+            } finally {live.endTransaction();}
+        } finally {for(var f:details)Arrays.fill(f.payload(),(byte)0);}
+    }
+
     private Preview load(byte[] packed,String owner,char[] passphrase,List<ArchivedFact> collected) throws IOException {
-        synchronized(WorkingBackupStage.LOCK) {
+        return load(packed,owner,passphrase,collected,Integer.MAX_VALUE);
+    }
+
+    private Preview load(byte[] packed,String owner,char[] passphrase,List<ArchivedFact> collected,int maxCollected)
+            throws IOException {
+        synchronized(WorkingBackupStage.LOCK){
             WorkingBackupStage.discardAbandoned(privateDir);
-            return loadExclusive(packed,owner,passphrase,collected);
+            return loadExclusive(packed,owner,passphrase,collected,maxCollected);
         }
     }
 
-    private Preview loadExclusive(byte[] packed,String owner,char[] passphrase,List<ArchivedFact> collected) throws IOException {
+    private Preview loadExclusive(byte[] packed,String owner,char[] passphrase,List<ArchivedFact> collected,int maxCollected) throws IOException {
         checkedProfile(owner);
         byte[] data=WorkingBackupEnvelope.unpack(packed,passphrase);
         Path raw=null;
         try {
             raw=Files.createTempFile(privateDir,"preview-",".sqlite");
             Files.write(raw,data);
-            return inspect(raw,owner,schema(ledger.getReadableDatabase()),collected);
+            return inspect(raw,owner,schema(ledger.getReadableDatabase()),collected,maxCollected);
         } finally {
             Arrays.fill(data,(byte)0);
             if(raw!=null) cleanup(raw);
         }
     }
 
-    private static Preview inspect(Path file,String owner,List<String> expect,List<ArchivedFact> collected) throws IOException {
+    private static Preview inspect(Path file,String owner,List<String> expect,List<ArchivedFact> collected,int maxCollected) throws IOException {
         try(var db=SQLiteDatabase.openDatabase(file.toString(),null,
                 SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
             if(db.getVersion()!=1 || !schema(db).equals(expect)) throw new IOException("Unsupported journal schema");
@@ -129,7 +180,7 @@ final class WorkingLedgerBackup {
                     if(latest==null || occurred.isAfter(latest))latest=occurred;
                     String receipt=c.getString(9);
                     if(!CoreFactLedger.digest(cmd).equals(receipt)) throw new IOException("Receipt digest mismatch");
-                    if(collected!=null) collected.add(new ArchivedFact(id,role,kind.name(),request,receipt,c.getLong(1),
+                    if(collected!=null && revision<=maxCollected) collected.add(new ArchivedFact(id,role,kind.name(),request,receipt,c.getLong(1),
                         total,c.getString(5),c.getString(6),link,raw));
                 }
             }
