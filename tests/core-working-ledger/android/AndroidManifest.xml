@@ -22,4 +22,6 @@
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
     <instrumentation android:name="org.glukopapa.v4.lite.working.LedgerRestoreInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
+    <instrumentation android:name="org.glukopapa.v4.lite.working.LedgerRollbackInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
 </manifest>
