@@ -87,11 +87,14 @@ if [[ "$component" != m01 ]]; then
     sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.internalLedgerV2" android:value="true"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkCoreV2FilesActivity" android:exported="false"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkCoreV2DetailsActivity" android:exported="false"/>' \
+      -e '/<\/application>/i\        <provider android:name="org.glukopapa.v4.lite.working.WorkBoundAttemptProvider" android:authorities="org.glukopapa.v4.lite.core.attempts" android:exported="true" android:grantUriPermissions="false"/>' \
       core/working/AndroidManifest.xml > "$core_manifest"
     core_assets="$t/ledger-v2-assets"
     mkdir "$core_assets"
     cp core/working/assets/* core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$core_assets/"
-    trial_sources=(core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java
+    trial_sources=(core/attempt/src/main/java/org/glukopapa/v4/lite/attempt/WorkAttemptBinding.java
+      core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java
+      core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java
       core/working/correction/org/glukopapa/v4/lite/working/*.java "$t/WorkCoreV2FilesActivity.java" "$t/WorkCoreV2DetailsActivity.java")
     cat > "$t/WorkCoreV2FilesActivity.java" <<'JAVA'
 package org.glukopapa.v4.lite.working;

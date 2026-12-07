@@ -1,0 +1,66 @@
+name: V4 Lite CORE bound attempt port
+on:
+  push:
+    branches: [work/dot-v4-work-v2-attempt-port]
+    paths:
+      - 'core/working/**'
+      - 'modules/m01/working/**'
+      - 'tests/work-apk/**'
+      - 'tools/build-work-pair.sh'
+      - '.github/workflows/v4-work-v2-core-roundtrip.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'build-tools;34.0.0' 'platform-tools' 'emulator'
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+      - name: Build normal modules and separately signed trial upgrade
+        run: bash tests/work-apk/build-entry-probe.sh artifacts core-v2
+      - name: Confirm provider appears only in the isolated APK
+        run: |
+          set -euo pipefail
+          dump="$ANDROID_HOME/build-tools/34.0.0/aapt2"
+          "$dump" dump xmltree artifacts/core.apk --file AndroidManifest.xml > ordinary.xml
+          "$dump" dump xmltree artifacts/v2/core.apk --file AndroidManifest.xml > trial.xml
+          if grep -q 'org.glukopapa.v4.lite.core.attempts' ordinary.xml; then exit 1; fi
+          grep -q 'org.glukopapa.v4.lite.core.attempts' trial.xml
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 16 CORE V2 attempt provider rejects an untrusted caller
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash -o pipefail -c 'python3 tests/work-apk/bound-attempt-port-probe.py artifacts 2>&1 | tee artifacts/bound-attempt-port.txt'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v4-work-v2-attempt-port-api36-evidence
+          path: artifacts/bound-attempt-port.txt
+          if-no-files-found: error

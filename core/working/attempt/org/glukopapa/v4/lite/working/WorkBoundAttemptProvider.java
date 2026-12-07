@@ -1,0 +1,138 @@
+package org.glukopapa.v4.lite.working;
+
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteException;
+import android.net.Uri;
+import android.os.BadParcelableException;
+import android.os.Bundle;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.Set;
+import java.util.UUID;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import org.glukopapa.v4.lite.attempt.WorkAttemptBinding;
+import static org.glukopapa.v4.lite.working.WorkingFactIntake.Operation;
+
+/** Separate Android-16 trial port. It cannot commit a fact or promote an older draft. */
+public final class WorkBoundAttemptProvider extends ContentProvider {
+    private static final String ALIAS="gp4-v2-trial-attempt-hmac-v1";
+    private static final Set<String> DRAFT=Set.of("profile","kind","occurred","fact");
+    private static final Set<String> OFFER=Set.of("profile","kind","occurred","fact","request","draftDigest","proof");
+    private static final Set<String> LOOKUP=Set.of("profile","request","draftDigest","proof");
+    @Override public boolean onCreate() {
+        return WorkLedgerMode.V2 && "org.glukopapa.v4.lite.core".equals(getContext().getPackageName());
+    }
+    @Override public Bundle call(String method,String arg,Bundle input) {
+        if(!WorkLedgerMode.V2 || method==null || arg!=null || input==null || !Set.of("issue.v2","offer.v2","lookup.v2").contains(method))
+            return code("DENIED");
+        var stage=WorkFactStageProvider.boundTrialService();
+        if(stage==null)return code("UNAVAILABLE");
+        try {
+            String profile=input.getString("profile");
+            if(!WorkingOwnerState.PROFILE.equals(profile))return code("DENIED");
+            // Always use the true caller. Restored history cannot confer new identity or a grant.
+            synchronized(WorkingOwnerState.RECORD_GRANTS_LOCK) {
+                if("lookup.v2".equals(method)){
+                    var lease=receiptScope(stage,profile);
+                    if(lease==null)return code("DENIED");
+                    if(!input.keySet().equals(LOOKUP))return code("INVALID");
+                    var proof=proof(input);
+                    var binding=binding(false);
+                    if(binding==null || !binding.accepts(authority(lease),proof,proof.draftDigest()))return code("RESTART");
+                    var intake=new WorkingFactIntake((op,p,v)->{
+                        var current=receiptScope(stage,p);
+                        return lease.equals(current)?current:null;
+                    },stage.boundTrialWriter(),Instant::now);
+                    var result=intake.receipt(profile,1,proof.requestId().toString());
+                    var reply=code(result.code().name());
+                    if(result.code()==WorkingFactIntake.Code.OK){
+                        reply.putString("id",result.id());reply.putLong("revision",result.revision());reply.putString("digest",result.digest());
+                    }
+                    return reply;
+                }
+                String kind=input.getString("kind");
+                var op="MEAL".equals(kind)?Operation.COMMIT_MEAL:"INJECTION".equals(kind)?Operation.COMMIT_INJECTION:null;
+                if(op==null)return code("INVALID");
+                var auth=AndroidWorkingCaller.captureForFactReview(getContext(),stage.registry(),stage.boundTrialOwner(),op,profile,1);
+                if(auth==null)return code("DENIED");
+                var lease=auth.authorize(op,profile,1);
+                if(lease==null)return code("DENIED");
+                boolean fresh="issue.v2".equals(method);
+                if(!input.keySet().equals(fresh?DRAFT:OFFER))return code("INVALID");
+                String time=input.getString("occurred");byte[] bytes=input.getByteArray("fact");
+                if(time==null || time.length()>30 || bytes==null || bytes.length>131_072)return code("INVALID");
+                var when=Instant.parse(time);
+                if(!when.toString().equals(time) || when.isAfter(Instant.now()))return code("INVALID");
+                var decoded=WorkingFactPayload.decode(bytes);
+                if((op==Operation.COMMIT_MEAL)!=(decoded instanceof WorkingFactPayload.MealFact))return code("INVALID");
+                // Exact bounded bytes, never a client-supplied digest on issue or offer.
+                String digest=digest(profile,kind,time,bytes);
+                var binding=binding(fresh);
+                if(fresh){
+                    var issued=binding.issue(authority(lease),digest);
+                    var reply=code("ISSUED");
+                    reply.putString("request",issued.requestId().toString());
+                    reply.putString("draftDigest",issued.draftDigest());reply.putString("proof",issued.tag());
+                    return reply;
+                }
+                var proof=proof(input);
+                if(binding==null || !binding.accepts(authority(lease),proof,digest))return code("RESTART");
+                return code(stage.inbox().stageAccepted(auth,op,profile,1,proof.requestId().toString(),when,bytes).name());
+            }
+        }catch(BadParcelableException|DateTimeException|IllegalArgumentException e){return code("INVALID");}
+        catch(GeneralSecurityException|IOException|SQLiteException|java.security.ProviderException e){return code("UNAVAILABLE");}
+    }
+    private WorkingFactIntake.Lease receiptScope(WorkFactStageProvider stage,String profile){
+        return AndroidWorkingCaller.lookupScope(getContext(),stage.registry(),stage.boundTrialOwner(),profile,1);
+    }
+    private static WorkAttemptBinding.Authority authority(WorkingFactIntake.Lease l) {
+        var role=l.role()==ConfirmedFactWriter.Role.M02?WorkAttemptBinding.Role.MEAL:WorkAttemptBinding.Role.INJECTION;
+        return new WorkAttemptBinding.Authority(l.profile(),role,l.uid(),WorkFactStageProvider.pinned(l.role()),l.grant(),l.epoch());
+    }
+    private static WorkAttemptBinding.Proof proof(Bundle b){
+        String id=b.getString("request");
+        if(id==null||id.length()!=36)throw new IllegalArgumentException("Attempt ID required");
+        UUID parsed=UUID.fromString(id);
+        if(!parsed.toString().equals(id))throw new IllegalArgumentException("Invalid attempt ID");
+        return new WorkAttemptBinding.Proof(parsed,b.getString("draftDigest"),b.getString("proof"));
+    }
+    static String digest(String profile,String kind,String time,byte[] payload) throws IOException,GeneralSecurityException {
+        var buffer=new ByteArrayOutputStream();
+        try(var out=new DataOutputStream(buffer)){
+            out.writeUTF("GP4:DRAFT:2");out.writeUTF(profile);out.writeUTF(kind);out.writeUTF(time);
+            out.writeInt(payload.length);out.write(payload);
+        }
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(buffer.toByteArray()));
+    }
+    private static WorkAttemptBinding binding(boolean issue) throws IOException,GeneralSecurityException {
+        var store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
+        var found=store.getKey(ALIAS,null);
+        if(found==null){
+            if(!issue)return null;
+            var generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256,"AndroidKeyStore");
+            generator.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
+                .setKeySize(256).setDigests(KeyProperties.DIGEST_SHA256).build());
+            found=generator.generateKey();
+        }
+        if(!(found instanceof SecretKey key))throw new GeneralSecurityException("Attempt key unavailable");
+        return new WorkAttemptBinding(key);
+    }
+    private static Bundle code(String status){var reply=new Bundle();reply.putString("code",status);return reply;}
+    @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){throw new UnsupportedOperationException();}
+    @Override public Uri insert(Uri u,ContentValues v){throw new UnsupportedOperationException();}
+    @Override public int delete(Uri u,String s,String[] a){throw new UnsupportedOperationException();}
+    @Override public int update(Uri u,ContentValues v,String s,String[] a){throw new UnsupportedOperationException();}
+    @Override public String getType(Uri u){return null;}
+}

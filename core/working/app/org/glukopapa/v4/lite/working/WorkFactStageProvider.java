@@ -51,7 +51,16 @@ public final class WorkFactStageProvider extends WorkingFactProposalProvider {
                 WorkingOwnerState.PROFILE,Set.of(meal?Port.SUBMIT_MEAL_FACT:Port.SUBMIT_INJECTION_FACT,Port.LOOKUP_RECEIPT));
         };
     }
-    @Override DeferredFactAuthorization.OwnerState ownerState() {
+    static WorkFactStageProvider boundTrialService() {return WorkLedgerMode.V2?local:null;}
+    ConfirmedFactWriter boundTrialWriter() {
+        if(!WorkLedgerMode.V2)throw new IllegalStateException("Trial only");
+        return new ConfirmedFactWriter(ledger);
+    }
+    DeferredFactAuthorization.OwnerState boundTrialOwner() {
+        return WorkLedgerMode.V2?ownerScope(true):role->null;
+    }
+    @Override DeferredFactAuthorization.OwnerState ownerState() {return ownerScope(false);}
+    private DeferredFactAuthorization.OwnerState ownerScope(boolean boundTrial) {
         return role->{
             long grant=owner.recordGrant(role);
             if(grant==0 || pinned(role).isEmpty()) return null;
@@ -60,7 +69,7 @@ public final class WorkFactStageProvider extends WorkingFactProposalProvider {
                 // The current companion protocol has no durable request epoch. In the trial,
                 // do not let a pending request (even one absent from the restored archive)
                 // silently acquire a new epoch. The separate journal read port is unaffected.
-                if(head==null || (WorkLedgerMode.V2 && head.epoch()!=0))return null;
+                if(head==null || (WorkLedgerMode.V2 && !boundTrial && head.epoch()!=0))return null;
                 return new DeferredFactAuthorization.Active(WorkingOwnerState.PROFILE,head.epoch(),grant);
             } catch(android.database.sqlite.SQLiteException error) { return null; }
         };
