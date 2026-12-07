@@ -13,6 +13,8 @@ jobs:
   diagnostic:
     runs-on: ubuntu-24.04
     timeout-minutes: 23
+    env:
+      V4_CORRECTION_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: mixed correction (WORK-156)') && 'mixed' || 'journal' }}"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -33,22 +35,32 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
       - name: Check test syntax
-        run: python3 -m py_compile tests/work-apk/effective-v2-journal-probe.py
-      - name: Build normal modules and separately signed trial upgrade
-        run: bash tests/work-apk/build-entry-probe.sh artifacts core-v2
+        run: |
+          if [[ "$V4_CORRECTION_MODE" == mixed ]]; then
+            python3 -m py_compile tests/work-apk/mixed-plate-correction-probe.py
+          else
+            python3 -m py_compile tests/work-apk/effective-v2-journal-probe.py
+          fi
+      - name: Build exact modules for the selected journal scenario
+        run: |
+          if [[ "$V4_CORRECTION_MODE" == mixed ]]; then
+            bash tests/work-apk/build-entry-probe.sh artifacts functional
+          else
+            bash tests/work-apk/build-entry-probe.sh artifacts core-v2
+          fi
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 effective meal and injection in owner journal details
+      - name: Android 16 selected correction in owner journal details
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/effective-v2-journal-probe.py artifacts 2>&1 | tee artifacts/effective-v2-journal.txt'
+          script: bash -o pipefail -c 'if [[ "$V4_CORRECTION_MODE" == mixed ]]; then python3 tests/work-apk/mixed-plate-correction-probe.py artifacts; else python3 tests/work-apk/effective-v2-journal-probe.py artifacts; fi 2>&1 | tee artifacts/effective-v2-journal.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
