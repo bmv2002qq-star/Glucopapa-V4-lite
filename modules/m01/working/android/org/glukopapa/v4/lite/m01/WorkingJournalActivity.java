@@ -9,6 +9,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -68,9 +69,9 @@ public abstract class WorkingJournalActivity extends Activity {
         });
         heading=new TextView(this); heading.setTextSize(22); layout.addView(heading);
         var nav=new LinearLayout(this); layout.addView(nav);
-        button(nav,"Предыдущий день",()->{day=day.minusDays(1);load(false);});
+        button(nav,"Предыдущий день",()->stepDay(-1));
         button(nav,"Дата",this::chooseDay);
-        nextDay=button(nav,"Следующий день",()->selectDay(day.plusDays(1)));
+        nextDay=button(nav,"Следующий день",()->stepDay(1));
         for(int i=0;i<nav.getChildCount();i++)nav.getChildAt(i).setLayoutParams(
             new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         var windows=new LinearLayout(this);layout.addView(windows);
@@ -84,7 +85,7 @@ public abstract class WorkingJournalActivity extends Activity {
         for(var b:typeButtons)b.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         showSelectedFilter();
         var quick=new LinearLayout(this);layout.addView(quick);
-        today=button(quick,"Сегодня",()->selectDay(LocalDate.now(zone)));
+        today=button(quick,"Сегодня",()->selectDay(LocalDate.now(displayZone())));
         button(quick,"Обновить",()->load(false));
         status=new TextView(this); status.setTag("journal-status"); layout.addView(status);
         totals=new TextView(this);totals.setTag("journal-totals");layout.addView(totals);
@@ -101,12 +102,32 @@ public abstract class WorkingJournalActivity extends Activity {
         var b=new Button(this); b.setText(title); b.setOnClickListener(v->action.run()); parent.addView(b); return b;
     }
 
+    private boolean refreshZone(Instant now) {
+        ZoneId current=displayZone();
+        if(zone.equals(current))return false;
+        day=JournalLocalDay.onZoneChange(day,zone,current,now);
+        zone=current;
+        return true;
+    }
+    private void stepDay(int offset) {
+        if(!visible)return;
+        boolean changed=refreshZone(Instant.now());
+        var requested=day.plusDays(offset);
+        if(!requested.isAfter(LocalDate.now(zone))) { day=requested;load(false); }
+        else if(changed)load(false);
+    }
     private void selectDay(LocalDate date) {
-        if(!visible || date.isAfter(LocalDate.now(zone)))return;
+        if(!visible)return;
+        boolean changed=refreshZone(Instant.now());
+        if(date.isAfter(LocalDate.now(zone))){
+            if(changed)load(false);
+            return;
+        }
         day=date;load(false);
     }
     private void chooseDay() {
         if(!visible || calendar!=null)return;
+        if(refreshZone(Instant.now()))load(false);
         var dialog=new DatePickerDialog(this,(p,y,m,d)->selectDay(LocalDate.of(y,m+1,d)),
             day.getYear(),day.getMonthValue()-1,day.getDayOfMonth());
         dialog.getDatePicker().setMaxDate(LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()-1);
@@ -145,8 +166,11 @@ public abstract class WorkingJournalActivity extends Activity {
     @Override protected final void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
 
     private void load(boolean append) {
-        if (!visible || (append && (busy || cursor==null))) return;
-        var current=LocalDate.now(zone);
+        if (!visible) return;
+        Instant now=Instant.now();
+        if(refreshZone(now))append=false; // Never use a page token for the old time window.
+        if(append && (busy || cursor==null))return;
+        var current=now.atZone(zone).toLocalDate();
         if(day.isAfter(current)){day=current;append=false;}
         nextDay.setEnabled(day.isBefore(current));today.setEnabled(day.isBefore(current));
         long request=++generation;
@@ -154,15 +178,15 @@ public abstract class WorkingJournalActivity extends Activity {
         if(!append || !java.util.Objects.equals(displayed,paired))clearPages();
         displayed=paired;
         more.setEnabled(false);
-        var first=day.minusDays(period-1L);
-        heading.setText(period==1?"Журнал · "+day:"Журнал · "+first+" – "+day);
+        var window=JournalLocalDay.window(day,period,zone);
+        heading.setText(period==1?"Журнал · "+day:"Журнал · "+window.first()+" – "+day);
         if(paired==null) {
             clearPages(); busy=false;
             status.setText("Журнал не подключён к CORE.");
             return;
         }
-        var start=first.atStartOfDay(zone).toInstant();
-        var end=day.plusDays(1).atStartOfDay(zone).toInstant();
+        var start=window.start();
+        var end=window.end();
         var token=cursor;
         if (!start.isBefore(end)) { busy=false; status.setText("Этот период недоступен в выбранном часовом поясе."); return; }
         busy=true;
@@ -171,6 +195,7 @@ public abstract class WorkingJournalActivity extends Activity {
             var page=WorkingJournalClient.read(this,paired.core(),paired.profile(),start,end,pageSize(),token);
             runOnUiThread(()->{
                 if(!visible || isFinishing() || request!=generation) return;
+                if(!zone.equals(displayZone())) { load(false);return; }
                 if(!paired.equals(pairing())) {
                     clearPages(); busy=false;
                     status.setText("Профиль изменился. Обновите журнал."); return;
