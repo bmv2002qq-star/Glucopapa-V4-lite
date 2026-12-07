@@ -49,11 +49,14 @@ def main(path):
             }
             if not required.issubset(lines):
                 raise AssertionError("Missing real authority and exact DENIED evidence for " + role)
-        ui.launch(ui.CORE_ACTIVITY)
-        ui.node(ui.CORE, "Доступ к журналу разрешён.")
-        ui.click(ui.CORE, "Открыть журнал")
+        # Restart the actual trusted UI, rather than depending on the CORE task
+        # being brought to the foreground by am after three instrumentation runs.
+        adb("shell", "wm", "dismiss-keyguard", check=False)
+        adb("shell", "input", "keyevent", "82")
+        adb("shell", "am", "force-stop", ui.M01)
+        ui.launch(ui.M01_ACTIVITY)
         ui.node(ui.M01, "Нет записей за этот день.")
-        print("PASS WORK keeps its read grant and empty journal after all three denials", flush=True)
+        print("PASS a freshly started WORK M01 still reads the empty journal after all three denials", flush=True)
     finally:
         adb("shell", "rm", "-f", ui.DUMP, check=False)
         for pkg in reversed(installed):

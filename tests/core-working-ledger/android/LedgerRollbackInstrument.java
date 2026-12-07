@@ -11,7 +11,9 @@ import java.util.Arrays;
 import java.util.List;
 import org.glukopapa.v4.lite.contract.FactCodec;
 
-public final class LedgerRollbackInstrument extends Instrumentation {
+public class LedgerRollbackInstrument extends Instrumentation {
+    protected boolean lateReceipt() { return false; }
+    private static final String LATE="qa_late_receipt_refusal";
     private static final String BLOCK="fixture_rollback_after_delete";
     @Override public void onCreate(Bundle args){super.onCreate(args);start();}
     private static void check(boolean ok,String phase) {if(!ok)throw new AssertionError(phase);}
@@ -53,17 +55,30 @@ public final class LedgerRollbackInstrument extends Instrumentation {
                 var restore=new WorkingLedgerRestore(c,ledger);
                 try(var review=restore.prepare(selected,p,phrase)){
                     var db=ledger.getWritableDatabase();
-                    db.execSQL("CREATE TEMP TRIGGER gp4_fixture_fault BEFORE INSERT ON main.core_fact "
-                        +"WHEN (SELECT count(*) FROM main.core_fact)=0 "
-                        +"BEGIN SELECT RAISE(ABORT,'"+BLOCK+"'); END");
+                    if(lateReceipt()) {
+                        db.execSQL("CREATE TEMP TABLE gp4_fixture_receipt(epoch INTEGER NOT NULL CONSTRAINT "+LATE+" CHECK(epoch<0))");
+                        db.execSQL("CREATE TEMP TRIGGER gp4_fixture_fault AFTER UPDATE OF epoch ON main.core_profile "
+                            +"WHEN NEW.epoch>OLD.epoch AND (SELECT count(*) FROM main.core_fact)=2 "
+                            +"BEGIN INSERT INTO gp4_fixture_receipt VALUES(NEW.epoch); END");
+                    } else {
+                        db.execSQL("CREATE TEMP TRIGGER gp4_fixture_fault BEFORE INSERT ON main.core_fact "
+                            +"WHEN (SELECT count(*) FROM main.core_fact)=0 "
+                            +"BEGIN SELECT RAISE(ABORT,'"+BLOCK+"'); END");
+                    }
                     try{
                         restore.confirm(review,phrase);
                         throw new AssertionError("Restore did not roll back");
                     }catch(IOException denied){
                         var cause=denied.getCause();
-                        check(cause!=null && cause.getMessage()!=null && cause.getMessage().contains(BLOCK),
-                              "Fault must be after deletion, not before");
-                    }finally{db.execSQL("DROP TRIGGER IF EXISTS temp.gp4_fixture_fault");}
+                        check(cause!=null && cause.getMessage()!=null && cause.getMessage().contains(lateReceipt()?LATE:BLOCK),
+                              "Expected exact failure after the old records were removed");
+                        if(lateReceipt()) try(var rows=db.rawQuery("SELECT count(*) FROM temp.gp4_fixture_receipt",null)) {
+                            check(rows.moveToFirst() && rows.getCount()==1 && rows.getLong(0)==0,"No late receipt committed");
+                        }
+                    }finally{
+                        db.execSQL("DROP TRIGGER IF EXISTS temp.gp4_fixture_fault");
+                        if(lateReceipt())db.execSQL("DROP TABLE IF EXISTS temp.gp4_fixture_receipt");
+                    }
                 }
             }
             try(var reopened=new CoreFactLedger(c)){
@@ -73,7 +88,9 @@ public final class LedgerRollbackInstrument extends Instrumentation {
                 facts(before,backup.material(restore.verifiedOriginal(p,phrase),p,phrase));
             }
             out.putString("result","PASS");
-            out.putString("detail","SQLite fault after delete aborted transaction; fresh connection retained exact linked facts and epoch; encrypted original validated");
+            out.putString("detail",lateReceipt()?
+                "Late receipt constraint rolled back replaced facts and epoch; original retained; no receipt committed":
+                "SQLite fault after delete aborted transaction; fresh connection retained exact linked facts and epoch; encrypted original validated");
             finish(Activity.RESULT_OK,out);
         }catch(Exception|AssertionError e){
             out.putString("result","FAIL");out.putString("reason",android.util.Log.getStackTraceString(e));
