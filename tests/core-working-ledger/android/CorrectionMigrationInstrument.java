@@ -20,7 +20,7 @@ public final class CorrectionMigrationInstrument extends Instrumentation {
     private static String scalar(SQLiteDatabase db,String sql,String... args) {
         try(var cursor=db.rawQuery(sql,args)){check(cursor.moveToFirst(),"No row");return cursor.getString(0);}
     }
-    private static final class Upgrade extends SQLiteOpenHelper {
+    static final class Upgrade extends SQLiteOpenHelper {
         private final Context c;private final boolean inject;
         Upgrade(Context c,boolean inject){super(c,CoreFactLedger.DB,null,2);this.c=c;this.inject=inject;}
         @Override public void onConfigure(SQLiteDatabase d){d.setForeignKeyConstraintsEnabled(true);}
