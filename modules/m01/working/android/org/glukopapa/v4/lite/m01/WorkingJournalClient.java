@@ -1,6 +1,9 @@
 package org.glukopapa.v4.lite.m01;
 
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -98,6 +101,28 @@ final class WorkingJournalClient {
                 missing[0],missing[1],missing[2],missing[3]);
         } catch (IllegalArgumentException | ClassCastException | android.os.BadParcelableException e) {
             return null;
+        }
+    }
+
+    static boolean isWorkCore(Endpoint endpoint) {
+        return endpoint!=null && "org.glukopapa.v4.lite.core".equals(endpoint.packageName());
+    }
+
+    static boolean openCoreHome(Context context,Endpoint target) {
+        if (!isWorkCore(target)) return false;
+        var component=new ComponentName(target.packageName(),"org.glukopapa.v4.lite.working.WorkCoreActivity");
+        var pm=context.getPackageManager();
+        try {
+            if (!trusted(pm,target)) return false;
+            var screen=pm.getActivityInfo(component,PackageManager.ComponentInfoFlags.of(0));
+            if (!component.getPackageName().equals(screen.packageName) || !component.getClassName().equals(screen.name)
+                || !screen.enabled || !screen.exported || screen.targetActivity!=null || screen.applicationInfo==null || !screen.applicationInfo.enabled
+                || !trusted(pm,target)) return false;
+            // Home navigation only: no profile, fact, permissions, or other extras.
+            context.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(component));
+            return true;
+        } catch (PackageManager.NameNotFoundException | ActivityNotFoundException | SecurityException ex) {
+            return false;
         }
     }
 

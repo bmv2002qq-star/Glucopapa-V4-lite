@@ -64,7 +64,9 @@ public abstract class WorkingJournalActivity extends Activity {
     private LinearLayout rows;
     private ScrollView scroll;
     private TextView heading,status,totals,nutrition;
-    private Button more,nextDay,today;
+    private Button more,nextDay,today,coreHome;
+    private boolean resumed;
+    private long coreNavigationEpoch;
     private DatePickerDialog calendar;
     private final Button[] typeButtons=new Button[3];
     private enum TypeFilter { ALL, MEAL, INJECTION }
@@ -132,6 +134,8 @@ public abstract class WorkingJournalActivity extends Activity {
         scroll=new ScrollView(this);
         rows=new LinearLayout(this); rows.setTag("journal-rows"); rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows); layout.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        coreHome=button(layout,"Открыть CORE",this::openCore);
+        updateCoreHome();
         more=button(layout,"Следующая страница",()->load(true)); more.setTag("journal-more");
         setContentView(layout);
         layout.requestApplyInsets();
@@ -197,6 +201,12 @@ public abstract class WorkingJournalActivity extends Activity {
     @Override protected final void onStart() {
         super.onStart();visible=true;nutritionFocus.start(hasWindowFocus());load(false);
     }
+    @Override protected final void onResume() {
+        super.onResume(); resumed=true; updateCoreHome();
+    }
+    @Override protected final void onPause() {
+        resumed=false; coreNavigationEpoch++; updateCoreHome(); super.onPause();
+    }
     @Override public final void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (!visible) return;
@@ -208,6 +218,7 @@ public abstract class WorkingJournalActivity extends Activity {
             // Never attach a newly read aggregate to pages from the previous focused snapshot.
             load(false);
         }
+        updateCoreHome();
     }
     @Override protected final void onStop() {
         visible=false;
@@ -246,6 +257,7 @@ public abstract class WorkingJournalActivity extends Activity {
         long nutritionTicket=nutritionFocus.token();
         if (!start.isBefore(end)) { busy=false; status.setText("Этот период недоступен в выбранном часовом поясе."); return; }
         busy=true;
+        updateCoreHome();
         status.setText("Чтение журнала…");
         worker.execute(()->{
             var view=requestNutrition
@@ -265,9 +277,46 @@ public abstract class WorkingJournalActivity extends Activity {
         });
     }
 
+    private void updateCoreHome() {
+        if (coreHome==null) return;
+        boolean allowed=visible && resumed && !busy && displayed!=null && matched>0 && hasWindowFocus()
+            && !isFinishing() && WorkingJournalClient.isWorkCore(displayed.core());
+        coreHome.setVisibility(allowed?View.VISIBLE:View.GONE);
+        coreHome.setEnabled(allowed);
+    }
+
+    private void openCore() {
+        if (coreHome==null || !coreHome.isEnabled() || !visible || !resumed || busy || !hasWindowFocus() || isFinishing()) return;
+        var paired=displayed;
+        if (paired==null || !WorkingJournalClient.isWorkCore(paired.core()) || !paired.equals(pairing())
+            || refreshZone(Instant.now())) { load(false); return; }
+        var window=JournalLocalDay.window(day,period,zone);
+        if (!window.start().isBefore(window.end())) { load(false); return; }
+        long request=++generation, ticket=nutritionFocus.token(), navEpoch=coreNavigationEpoch;
+        busy=true; updateCoreHome();
+        worker.execute(()->{
+            var page=WorkingJournalClient.read(this,paired.core(),paired.profile(),window.start(),window.end(),pageSize(),null);
+            runOnUiThread(()->{
+                if (!visible || isFinishing() || request!=generation) return;
+                busy=false;
+                if (!resumed || navEpoch!=coreNavigationEpoch || !nutritionFocus.allows(ticket) || !hasWindowFocus()) {
+                    updateCoreHome(); return;
+                }
+                if (!paired.equals(pairing()) || !zone.equals(displayZone())) { load(false); return; }
+                if (page.state()!=WorkingJournalClient.State.OK) { show(page); return; }
+                if (page.rows().isEmpty()) { load(false); return; }
+                if (!WorkingJournalClient.openCoreHome(this,paired.core())) {
+                    clearPages();
+                    status.setText("Не удалось открыть проверенный CORE. Обновите журнал.");
+                }
+            });
+        });
+    }
+
     private void clearPages(){
         pages.reset();cursor=null;last=null;count=meals=injections=matched=0;
         totals.setText("");showNutrition(null);rows.removeAllViews();scroll.scrollTo(0,0);
+        updateCoreHome();
     }
 
     private void showNutrition(WorkingJournalClient.Totals value) {
@@ -341,10 +390,12 @@ public abstract class WorkingJournalActivity extends Activity {
             (cursor==null?"":" · пока загружено не всё"));
         if(pages.exhausted(cursor))showLimit();
         else more.setEnabled(cursor!=null);
+        updateCoreHome();
     }
     private void showLimit(){
         cursor=null;more.setEnabled(false);
         status.setText("Загружено записей: "+count+". Выберите более короткий период.");
         totals.setText("Записи еды: "+meals+" · записи инъекций: "+injections+" · загружено не всё");
+        updateCoreHome();
     }
 }
