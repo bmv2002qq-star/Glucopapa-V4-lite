@@ -39,6 +39,16 @@ public final class FixtureLinkedWriter extends Instrumentation {
                     var older=t.minus(java.time.Duration.ofDays(10));
                     var last=writer.confirmMeal(owner,"nutrition-older",older,t,meal("4.25","1","2","30"));
                     if(last.revision()!=3)throw new IllegalStateException("Nutrition fixture insert");
+                    var reader=new WorkingJournalReader(ledger);
+                    var scope=new WorkingJournalReader.ReadScope(p,head.epoch());
+                    var period=new WorkingJournalReader.Query(t.minus(java.time.Duration.ofDays(29)),t.plusSeconds(1),1);
+                    if(reader.nutrition(scope,head,period)!=null)throw new IllegalStateException("Outdated snapshot accepted");
+                    var n=reader.nutrition(scope,ledger.head(p),period);
+                    if(n==null || n.tooMany() || n.meals()!=3 || n.carbs().compareTo(new BigDecimal("8"))!=0
+                        || n.protein().compareTo(BigDecimal.ONE)!=0 || n.fat()!=null
+                        || n.energy().compareTo(new BigDecimal("60"))!=0)
+                        throw new IllegalStateException("Aggregate does not match exact stored rows");
+                    out.putString("snapshot","PASS");
                 } else {
                     var line=new FactCodec.MealLine("r","tracefixture","fixture","v1",FactCodec.Unit.G,BigDecimal.ONE,
                         new FactCodec.Nutrients(null,null,null,null));

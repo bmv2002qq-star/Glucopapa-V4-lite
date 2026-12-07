@@ -2,6 +2,7 @@
 """Exact owner-only totals on disposable Android; no real data or calculation module."""
 import importlib.util
 import pathlib
+import re
 import sys
 
 spec=importlib.util.spec_from_file_location("boot",pathlib.Path(__file__).with_name("boot-probe.py"))
@@ -9,9 +10,17 @@ u=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(u)
 FIXTURE="org.glukopapa.v4.lite.fixture.transfer"
 
+def select_period(label):
+    # AlertDialog places text in a non-clickable child of a clickable list row.
+    node=u.node(u.CORE,label,True)
+    a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
+    if a>=c or b>=d:raise AssertionError("Period row has no visible bounds")
+    u.adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
+
+
 def check_period(label, count, carbs, protein, energy):
     u.click(u.CORE,"Итоги питания")
-    u.click(u.CORE,label)
+    select_period(label)
     u.node(u.CORE,"Итоги записанного питания")
     for value in (f"Записей еды: {count}",f"Углеводы: {carbs} г",f"Белки: {protein} г",
                   "Жиры: неполные данные",f"Энергия: {energy} ккал"):
@@ -34,7 +43,7 @@ def main(folder):
         u.node(u.CORE,"Доступ к журналу отключён.")
         out=adb("shell","am","instrument","-w","-e","fixture","GP4NUTRITION",
                 FIXTURE+"/org.glukopapa.v4.lite.working.FixtureLinkedWriter")
-        if "INSTRUMENTATION_RESULT: result=PASS" not in out:
+        if "INSTRUMENTATION_RESULT: result=PASS" not in out or "INSTRUMENTATION_RESULT: snapshot=PASS" not in out:
             raise AssertionError("Fixture did not initialize: "+out)
         adb("shell","am","force-stop",u.CORE)
         u.launch(u.CORE_ACTIVITY)
@@ -45,7 +54,7 @@ def main(folder):
         check_period("За 30 дней",3,"8","1","60")
         u.click(u.CORE,"Предыдущий день")
         u.click(u.CORE,"Итоги питания")
-        u.click(u.CORE,"За выбранный день")
+        select_period("За выбранный день")
         u.node(u.CORE,"Нет записанной еды за этот период.")
         print("PASS exact nutrition across 1/7/30 days, known zero distinct from incomplete values, empty period not misrepresented",flush=True)
     except Exception:
