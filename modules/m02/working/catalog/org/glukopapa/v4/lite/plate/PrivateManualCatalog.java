@@ -78,8 +78,21 @@ public final class PrivateManualCatalog extends SQLiteOpenHelper {
             return c.moveToFirst()?Optional.of(parse(c)):Optional.empty();
         }
     }
-    public List<Version> visible() {
-        try(var c=getReadableDatabase().rawQuery("SELECT v.id,v.rev,v.name,v.source,v.basis,v.carbs,v.protein,v.fat,v.kcal FROM product_head h JOIN product_version v ON v.profile=h.profile AND v.id=h.id AND v.rev=h.rev WHERE h.profile=? AND h.hidden=0 ORDER BY v.name,v.id LIMIT 2001",new String[]{profile})) {
+    public List<Version> visible() { return byVisibility(false); }
+    public List<Version> hidden() { return byVisibility(true); }
+    public void changeVisibility(String product,long expectedRevision,boolean toHidden) {
+        id(product);
+        var db=getWritableDatabase();db.beginTransaction();
+        try {
+            var current=required(db,product,expectedRevision);
+            if(current.hidden()==toHidden)throw new IllegalStateException("Stale visibility");
+            var values=new ContentValues();values.put("hidden",toHidden?1:0);
+            apply(db,product,expectedRevision,values);
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
+    private List<Version> byVisibility(boolean hidden) {
+        try(var c=getReadableDatabase().rawQuery("SELECT v.id,v.rev,v.name,v.source,v.basis,v.carbs,v.protein,v.fat,v.kcal FROM product_head h JOIN product_version v ON v.profile=h.profile AND v.id=h.id AND v.rev=h.rev WHERE h.profile=? AND h.hidden=? ORDER BY v.name,v.id LIMIT 2001",new String[]{profile,hidden?"1":"0"})) {
             var items=new ArrayList<Version>();
             while(c.moveToNext()) items.add(parse(c));
             if(items.size()>2000) throw new IllegalStateException("Catalog limit");

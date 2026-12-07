@@ -19,6 +19,8 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     private ManualCatalog.Version selected;
     private Button browse,add,manual,plan;
     private AlertDialog catalogDialog;
+    private long catalogGeneration;
+    private boolean catalogVisible;
     @Override protected WorkingFactProposalClient.Kind kind() { return WorkingFactProposalClient.Kind.MEAL; }
     @Override protected String corePin() { return EntryCorePin.SHA; }
     @Override protected void addModuleControls(LinearLayout box) {
@@ -45,20 +47,70 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     @Override protected FactCodec.Meal mealFrom(String n,BigDecimal q,int unit) {
         return selected==null?super.mealFrom(n,q,unit):CatalogPortion.meal(selected,q,unit);
     }
-    private void loadCatalog() {
-        if(!inputUnlocked()) return;
+    private void loadCatalog() { loadCatalog(false); }
+    private void loadCatalog(boolean hidden) {
+        if(!catalogVisible || !inputUnlocked())return;
+        long generation=++catalogGeneration;
         catalogExecutor.execute(()->{
             List<ManualCatalog.Version> rows;
-            try(var catalog=new PrivateManualCatalog(this,"local-owner")) { rows=catalog.visible(); }
-            catch(RuntimeException error) { runOnUiThread(()->{if(inputUnlocked())setModuleMessage("Каталог недоступен.");});return; }
+            boolean other;
+            try(var catalog=new PrivateManualCatalog(this,"local-owner")) {
+                rows=hidden?catalog.hidden():catalog.visible();
+                other=hidden || !catalog.hidden().isEmpty();
+            }catch(RuntimeException error){runOnUiThread(()->{if(catalogVisible && generation==catalogGeneration && inputUnlocked())setModuleMessage("Каталог недоступен.");});return;}
             runOnUiThread(()->{
-                if(!inputUnlocked())return;
-                if(rows.isEmpty()) { setModuleMessage("Каталог пуст. Добавьте продукт с этикетки.");return; }
-                String[] labels=rows.stream().map(x->x.displayName()+" · "+x.declaredSource()).toArray(String[]::new);
-                show(new AlertDialog.Builder(this).setTitle("Каталог еды").setItems(labels,(dlg,i)->product(rows.get(i)))
-                    .setNegativeButton("Закрыть",null).create());
+                if(!catalogVisible || generation!=catalogGeneration || !inputUnlocked())return;
+                if(rows.isEmpty() && !other){
+                    setModuleMessage("Каталог пуст. Добавьте продукт с этикетки.");return;
+                }
+                catalogSearch(rows,hidden,other);
             });
         });
+    }
+    private static String key(String text){
+        return java.text.Normalizer.normalize(text.strip(),java.text.Normalizer.Form.NFC)
+            .toLowerCase(java.util.Locale.ROOT).replace('ё','е');
+    }
+    private void catalogSearch(List<ManualCatalog.Version> entries,boolean hidden,boolean other) {
+        var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        var query=field(body,"Поиск по названию или источнику",120,false);
+        var summary=new TextView(this);body.addView(summary);
+        var list=new ListView(this);
+        int height=Math.round(220*getResources().getDisplayMetrics().density);
+        body.addView(list,new LinearLayout.LayoutParams(-1,height));
+        var filtered=new java.util.ArrayList<ManualCatalog.Version>();
+        Runnable refresh=()->{
+            String needle=key(text(query));
+            filtered.clear();
+            for(var item:entries)if(key(item.displayName()).contains(needle) || key(item.declaredSource()).contains(needle))
+                filtered.add(item);
+            var labels=filtered.stream().map(x->x.displayName()+" · "+x.declaredSource()).toArray(String[]::new);
+            list.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,labels));
+            summary.setText(labels.length==0?"Ничего не найдено.":"Найдено: "+labels.length);
+        };
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        refresh.run();
+        var builder=new AlertDialog.Builder(this).setTitle(hidden?"Скрытые продукты":"Каталог еды")
+            .setView(body).setNegativeButton("Закрыть",null);
+        if(other)builder.setNeutralButton(hidden?"Видимые продукты":"Скрытые продукты",(d,w)->loadCatalog(!hidden));
+        var dialog=builder.create();
+        list.setOnItemClickListener((view,node,pos,id)->{
+            if(!inputUnlocked() || pos<0 || pos>=filtered.size())return;
+            var selected=filtered.get(pos);dialog.dismiss();
+            if(hidden)chooseToRestore(selected);else product(selected);
+        });
+        body.setFocusableInTouchMode(true);body.requestFocus();
+        if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        show(dialog);
+    }
+    private void chooseToRestore(ManualCatalog.Version item) {
+        show(new AlertDialog.Builder(this).setTitle("Вернуть продукт в каталог?")
+            .setMessage(item.displayName()+" · "+item.declaredSource()+"\nВерсия: "+item.revision())
+            .setNegativeButton("Отмена",null).setPositiveButton("Вернуть в каталог",(dlg,w)->changeVisibility(item,false)).create());
     }
     private void product(ManualCatalog.Version entry) {
         if(!inputUnlocked())return;
@@ -77,16 +129,22 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     private void askHidden(ManualCatalog.Version item) {
         show(new AlertDialog.Builder(this).setTitle("Скрыть продукт?")
             .setMessage("Прежние записи и версии останутся.")
-            .setNegativeButton("Отмена",null).setPositiveButton("Скрыть продукт",(dlg,w)->catalogExecutor.execute(()->{
-                try(var db=new PrivateManualCatalog(this,"local-owner")) {
-                    db.setHidden(item.id(),item.revision(),true);
-                    runOnUiThread(()->{
-                        if(!inputUnlocked())return;
-                        if(selected!=null && selected.id().equals(item.id())){selected=null;replaceNameAndUnit("",0);}
-                        setModuleMessage("Продукт скрыт.");
-                    });
-                } catch(RuntimeException failure){runOnUiThread(()->{if(inputUnlocked())setModuleMessage("Не удалось скрыть продукт. Откройте каталог снова.");});}
-            })).create());
+            .setNegativeButton("Отмена",null).setPositiveButton("Скрыть продукт",(dlg,w)->changeVisibility(item,true)).create());
+    }
+    private void changeVisibility(ManualCatalog.Version item,boolean hide){
+        if(!inputUnlocked())return;
+        catalogExecutor.execute(()->{
+            try(var db=new PrivateManualCatalog(this,"local-owner")) {
+                db.changeVisibility(item.id(),item.revision(),hide);
+                runOnUiThread(()->{
+                    if(!inputUnlocked())return;
+                    if(hide && selected!=null && selected.id().equals(item.id())){selected=null;replaceNameAndUnit("",0);}
+                    setModuleMessage(hide?"Продукт скрыт.":"Продукт возвращён в каталог.");
+                });
+            }catch(RuntimeException failure){runOnUiThread(()->{
+                if(inputUnlocked())setModuleMessage("Каталог изменился. Откройте его снова.");
+            });}
+        });
     }
     private void edit(ManualCatalog.Version entry) {
         if(!inputUnlocked())return;
@@ -142,7 +200,9 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
     }
+    @Override protected void onStart(){super.onStart();catalogVisible=true;}
     @Override protected void onStop() {
+        catalogVisible=false;catalogGeneration++;
         if(catalogDialog!=null){catalogDialog.dismiss();catalogDialog=null;}
         super.onStop();
     }
