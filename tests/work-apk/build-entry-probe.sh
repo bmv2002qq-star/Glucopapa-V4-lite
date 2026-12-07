@@ -43,10 +43,16 @@ with open(sys.argv[1],"x",encoding="utf-8") as f:
         "components":{r:{"versionCode":1,"certificateSha256":os.environ["EXPECTED_TEMP_"+r.upper()]} for r in roles}},f)
 INNER
 fi
-if [[ "${2:-}" == core-v2 ]]; then
+if [[ "${2:-}" == core-v2 || "${2:-}" == bound-v2 ]]; then
   WORK_LEDGER_V2_TRIAL=true WORK_CORE_KEYSTORE="$tmp/core.p12" WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" \
     WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=2 WORK_PEER_SIGNER_SHA256="$(pin m01)" \
     bash tools/build-work-pair.sh "$1/v2" core
+fi
+if [[ "${2:-}" == bound-v2 ]]; then
+  for role in m02 m03; do
+    WORK_ENTRY_BOUND_TRIAL=true WORK_ENTRY_KEYSTORE="$tmp/$role.p12" WORK_ENTRY_VERSION_CODE=2 \
+      bash tools/build-work-entry.sh "$role" "$1/v2"
+  done
 fi
 out="$(realpath "$1")"
 (cd "$out"; sha256sum core.apk m01.apk m02.apk m03.apk > SHA256SUMS)

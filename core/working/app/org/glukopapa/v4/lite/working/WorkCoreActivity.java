@@ -109,10 +109,10 @@ public final class WorkCoreActivity extends Activity {
         injectionAccess.setVisibility(injectionPinned?android.view.View.VISIBLE:android.view.View.GONE);
         reviewButton.setVisibility(mealPinned || injectionPinned?android.view.View.VISIBLE:android.view.View.GONE);
         var meal=ConfirmedFactWriter.Role.M02;var injection=ConfirmedFactWriter.Role.M03;
-        mealAccess.setEnabled(ready && !freezeLegacy);injectionAccess.setEnabled(ready && !freezeLegacy);
+        mealAccess.setEnabled(ready);injectionAccess.setEnabled(ready);
         mealAccess.setText(owner.recordGrant(meal)==0?"Разрешить предложения еды":"Отключить предложения еды");
         injectionAccess.setText(owner.recordGrant(injection)==0?"Разрешить предложения инъекций":"Отключить предложения инъекций");
-        reviewButton.setEnabled(ready && !freezeLegacy && (owner.recordGrant(meal)>0 || owner.recordGrant(injection)>0));
+        reviewButton.setEnabled(ready && (owner.recordGrant(meal)>0 || owner.recordGrant(injection)>0));
     }
     private void toggleRecord(ConfirmedFactWriter.Role role) {
         String pin=WorkFactStageProvider.pinned(role);

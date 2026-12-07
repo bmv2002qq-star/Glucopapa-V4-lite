@@ -15,7 +15,7 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 public final class WorkingFactProposalClient {
     private WorkingFactProposalClient() {}
     public enum Kind { MEAL, INJECTION }
-    public enum State { STAGED, DENIED, INVALID, BUSY, UNAVAILABLE }
+    public enum State { STAGED, DENIED, INVALID, BUSY, RESTART, UNAVAILABLE }
     public record CoreEndpoint(String authority,String packageName,String signerSha256) {
         public CoreEndpoint {
             if(authority==null || !authority.matches("[a-z0-9.]{1,128}") ||
@@ -23,20 +23,34 @@ public final class WorkingFactProposalClient {
                signerSha256==null || !signerSha256.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid CORE identity");
         }
     }
+    record BoundProof(String digest,String tag) {
+        BoundProof {
+            if(digest==null || tag==null || !digest.matches("[a-f0-9]{64}") || !tag.matches("[a-f0-9]{64}"))
+                throw new IllegalArgumentException("Malformed attempt proof");
+        }
+    }
     public static final class Draft {
         private final Kind kind;
         private final String requestId,profile;
         private final Instant occurred;
         private final byte[] canonical;
-        private Draft(Kind k,String id,String p,Instant when,byte[] bytes) {
+        private final BoundProof proof;
+        private Draft(Kind k,String id,String p,Instant when,byte[] bytes) {this(k,id,p,when,bytes,null);}
+        private Draft(Kind k,String id,String p,Instant when,byte[] bytes,BoundProof binding) {
             kind=Objects.requireNonNull(k);
             if(id==null || !id.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}") ||
                p==null || !p.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}") || when==null ||
                !when.toString().matches("(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z") ||
                bytes==null || bytes.length>131_072) throw new IllegalArgumentException("Invalid draft envelope");
-            requestId=id;profile=p;occurred=when;canonical=bytes.clone();
+            if(binding!=null && UUID.fromString(id).version()!=4)throw new IllegalArgumentException("Expected CORE attempt ID");
+            requestId=id;profile=p;occurred=when;canonical=bytes.clone();proof=binding;
             boolean meal=WorkingFactPayload.decode(canonical) instanceof WorkingFactPayload.MealFact;
             if(meal!=(kind==Kind.MEAL)) throw new IllegalArgumentException("Draft type mismatch");
+        }
+        BoundProof proof(){return proof;}
+        Draft checkedProof(String id,String digest,String tag){
+            if(proof!=null)throw new IllegalStateException("Attempt cannot be renewed");
+            return new Draft(kind,id,profile,occurred,canonical,new BoundProof(digest,tag));
         }
         public Kind kind() { return kind; }
         public String requestId() { return requestId; }
@@ -61,7 +75,7 @@ public final class WorkingFactProposalClient {
 
     /** Off main thread. Only an exact approved CORE peer may receive a private draft. */
     public static State offer(Context context,CoreEndpoint target,Draft draft) {
-        if(context==null || target==null || draft==null) return State.INVALID;
+        if(context==null || target==null || draft==null || draft.proof()!=null) return State.INVALID;
         boolean own=draft.kind==Kind.MEAL && context.getPackageName().equals("org.glukopapa.v4.lite.m02") ||
             draft.kind==Kind.INJECTION && context.getPackageName().equals("org.glukopapa.v4.lite.m03");
         if(!own || android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) return State.DENIED;
@@ -86,12 +100,12 @@ public final class WorkingFactProposalClient {
         catch(android.os.RemoteException | android.os.BadParcelableException | IllegalArgumentException e) { return State.UNAVAILABLE; }
     }
 
-    public enum ReceiptState { RECEIPT_FOUND, NOT_CONFIRMED, DENIED, UNAVAILABLE }
+    public enum ReceiptState { RECEIPT_FOUND, NOT_CONFIRMED, DENIED, RESTART, UNAVAILABLE }
     public record Receipt(ReceiptState state,String factId,long revision,String digest) {
         static Receipt absent(ReceiptState s) { return new Receipt(s,null,0,null); }
     }
     public static Receipt lookup(Context context,CoreEndpoint receipts,Draft draft) {
-        if(context==null || receipts==null || draft==null) return Receipt.absent(ReceiptState.UNAVAILABLE);
+        if(context==null || receipts==null || draft==null || draft.proof()!=null) return Receipt.absent(ReceiptState.UNAVAILABLE);
         boolean own=draft.kind==Kind.MEAL && context.getPackageName().equals("org.glukopapa.v4.lite.m02") ||
             draft.kind==Kind.INJECTION && context.getPackageName().equals("org.glukopapa.v4.lite.m03");
         if(!own || android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) return Receipt.absent(ReceiptState.DENIED);
@@ -121,7 +135,7 @@ public final class WorkingFactProposalClient {
         catch(android.os.RemoteException | android.os.BadParcelableException | IllegalArgumentException e) { return Receipt.absent(ReceiptState.UNAVAILABLE); }
     }
 
-    private static boolean trusted(PackageManager pm,CoreEndpoint e) {
+    static boolean trusted(PackageManager pm,CoreEndpoint e) {
         try {
             var p=pm.resolveContentProvider(e.authority(),PackageManager.ComponentInfoFlags.of(0));
             if(p==null || !e.packageName().equals(p.packageName) || !e.authority().equals(p.authority) ||

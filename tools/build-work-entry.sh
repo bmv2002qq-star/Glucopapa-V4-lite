@@ -29,7 +29,15 @@ fi
   modules/"$role"/working/app/org/glukopapa/v4/lite/working/*.java "$tmp/EntryCorePin.java"
 "$JAVA_HOME/bin/jar" cf "$tmp/client.jar" -C "$tmp/classes" .
 "$tools/d8" --release --min-api 34 --lib "$platform" --output "$tmp/dex" "$tmp/client.jar"
-"$tools/aapt2" link -I "$platform" --manifest "modules/$role/working/AndroidManifest.xml" \
+manifest="modules/$role/working/AndroidManifest.xml"
+bound_trial="${WORK_ENTRY_BOUND_TRIAL:-false}"
+[[ "$bound_trial" == true || "$bound_trial" == false ]]
+if [[ "$bound_trial" == true ]]; then
+  sed '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.internalAttemptV2" android:value="true"/>' "$manifest" > "$tmp/TrialManifest.xml"
+  grep -q org.glukopapa.v4.lite.internalAttemptV2 "$tmp/TrialManifest.xml"
+  manifest="$tmp/TrialManifest.xml"
+fi
+"$tools/aapt2" link -I "$platform" --manifest "$manifest" \
   --version-code "$WORK_ENTRY_VERSION_CODE" --version-name "0.1.$WORK_ENTRY_VERSION_CODE" -o "$tmp/unsigned.apk"
 (cd "$tmp/dex"; zip -q "$tmp/unsigned.apk" classes*.dex)
 "$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"

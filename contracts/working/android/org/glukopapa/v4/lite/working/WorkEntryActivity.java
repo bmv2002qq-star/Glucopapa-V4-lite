@@ -26,7 +26,7 @@ public abstract class WorkEntryActivity extends Activity {
     private Button send,check,forget;
     private Instant at;
     private Draft pending;
-    private boolean available,busy;
+    private boolean available,busy,boundTrial;
     protected abstract Kind kind();
     protected abstract String corePin();
     protected void addModuleControls(LinearLayout container) {}
@@ -47,6 +47,7 @@ public abstract class WorkEntryActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         drafts=new PrivateFactDraftFile(this);
+        boundTrial=BoundFactClient.enabled(this);
         var root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
         root.setOnApplyWindowInsetsListener((v,i)->{
@@ -134,19 +135,29 @@ public abstract class WorkEntryActivity extends Activity {
         catch(IllegalArgumentException e) { status.setText("Заполните название, положительное количество, тип и время.");return; }
         busy=true;updateButtons();
         executor.execute(()->{
-            try { if(fresh) drafts.save(proposal); }
-            catch(Exception e) { runOnUiThread(()->complete("Черновик не сохранён. Отправки не было."));return; }
+            Draft staged=proposal;
+            try {
+                if(fresh){
+                    if(boundTrial)staged=BoundFactClient.issue(this,endpoint("attempts"),proposal);
+                    if(staged==null){
+                        runOnUiThread(()->complete("CORE не выдал разрешение на новую попытку. Отправки не было."));return;
+                    }
+                    drafts.save(staged);
+                }
+            }catch(Exception e) { runOnUiThread(()->complete("Черновик не сохранён. Отправки не было."));return; }
+            var persisted=staged;
             State sent;
-            try { sent=offer(this,endpoint("offer"),proposal); }
+            try { sent=boundTrial?BoundFactClient.offer(this,endpoint("attempts"),persisted):offer(this,endpoint("offer"),persisted); }
             catch(IllegalArgumentException e) { sent=State.UNAVAILABLE; }
             String text=switch(sent) {
                 case STAGED -> "Предложение отправлено. Откройте CORE и подтвердите факт.";
                 case BUSY -> "CORE уже показывает предложение. Проверьте его в CORE.";
                 case DENIED -> "Нет разрешения в CORE или подпись не совпадает.";
                 case INVALID -> "CORE отклонил предложение.";
+                case RESTART -> "Попытка больше не действует. Сверьте журнал. Не повторяйте действие.";
                 case UNAVAILABLE -> "Отправка не подтверждена. Сначала проверьте наличие квитанции.";
             };
-            runOnUiThread(()->{if(finishing())return;pending=proposal;complete(text);});
+            runOnUiThread(()->{if(finishing())return;pending=persisted;complete(text);});
         });
     }
     private void lookup() {
@@ -154,12 +165,14 @@ public abstract class WorkEntryActivity extends Activity {
         Draft desired=pending;busy=true;updateButtons();
         executor.execute(()->{
             Receipt receipt;
-            try { receipt=WorkingFactProposalClient.lookup(this,endpoint("receipts"),desired); }
+            try { receipt=boundTrial?BoundFactClient.lookup(this,endpoint("attempts"),desired):
+                WorkingFactProposalClient.lookup(this,endpoint("receipts"),desired); }
             catch(IllegalArgumentException e) { receipt=Receipt.absent(ReceiptState.UNAVAILABLE); }
             String text=switch(receipt.state()) {
                 case RECEIPT_FOUND -> "Для этой попытки найдена квитанция CORE. Запись проверяйте в Журнале.";
                 case NOT_CONFIRMED -> "Квитанции пока нет. Это не подтверждает отсутствие записи.";
                 case DENIED -> "CORE не разрешил сверку квитанции.";
+                case RESTART -> "Попытка больше не действует. Сверьте журнал. Не повторяйте действие.";
                 case UNAVAILABLE -> "Квитанция недоступна. Попробуйте сверить позже.";
             };
             runOnUiThread(()->complete(text));
