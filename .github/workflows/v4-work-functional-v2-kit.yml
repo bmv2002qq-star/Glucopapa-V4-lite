@@ -43,7 +43,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 functional kit smoke or full compatibility case
         env:
-          V4_KIT_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-155)') && 'refresh' || 'full' }}"
+          V4_KIT_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-') && 'refresh' || 'full' }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -73,6 +73,8 @@ jobs:
           Создать тестовый локальный профиль в CORE, отдельно разрешить нужные модули.
           Только вымышленные технические записи. Не использовать для лечения или расчёта доз.
           Проверено на чистом эмуляторе Android 16. Испытательные записи создаются на эмуляторе и в APK не входят.
+          В этой версии: поправка ручной порции без изменения каталожной, блокировка повтора М02 после квитанции,
+          число записей с пропусками нутриентов в М01.
           Чтение реального xDrip на телефоне не проверено; тестового провайдера в комплекте нет.
           Установщик модулей, импорт резервных копий и лечебные расчёты в этом профиле не включены.
           TXT
