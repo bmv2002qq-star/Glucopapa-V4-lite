@@ -131,6 +131,12 @@ public class WorkingV2DetailActivity extends Activity {
         review.setEnabled(false);amount.setEnabled(false);selected=null;
         if(scope==null || selectedId==null || !choices.contains(selectedId)) return;
         selected=views.read(scope,selectedId);
+        if(selected.original()!=null && selected.original().payload() instanceof WorkingFactPayload.InjectionFact first){
+            showInjection(first.injection());return;
+        }
+        amount.setHint("Уточнённая порция");amount.setContentDescription("Уточнённая порция");
+        amount.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amount.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
         if(selected.original()==null || !(selected.original().payload() instanceof WorkingFactPayload.MealFact first)
             || first.meal().items().size()!=1){details.setText("Подтверждённая порция недоступна.");return;}
         var original=first.meal().items().get(0);
@@ -147,12 +153,45 @@ public class WorkingV2DetailActivity extends Activity {
         review.setEnabled(editable);amount.setEnabled(editable);
     }
 
+    private void showInjection(FactCodec.Injection original) {
+        amount.setHint("Уточнённое записанное количество");
+        amount.setContentDescription("Уточнённое записанное количество");
+        // Keep the literal input so a rejected character cannot turn it into an accepted prefix.
+        amount.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        amount.setFilters(new InputFilter[0]);
+        String state="Исходное записанное количество: "+text(original);
+        if(selected.status()==WorkingCorrectionProjection.Status.AMENDED){
+            if(selected.effective()==null
+                    || !(selected.effective().payload() instanceof WorkingFactPayload.InjectionFact corrected)
+                    || !sameInjectionIdentity(original,corrected.injection())
+                    || !selected.original().when().equals(selected.effective().when())){
+                details.setText("Исправление записи не подтверждено.");return;
+            }
+            state+="\nИсправленное записанное количество: "+text(corrected.injection());
+        }else if(selected.status()==WorkingCorrectionProjection.Status.VOIDED){
+            state+="\nЗапись отменена; оригинал сохранён.";
+        }
+        state+="\nКласс: "+original.insulinClass().name()+" · Время: "+selected.original().when()
+            +" · "+(original.mealFactId()==null?"Без связи с едой":"Связь с едой сохранена");
+        details.setText(state);
+        boolean editable=selected.status()==WorkingCorrectionProjection.Status.ORIGINAL;
+        review.setEnabled(editable);amount.setEnabled(editable);
+    }
+
+    private static boolean sameInjectionIdentity(FactCodec.Injection a,FactCodec.Injection b){
+        return a.medicationId().equals(b.medicationId()) && a.insulinClass()==b.insulinClass()
+            && java.util.Objects.equals(a.mealFactId(),b.mealFactId());
+    }
+
+    private static String text(FactCodec.Injection row){return row.recordedUnits().toPlainString()+" ЕД";}
+
     private static String text(FactCodec.MealLine row){return row.portion().toPlainString()+" "+(row.unit()==FactCodec.Unit.G?"г":"мл");}
 
     private void prepare() {
         if(!review.isEnabled() || active!=null || selected==null || scope==null)return;
         var again=views.read(scope,selected.original().factId());
         if(again.status()!=WorkingCorrectionProjection.Status.ORIGINAL){render();return;}
+        if(again.original().payload() instanceof WorkingFactPayload.InjectionFact shot){prepareInjection(again,shot.injection());return;}
         var original=((WorkingFactPayload.MealFact)again.original().payload()).meal().items().get(0);
         WorkingCorrectionPreview.Preparation prepared;
         FactCodec.MealLine updated;
@@ -169,9 +208,31 @@ public class WorkingV2DetailActivity extends Activity {
                 new CorrectionCodec.Meal(new FactCodec.Meal(List.of(updated),null)));
             prepared=previews.prepare(request);
         }catch(IllegalArgumentException invalid){outcome.setText("Введите другую записанную порцию.");return;}
+        showConfirmation(prepared,"Было: "+text(original)+". Станет: "+text(updated)+". Исходная запись останется в истории.");
+    }
+
+    private void prepareInjection(WorkingCorrectionProjection.View current,FactCodec.Injection original){
+        try{
+            String raw=amount.getText().toString().trim().replace(',','.');
+            if(raw.length()>16 || !raw.matches("[0-9]{1,8}(\\.[0-9]{1,4})?"))
+                throw new IllegalArgumentException();
+            var value=new BigDecimal(raw);
+            if(value.compareTo(original.recordedUnits())==0)throw new IllegalArgumentException();
+            var corrected=new FactCodec.Injection(original.medicationId(),original.insulinClass(),value,original.mealFactId());
+            var request=new CorrectionCodec.Request(new CorrectionCodec.Key(PROFILE,CorrectionCodec.Actor.M01,
+                UUID.randomUUID().toString(),scope.epoch()),current.original().factId(),CorrectionCodec.Actor.M03,
+                FactIntent.Kind.INJECTION,1,CorrectionCodec.State.CONFIRMED,Instant.now(),current.original().when(),
+                new CorrectionCodec.Injection(corrected));
+            var prepared=previews.prepare(request);
+            showConfirmation(prepared,"Записано: "+text(original)+". Поправка записи: "+text(corrected)
+                +". Исходная запись останется в истории.");
+        }catch(IllegalArgumentException invalid){outcome.setText("Введите другое записанное количество.");}
+    }
+
+    private void showConfirmation(WorkingCorrectionPreview.Preparation prepared,String message) {
         if(prepared.ticket()==null){outcome.setText("Предпросмотр устарел.");render();return;}
         var dialog=new AlertDialog.Builder(this).setTitle("Подтвердить исправление записи")
-            .setMessage("Было: "+text(original)+". Станет: "+text(updated)+". Исходная запись останется в истории.")
+            .setMessage(message)
             .setNegativeButton("Отмена",(d,w)->{amount.getText().clear();outcome.setText("Поправка отменена.");})
             .setPositiveButton("Сохранить поправку",null).create();
         active=dialog;
