@@ -41,14 +41,16 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 clean functional CORE and populated V1 refusal
+      - name: Android 16 functional kit smoke or full compatibility case
+        env:
+          V4_KIT_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-155)') && 'refresh' || 'full' }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/functional-v2-kit-probe.py artifacts 2>&1 | tee artifacts/functional-v2-kit.txt'
+          script: bash -o pipefail -c 'args=(); if [[ "$V4_KIT_MODE" == refresh ]]; then args+=(--refresh); fi; python3 tests/work-apk/functional-v2-kit-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/functional-v2-kit.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -70,6 +72,8 @@ jobs:
           Установить CORE.apk, затем M01-Journal.apk, M02-Plate.apk, M03-Injection-Record.apk.
           Создать тестовый локальный профиль в CORE, отдельно разрешить нужные модули.
           Только вымышленные технические записи. Не использовать для лечения или расчёта доз.
+          Проверено на чистом эмуляторе Android 16. Испытательные записи создаются на эмуляторе и в APK не входят.
+          Чтение реального xDrip на телефоне не проверено; тестового провайдера в комплекте нет.
           Установщик модулей, импорт резервных копий и лечебные расчёты в этом профиле не включены.
           TXT
       - uses: actions/upload-artifact@v4
