@@ -3,6 +3,7 @@
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
     <application android:allowBackup="false" android:hasCode="true"><activity android:name="org.glukopapa.v4.lite.working.FactReviewActivity" android:exported="false" />
         <activity android:name="org.glukopapa.v4.lite.working.WorkingV2DetailActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.WorkingV2FilesActivity" android:exported="false"/>
     </application>
     <instrumentation android:name="org.glukopapa.v4.lite.working.LedgerInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />
@@ -45,5 +46,7 @@
     <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionProjectionInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
     <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionNativeInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
+    <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionFilesInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
 </manifest>

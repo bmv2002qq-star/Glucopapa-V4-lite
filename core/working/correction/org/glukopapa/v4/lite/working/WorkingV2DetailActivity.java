@@ -152,7 +152,7 @@ public final class WorkingV2DetailActivity extends Activity {
         });
     }
 
-    private static final class Journal extends SQLiteOpenHelper {
+    static final class Journal extends SQLiteOpenHelper {
         private final Context context;
         Journal(Context c){super(c.getApplicationContext(),CoreFactLedger.DB,null,2);context=c.getApplicationContext();}
         @Override public void onConfigure(SQLiteDatabase d){d.setForeignKeyConstraintsEnabled(true);}
