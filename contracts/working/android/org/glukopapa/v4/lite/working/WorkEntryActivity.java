@@ -28,6 +28,7 @@ public abstract class WorkEntryActivity extends Activity {
     private AlertDialog timePicker;
     private boolean timeVisible;
     private Draft pending;
+    private ReceiptState injectionReceipt;
     private boolean available,busy,boundTrial;
     protected abstract Kind kind();
     protected abstract String corePin();
@@ -94,9 +95,10 @@ public abstract class WorkEntryActivity extends Activity {
         executor.execute(()->{
             try {
                 var stored=drafts.read();
-                runOnUiThread(()->{ if(finishing())return;pending=stored;available=true;
+                runOnUiThread(()->{ if(finishing())return;pending=stored;injectionReceipt=null;available=true;
                     status.setText(stored==null?"Подтверждение проходит в CORE.":
                         legacyReadOnly(stored)?"Старая попытка: доступна только проверка квитанции.":
+                        kind()==Kind.INJECTION?"Есть незакрытая попытка. Сначала проверьте квитанцию CORE.":
                         "Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.");
                     updateButtons(); });
             } catch(Exception e) {
@@ -109,11 +111,16 @@ public abstract class WorkEntryActivity extends Activity {
     }
     private boolean finishing() { return isFinishing() || isDestroyed(); }
     private boolean legacyReadOnly(Draft draft) {return boundTrial && draft!=null && draft.proof()==null;}
+    private boolean injectionPending() { return kind()==Kind.INJECTION && pending!=null; }
+    private boolean retryAllowed() { return !injectionPending() || injectionReceipt==ReceiptState.NOT_CONFIRMED; }
     private void updateButtons() {
         boolean old=legacyReadOnly(pending);
-        send.setEnabled(available && !busy && !old);check.setEnabled(available && !busy && pending!=null);
+        send.setEnabled(available && !busy && !old && retryAllowed());check.setEnabled(available && !busy && pending!=null);
         forget.setEnabled(available && !busy && pending!=null);
-        send.setText(pending==null?"Отправить на подтверждение":old?"Старый запрос нельзя повторить":"Повторить тот же запрос");
+        send.setText(pending==null?"Отправить на подтверждение":
+            injectionPending() && injectionReceipt==ReceiptState.RECEIPT_FOUND?"Запись подтверждена":
+            old?"Старый запрос нельзя повторить":
+            !retryAllowed()?"Сначала проверьте квитанцию":"Повторить тот же запрос");
         name.setEnabled(pending==null && !busy && !sourceSelected());
         amount.setEnabled(pending==null && !busy && preparedMeal()==null);
         unit.setEnabled(pending==null && !busy && !sourceSelected());
@@ -176,7 +183,7 @@ public abstract class WorkEntryActivity extends Activity {
         return new CoreEndpoint("org.glukopapa.v4.lite.core."+service,"org.glukopapa.v4.lite.core",corePin());
     }
     private void submit() {
-        if(legacyReadOnly(pending))return;
+        if(!available || busy || finishing() || legacyReadOnly(pending) || !retryAllowed())return;
         Draft proposal;boolean fresh=pending==null;
         if(fresh && kind()==Kind.INJECTION) {
             String raw=amount.getText().toString().strip();
@@ -215,11 +222,11 @@ public abstract class WorkEntryActivity extends Activity {
                 case RESTART -> "Попытка больше не действует. Сверьте журнал. Не повторяйте действие.";
                 case UNAVAILABLE -> "Отправка не подтверждена. Сначала проверьте наличие квитанции.";
             };
-            runOnUiThread(()->{if(finishing())return;pending=persisted;complete(text);});
+            runOnUiThread(()->{if(finishing())return;pending=persisted;injectionReceipt=null;complete(text);});
         });
     }
     private void lookup() {
-        if(pending==null) return;
+        if(pending==null || busy || finishing()) return;
         Draft desired=pending;busy=true;updateButtons();
         executor.execute(()->{
             Receipt receipt;
@@ -236,7 +243,12 @@ public abstract class WorkEntryActivity extends Activity {
                 case RESTART -> "Попытка больше не действует. Сверьте журнал. Не повторяйте действие.";
                 case UNAVAILABLE -> "Квитанция недоступна. Попробуйте сверить позже.";
             };
-            runOnUiThread(()->complete(text));
+            var receiptState=receipt.state();
+            runOnUiThread(()->{
+                if(finishing() || pending!=desired)return;
+                if(injectionPending() && injectionReceipt!=ReceiptState.RECEIPT_FOUND)injectionReceipt=receiptState;
+                complete(text);
+            });
         });
     }
     private void forget() {
@@ -248,7 +260,7 @@ public abstract class WorkEntryActivity extends Activity {
                 executor.execute(()->{
                     drafts.clear();
                     runOnUiThread(()->{
-                        if(finishing())return;pending=null;clearSource();name.setText("");amount.setText("");unit.setSelection(0);at=null;
+                        if(finishing())return;pending=null;injectionReceipt=null;clearSource();name.setText("");amount.setText("");unit.setSelection(0);at=null;
                         timeLabel.setText("Укажите время факта.");complete("Локальная попытка закрыта.");
                     });
                 });
