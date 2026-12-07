@@ -1,7 +1,7 @@
 name: V4 Lite precise manual injection entry
 on:
   push:
-    branches: [work/dot-v4-work-injection-input]
+    branches: [work/dot-v4-work-input-and-backup]
     paths:
       - 'contracts/working/**'
       - 'modules/m03/working/**'

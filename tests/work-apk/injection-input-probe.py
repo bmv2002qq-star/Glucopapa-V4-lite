@@ -28,7 +28,7 @@ def main(folder):
     installed = []
     try:
         adb("shell", "input", "keyevent", "82")
-        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
         for role in ("core", "m01", "m03"):
             pkg = e.PKGS[role]
             adb("install", str(folder / (role + ".apk")))
@@ -48,12 +48,22 @@ def main(folder):
         e.enter("m03", "Поле количества", "1,5")
         e.tap("m03", "Отправить на подтверждение")
         e.expect("m03", MISSING)
+        print("PASS mixed input and no selected class cannot submit", flush=True)
         e.journal("Нет записей за этот день.")
+        adb("shell", "am", "force-stop", e.PKGS["m03"])
         u.launch(e.ACTS["m03"])
+        e.expect("m03", "Подтверждение проходит в CORE.")
+        # Select the class before touching any edit field; a soft keyboard can never cover the menu.
         e.tap("m03", "Выбор единицы или типа")
         selected = u.node(e.PKGS["m03"], "Быстрый", True)
         a, b, c, d = map(int, re.findall(r"\d+", selected.get("bounds")))
         adb("shell", "input", "tap", str((a+c)//2), str((b+d)//2))
+        e.expect("m03", "Быстрый")
+        e.tap("m03", "Сейчас")
+        e.enter("m03", "Поле названия", "QARecord")
+        e.enter("m03", "Поле количества", "1,5")
+        e.expect("m03", "Быстрый")
+        e.expect("m03", "1,5")
         e.tap("m03", "Отправить на подтверждение")
         e.expect("m03", "Предложение отправлено. Откройте CORE и подтвердите факт.")
         e.journal("Нет записей за этот день.")
