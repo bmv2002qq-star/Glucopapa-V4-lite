@@ -2,6 +2,7 @@
 import importlib.util
 import pathlib
 import sys
+import time
 
 spec = importlib.util.spec_from_file_location("files", pathlib.Path(__file__).with_name("backup-file-probe.py"))
 files = importlib.util.module_from_spec(spec)
@@ -33,7 +34,17 @@ def main(apks):
         u.click(u.CORE, "Копия журнала")
         u.click(u.CORE, "Сохранить копию журнала")
         u.node(u.CORE, "Защитить копию")
-        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
+        until = time.monotonic() + 12
+        while time.monotonic() < until:
+            resumed = adb("shell", "dumpsys", "activity", "activities")
+            if any("ResumedActivity" in row and "com.android.settings/" in row for row in resumed.splitlines()):
+                break
+            time.sleep(.3)
+        else:
+            raise AssertionError("Settings never became the foreground activity")
+        # Wait for the backup activity to be stopped, without immediately interrupting the transition.
+        time.sleep(1)
         u.launch(u.CORE_ACTIVITY)
         u.node(u.CORE, "Выберите действие.")
         enter_phrase()
