@@ -31,5 +31,17 @@ if [[ "${2:-}" == inventory ]]; then
     WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=1 \
     WORK_PEER_SIGNER_SHA256="$(pin m01)" bash tools/build-work-pair.sh "$1/diagnostic" core
 fi
+if [[ "${2:-}" == candidate ]]; then
+  export EXPECTED_TEMP_CORE="$WORK_CORE_SIGNER_SHA256" EXPECTED_TEMP_M01="$(pin m01)"
+  export EXPECTED_TEMP_M02="$WORK_M02_SIGNER_SHA256" EXPECTED_TEMP_M03="$WORK_M03_SIGNER_SHA256"
+  export EXPECTED_TEMP_SOURCE="$(git rev-parse HEAD)"
+  python3 - "$1/expected-qa.json" <<'INNER'
+import json,os,sys
+roles=("core","m01","m02","m03")
+with open(sys.argv[1],"x",encoding="utf-8") as f:
+    json.dump({"purpose":"qa-local","declaredSourceCommit":os.environ["EXPECTED_TEMP_SOURCE"],
+        "components":{r:{"versionCode":1,"certificateSha256":os.environ["EXPECTED_TEMP_"+r.upper()]} for r in roles}},f)
+INNER
+fi
 out="$(realpath "$1")"
 (cd "$out"; sha256sum core.apk m01.apk m02.apk m03.apk > SHA256SUMS)
