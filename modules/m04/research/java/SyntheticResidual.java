@@ -57,13 +57,14 @@ public final class SyntheticResidual {
             if (row == null || !key(row.id()) || !ids.add(row.id()) ||
                     row.tick() < batch.from() || row.tick() >= batch.asOf())
                 return unknown(c, Status.INVALID);
+            var amount = row.amount();
+            if (amount != null && (amount.signum() < 0 || amount.precision() > 18 ||
+                    amount.scale() < 0 || amount.scale() > 9))
+                return unknown(c, Status.INVALID);
             long age = batch.asOf() - row.tick();
             if (age > horizon) continue;
             var b = c.bands().get((int) age - 1);
-            var amount = row.amount();
             if (amount == null) { missing |= b.high() != 0; continue; }
-            if (amount.signum() < 0 || amount.precision() > 18 || amount.scale() < 0 || amount.scale() > 9)
-                return unknown(c, Status.INVALID);
             low = low.add(amount.multiply(BigDecimal.valueOf(b.low(), 6)));
             high = high.add(amount.multiply(BigDecimal.valueOf(b.high(), 6)));
         }
