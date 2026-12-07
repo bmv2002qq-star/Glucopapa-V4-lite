@@ -35,7 +35,8 @@ public final class ProtectedOriginalInstrument extends Instrumentation {
                     BigDecimal.ONE,new FactCodec.Nutrients(null,null,null,null));
                 var food=new FactCodec.Meal(List.of(line),null);
                 var now=Instant.now();
-                writer.confirmMeal(scope,"archive-first",now,now,food);
+                var older=now.minus(java.time.Duration.ofDays(2));
+                writer.confirmMeal(scope,"archive-first",older,now,food);
                 byte[] incoming=backup.create("p",phrase);
                 byte[] exact=incoming.clone();
                 var previous=ProtectedOriginalFile.publish(folder,incoming);
@@ -48,9 +49,13 @@ public final class ProtectedOriginalInstrument extends Instrumentation {
                 var accepted=restore.prepare(incoming,"p",phrase);
                 var restored=restore.confirm(accepted,phrase);
                 require(restored.restoredRevision()==1&&restored.newEpoch()==1,"Unexpected restore outcome");
+                var sourceRange=backup.preview(incoming,"p",phrase);
+                require(older.equals(sourceRange.oldest()) && older.equals(sourceRange.latest()),"Input period was not exact");
                 require(Arrays.equals(Files.readAllBytes(previous),exact)&&Arrays.equals(incoming,exact),"Previous or incoming copy changed");
                 var latest=restore.verifiedOriginal("p",phrase);
-                require(backup.preview(latest,"p",phrase).revision()==2,"Verified original lost newer journal");
+                var latestPreview=backup.preview(latest,"p",phrase);
+                require(latestPreview.revision()==2&&older.equals(latestPreview.oldest())&&now.equals(latestPreview.latest()),
+                    "Protected original did not retain both dates");
                 require(Arrays.equals(latest,Files.readAllBytes(folder.resolve(restored.protectedOriginalName()))),"Different durable copy returned");
                 try(var files=Files.list(folder)){
                     require(files.filter(p->p.getFileName().toString().startsWith(".pending-original-")).count()==1,

@@ -24,12 +24,12 @@ public final class WorkBackupActivity extends Activity {
     private static final int SAVE=71, OPEN=72, RESTORE=73, SAVE_ORIGINAL=74;
     private static final String FILE_NAME="Glucopapa-journal.gp4w";
     private final ExecutorService io=Executors.newSingleThreadExecutor();
-    private TextView status;
+    private TextView status,archiveRange;
     private Button export,inspect,restore,original;
     private byte[] waitingExport;
     private AlertDialog passwordDialog,restoreDialog;
     private long visibleGeneration;
-    private long exportGeneration=-1;
+    private long exportGeneration=-1,previewGeneration=-1;
     private boolean visible;
     private WorkingOwnerState owner;
     private boolean alive() { return !isFinishing() && !isDestroyed(); }
@@ -56,6 +56,7 @@ public final class WorkBackupActivity extends Activity {
             original=button(box,"Сохранить версию до восстановления",()->requestPassword(false,this::prepareOriginal));
         }
         status=new TextView(this);box.addView(status);
+        archiveRange=new TextView(this);box.addView(archiveRange);
         setContentView(box);box.requestApplyInsets();
         setState(owner.ready()?"Выберите действие.":"Сначала создайте локальный профиль.",false);
     }
@@ -75,6 +76,7 @@ public final class WorkBackupActivity extends Activity {
     private void openPicker(int request) {
         boolean save=request==SAVE || request==SAVE_ORIGINAL;
         if(!alive() || !owner.ready()) { wipePrepared();return; }
+        archiveRange.setText("");
         var intent=new Intent(save?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(save?"application/octet-stream":"*/*");
@@ -172,20 +174,33 @@ public final class WorkBackupActivity extends Activity {
         }
     }
     private void previewDocument(Uri uri,char[] key) {
+        if(!visible || !alive() || previewGeneration!=-1){Arrays.fill(key,'\u0000');return;}
+        final long generation=visibleGeneration;
+        previewGeneration=generation;archiveRange.setText("");
         setState("Проверяю копию без восстановления…",true);
         io.execute(()->{
-            byte[] data=null;String msg;
+            byte[] data=null;String msg;String range="";
             try(var ledger=new CoreFactLedger(this)) {
                 data=read(uri);
                 var p=new WorkingLedgerBackup(this,ledger).preview(data,WorkingOwnerState.PROFILE,key);
                 msg="Копия проверена. Еда: "+p.meals()+". Инъекции: "+p.injections()+". Текущий журнал не изменён.";
+                range=period(p);
             } catch(IOException | RuntimeException e) {
                 msg="Копия не подтверждена. Проверьте файл и фразу. Текущий журнал не изменён.";
             } finally {
                 Arrays.fill(key,'\u0000');if(data!=null)Arrays.fill(data,(byte)0);
             }
-            String note=msg;runOnUiThread(()->setState(note,false));
+            String note=msg,dates=range;
+            runOnUiThread(()->{
+                if(previewGeneration!=generation || visibleGeneration!=generation || !visible || !alive())return;
+                previewGeneration=-1;setState(note,false);archiveRange.setText(dates);
+            });
         });
+    }
+    private static String period(WorkingLedgerBackup.Preview archive){
+        if(archive.oldest()==null || archive.latest()==null)return "В копии нет записей.";
+        var fmt=java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(java.time.ZoneId.systemDefault());
+        return "Период записей в копии: "+fmt.format(archive.oldest())+" – "+fmt.format(archive.latest())+".";
     }
     private void prepareRestore(Uri uri,char[] key) {
         setState("Сравниваю копию и текущую версию журнала…",true);
@@ -230,6 +245,7 @@ public final class WorkBackupActivity extends Activity {
             +"После замены текущие записи исчезнут из журнала. Перед заменой приложение сохранит "
             +"зашифрованный оригинал внутри CORE под той же фразой.");
         box.addView(warning);
+        var range=new TextView(this);range.setText(period(source));box.addView(range);
         var key=password(box,"Фраза для восстановления");
         var hint=new TextView(this);box.addView(hint);
         var dlg=new AlertDialog.Builder(this).setTitle("Подтвердить замену журнала").setView(box)
@@ -314,6 +330,11 @@ public final class WorkBackupActivity extends Activity {
     @Override protected void onStop() {
         visible=false;
         ++visibleGeneration;
+        archiveRange.setText("");
+        if(previewGeneration!=-1){
+            previewGeneration=-1;
+            setState("Проверка копии прекращена при выходе с экрана.",false);
+        }
         if(exportGeneration!=-1) {
             exportGeneration=-1;wipePrepared();
             setState("Подготовка копии прекращена при выходе с экрана. Файл не записан.",false);

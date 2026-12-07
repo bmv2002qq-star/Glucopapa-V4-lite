@@ -13,7 +13,7 @@ import java.util.Objects;
 
 /** Export/preview only. A verified archive is not permission to restore or mutate a working ledger. */
 final class WorkingLedgerBackup {
-    record Preview(long epoch,long revision,long meals,long injections) {}
+    record Preview(long epoch,long revision,long meals,long injections,Instant oldest,Instant latest) {}
     record ArchivedFact(String id,String owner,String kind,String request,String digest,long epoch,long revision,
                         String occurred,String confirmed,String linked,byte[] payload) {}
     record Material(Preview preview,List<ArchivedFact> facts) { Material { facts=List.copyOf(facts); } }
@@ -102,6 +102,7 @@ final class WorkingLedgerBackup {
                     throw new IOException("Ambiguous journal scope");
             }
             long total=0,meals=0,injections=0;
+            Instant oldest=null,latest=null;
             try(var c=db.rawQuery("SELECT f.owner,f.epoch,f.request_id,f.revision,f.kind,f.occurred_at_utc,f.confirmed_at_utc,f.meal_fact_id,f.payload,f.request_digest,m.kind,f.fact_id,m.revision"
                 +" FROM core_fact f LEFT JOIN core_fact m ON m.profile_id=f.profile_id AND m.fact_id=f.meal_fact_id"
                 +" WHERE f.profile_id=? ORDER BY f.revision",new String[]{owner})) {
@@ -121,8 +122,11 @@ final class WorkingLedgerBackup {
                             throw new IOException("Invalid injection");
                         injections++;
                     }
+                    var occurred=Instant.parse(c.getString(5));
                     var cmd=new CoreFactLedger.Command(new CoreFactLedger.Scope(owner,role,c.getLong(1),request),kind,
-                        Instant.parse(c.getString(5)),Instant.parse(c.getString(6)),link,raw);
+                        occurred,Instant.parse(c.getString(6)),link,raw);
+                    if(oldest==null || occurred.isBefore(oldest))oldest=occurred;
+                    if(latest==null || occurred.isAfter(latest))latest=occurred;
                     String receipt=c.getString(9);
                     if(!CoreFactLedger.digest(cmd).equals(receipt)) throw new IOException("Receipt digest mismatch");
                     if(collected!=null) collected.add(new ArchivedFact(id,role,kind.name(),request,receipt,c.getLong(1),
@@ -130,7 +134,7 @@ final class WorkingLedgerBackup {
                 }
             }
             if(total!=revision) throw new IOException("Incomplete journal revision");
-            return new Preview(epoch,revision,meals,injections);
+            return new Preview(epoch,revision,meals,injections,oldest,latest);
         } catch(android.database.sqlite.SQLiteException | IllegalArgumentException | java.time.DateTimeException e) {
             throw new IOException("Invalid journal snapshot",e);
         }
