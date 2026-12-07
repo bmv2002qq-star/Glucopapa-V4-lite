@@ -1,0 +1,182 @@
+package org.glukopapa.v4.lite.working;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+
+/** Unwired V2 backup replacement. No package provider, Activity or ordinary build calls it. */
+final class WorkingCorrectionRestore {
+    private record Stamp(long epoch,long facts,long corrections) {}
+    record Applied(long epoch,long facts,long corrections,String protectedOriginal) {}
+    private static final List<String> GATES=List.of("core_correction_event_no_delete","core_correction_receipt_no_delete",
+        "core_correction_base_match","core_correction_receipt_match",
+        "core_fact_no_delete","core_fact_check_insert","core_fact_advance_revision");
+    private record Table(String name,String order,String[] fields) {}
+    private static final List<Table> TABLES=List.of(
+        new Table("core_fact","revision","profile_id fact_id owner kind request_id request_digest epoch revision occurred_at_utc confirmed_at_utc meal_fact_id payload".split(" ")),
+        new Table("core_correction_event","sequence","profile_id fact_id fact_version epoch sequence owner kind state occurred_at_utc confirmed_at_utc payload".split(" ")),
+        new Table("core_correction_receipt","fact_id,fact_version","profile_id epoch actor request_id fact_id fact_version digest".split(" ")));
+    private final SQLiteDatabase db;
+    private final WorkingCorrectionArchive archive;
+    private final Path recovery;
+    private final Supplier<String> owner;
+    private final LongSupplier elapsed;
+    private static final Object REPLACE_LOCK=new Object();
+
+    static final class Review implements AutoCloseable {
+        private final WorkingCorrectionRestore origin;
+        private final String profile;
+        private final long start;
+        private final Stamp current;
+        private final WorkingCorrectionArchive.Review saved;
+        private byte[] exact;
+        private Review(WorkingCorrectionRestore origin,String profile,long start,Stamp current,WorkingCorrectionArchive.Review saved,byte[] exact){
+            this.origin=origin;this.profile=profile;this.start=start;this.current=current;this.saved=saved;this.exact=exact;
+        }
+        private synchronized byte[] take(WorkingCorrectionRestore claimant,long now)throws IOException{
+            if(origin!=claimant || exact==null || now<start || now-start>=120_000)throw new IOException("Closed or expired review");
+            var result=exact;exact=null;return result;
+        }
+        @Override public synchronized void close(){if(exact!=null){Arrays.fill(exact,(byte)0);exact=null;}}
+    }
+
+    WorkingCorrectionRestore(Context c,SQLiteDatabase db,Supplier<String> owner,LongSupplier elapsed)throws IOException{
+        this.db=Objects.requireNonNull(db);this.owner=Objects.requireNonNull(owner);this.elapsed=Objects.requireNonNull(elapsed);
+        archive=new WorkingCorrectionArchive(c);
+        recovery=Files.createDirectories(c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2"));
+    }
+
+    Review prepare(byte[] packed,String profile,char[] phrase)throws IOException {
+        if(packed==null || packed.length>WorkingBackupEnvelope.MAX_PACKED || !owned(profile))throw new IOException("Unowned archive");
+        var exact=packed.clone();boolean keep=false;
+        try{
+            var stamp=stableStamp(profile);
+            var saved=archive.review(db,exact,profile,phrase);
+            if(!owned(profile) || !stamp.equals(stableStamp(profile)))throw new IOException("Stale review");
+            keep=true;return new Review(this,profile,elapsed.getAsLong(),stamp,saved,exact);
+        }finally{if(!keep)Arrays.fill(exact,(byte)0);}
+    }
+
+    /** This internal method assumes an explicit native confirmation, which is not wired in WORK. */
+    Applied confirmed(Review review,char[] phrase)throws IOException {
+        if(review==null)throw new IOException("Preview required");
+        byte[] bytes=review.take(this,elapsed.getAsLong());
+        try{
+            synchronized(REPLACE_LOCK) {
+                if(!owned(review.profile)||!review.current.equals(stableStamp(review.profile)))throw new IOException("Stale review");
+                // Check password and source digest/schema before any side effect, again after persisting the original.
+                if(!review.saved.equals(archive.review(db,bytes,review.profile,phrase)))throw new IOException("Source changed");
+                long maximum=Math.max(review.current.epoch(),review.saved.epoch());
+                if(maximum>=CoreFactLedger.MAX_SAFE)throw new IOException("Epoch limit");
+                var original=protect(review,phrase);
+                long newEpoch=maximum+1;
+                return archive.withVerified(db,bytes,review.profile,phrase,(source,verified)->{
+                    if(!review.saved.equals(verified))throw new IOException("Source changed");
+                    replace(source,review,newEpoch);
+                    return new Applied(newEpoch,verified.facts(),verified.corrections(),original.getFileName().toString());
+                });
+            }
+        }finally{Arrays.fill(bytes,(byte)0);}
+    }
+
+    private Path protect(Review review,char[] password)throws IOException {
+        byte[] encrypted=archive.create(db,review.profile,password);
+        Path target=null;boolean ready=false;
+        try{
+            var a=archive.review(db,encrypted,review.profile,password);
+            if(!review.current.equals(new Stamp(a.epoch(),a.facts(),a.corrections())))
+                throw new IOException("Live journal changed");
+            target=Files.createTempFile(recovery,"original-",".gp4w");
+            Files.write(target,encrypted,StandardOpenOption.TRUNCATE_EXISTING);
+            try(var content=FileChannel.open(target,StandardOpenOption.WRITE)){content.force(true);}
+            try(var directory=FileChannel.open(recovery,StandardOpenOption.READ)){directory.force(true);}
+            byte[] read=Files.readAllBytes(target);
+            try{if(!MessageDigest.isEqual(read,encrypted))throw new IOException("Original not durable");}
+            finally{Arrays.fill(read,(byte)0);}
+            ready=true;return target;
+        }finally{Arrays.fill(encrypted,(byte)0);if(!ready && target!=null)Files.deleteIfExists(target);}
+    }
+
+    private void replace(SQLiteDatabase source,Review review,long epoch)throws IOException {
+        var profile=review.profile;
+        db.beginTransaction();
+        try{
+            if(!owned(profile)||!review.current.equals(stamp(profile)))throw new IOException("Stale review");
+            var definitions=new ArrayList<String>();
+            for(String gate:GATES){
+                try(var q=db.rawQuery("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?",new String[]{gate})){
+                    if(!q.moveToFirst()||q.isNull(0)||q.getString(0).isBlank())throw new IOException("Unverified database gate");
+                    definitions.add(q.getString(0));
+                }
+                db.execSQL("DROP TRIGGER "+gate);
+            }
+            for(int i=TABLES.size()-1;i>=0;i--) {
+                int count=db.delete(TABLES.get(i).name(),"profile_id=?",new String[]{profile});
+                long expected=i==0?review.current.facts():review.current.corrections();
+                if(count!=expected)throw new IOException("Prior journal count changed");
+            }
+            for(int i=0;i<TABLES.size();i++) {
+                long count=copy(source,TABLES.get(i),profile);
+                if(count!=(i==0?review.saved.facts():review.saved.corrections()))
+                    throw new IOException("Snapshot count changed");
+            }
+            var head=new ContentValues();head.put("epoch",epoch);head.put("revision",review.saved.facts());
+            if(db.update("core_profile",head,"profile_id=?",new String[]{profile})!=1)
+                throw new IOException("Profile changed");
+            for(String ddl:definitions)db.execSQL(ddl);
+            try(var q=db.rawQuery("PRAGMA foreign_key_check",null)){if(q.moveToFirst())throw new IOException("Restored links invalid");}
+            if(!owned(profile))throw new IOException("Owner scope changed");
+            db.setTransactionSuccessful();
+        }catch(android.database.sqlite.SQLiteException e){throw new IOException("V2 restore rolled back",e);}
+        finally{db.endTransaction();}
+    }
+
+    private long copy(SQLiteDatabase source,Table table,String profile)throws IOException {
+        long count=0;
+        try(var q=source.query(table.name(),table.fields(),"profile_id=?",new String[]{profile},null,null,table.order())){
+            while(q.moveToNext()){
+                var data=new ContentValues();
+                for(int i=0;i<table.fields().length;i++){
+                    var column=table.fields()[i];
+                    switch(q.getType(i)){
+                        case Cursor.FIELD_TYPE_NULL -> data.putNull(column);
+                        case Cursor.FIELD_TYPE_INTEGER -> data.put(column,q.getLong(i));
+                        case Cursor.FIELD_TYPE_STRING -> data.put(column,q.getString(i));
+                        case Cursor.FIELD_TYPE_BLOB -> data.put(column,q.getBlob(i));
+                        default -> throw new IOException("Unexpected archived column type");
+                    }
+                }
+                db.insertOrThrow(table.name(),null,data);count++;
+            }
+        }
+        return count;
+    }
+    private boolean owned(String profile){return profile!=null&&profile.equals(owner.get());}
+    private Stamp stableStamp(String profile)throws IOException{
+        if(db.getVersion()!=2 || db.inTransaction())throw new IOException("V2 restore requires its own transaction");
+        db.beginTransactionNonExclusive();
+        try{return stamp(profile);}
+        finally{db.endTransaction();}
+    }
+    private Stamp stamp(String profile)throws IOException{
+        try(var q=db.rawQuery("SELECT profile_id,epoch,revision FROM core_profile LIMIT 2",null)){
+            if(!q.moveToFirst() || !profile.equals(q.getString(0)))throw new IOException("Unowned database");
+            var s=new Stamp(q.getLong(1),q.getLong(2),WorkingCorrectionPreview.correctionSequence(db,profile));
+            if(q.moveToNext())throw new IOException("Multiple profiles");
+            return s;
+        }
+    }
+}

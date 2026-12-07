@@ -42,6 +42,13 @@ final class WorkingCorrectionArchive {
     }
 
     Review review(SQLiteDatabase v2,byte[] packed,String owner,char[] passphrase)throws IOException {
+        return withVerified(v2,packed,owner,passphrase,(unused,review)->review);
+    }
+
+    interface VerifiedUse<T>{T read(SQLiteDatabase snapshot,Review review)throws IOException;}
+
+    /** The validated bytes remain in a private read-only snapshot for this callback only. */
+    <T>T withVerified(SQLiteDatabase v2,byte[] packed,String owner,char[] passphrase,VerifiedUse<T> use)throws IOException {
         if(v2.getVersion()!=2)throw new IOException("V1 is not a V2 authority");
         synchronized(WorkingBackupStage.LOCK) {
             WorkingBackupStage.discardAbandoned(dir);
@@ -50,7 +57,10 @@ final class WorkingCorrectionArchive {
             try{
                 file=Files.createTempFile(dir,"preview-",".sqlite");
                 Files.write(file,data);
-                return inspect(file,v2,owner);
+                var review=inspect(file,v2,owner);
+                try(var source=SQLiteDatabase.openDatabase(file.toString(),null,SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)){
+                    return use.read(source,review);
+                }
             }finally{Arrays.fill(data,(byte)0);if(file!=null)clear(file);}
         }
     }
