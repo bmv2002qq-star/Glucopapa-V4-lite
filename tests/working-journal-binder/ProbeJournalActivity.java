@@ -11,5 +11,5 @@ public final class ProbeJournalActivity extends WorkingJournalActivity {
     }
     @Override LocalDate initialDay() { return LocalDate.of(2026,1,1); }
     @Override ZoneId displayZone() { return ZoneId.of("UTC"); }
-    @Override int pageSize() { return ProbeServerPin.LARGE?30:1; }
+    @Override int pageSize() { return ProbeServerPin.LARGE?30:ProbeServerPin.RANGE?10:1; }
 }

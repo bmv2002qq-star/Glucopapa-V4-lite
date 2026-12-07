@@ -30,6 +30,14 @@ public final class ProbeJournalProvider extends WorkingJournalContentPort {
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
         }
+        if(ProbePin.RANGE){
+            var shots=new ConfirmedFactWriter.VerifiedScope("probe",0,ConfirmedFactWriter.Role.M03);
+            var injection=new FactCodec.Injection("fixture",FactCodec.InsulinClass.RAPID,BigDecimal.ONE,null);
+            for(int i:new int[]{-31,-29,-7,-6,1}){
+                var time=t.plusSeconds(i*86400L);
+                writer.confirmInjection(shots,"shot"+i,time,time,injection);
+            }
+        }
         String pkg = "org.glukopapa.v4.lite.m01";
         var entry = new Registry(org.glukopapa.v4.lite.security.AccessPolicy.Module.M01,pkg,ProbePin.SHA,Domain.WORK,1,1,true,"probe",Set.of(Port.READ_PAGE));
         port = WorkingJournalPort.forBinder(context,p -> pkg.equals(p) ? entry : null,

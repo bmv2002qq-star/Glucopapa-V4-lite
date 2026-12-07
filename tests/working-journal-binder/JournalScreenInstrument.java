@@ -44,6 +44,21 @@ public final class JournalScreenInstrument extends Instrumentation {
                 }
                 await(()->((TextView)rows.getChildAt(119)).getText().toString().equals("00:08:50 · Еда")
                     && status.getText().toString().equals("Загружено: 531. На экране записи 412–531."),"Last entry past old cap");
+            }else if(ProbeServerPin.RANGE){
+                var totals=(TextView)root.findViewWithTag("journal-totals");
+                var seven=(Button)root.findViewWithTag("journal-seven-days");
+                var thirty=(Button)root.findViewWithTag("journal-thirty-days");
+                var day=(Button)root.findViewWithTag("journal-one-day");
+                await(()->rows.getChildCount()==2 && totals.getText().toString().equals("Записи еды: 2 · записи инъекций: 0"),"Day summary");
+                runOnMainSync(seven::performClick);
+                await(()->rows.getChildCount()==3 && totals.getText().toString().equals("Записи еды: 2 · записи инъекций: 1")
+                    && ((TextView)rows.getChildAt(0)).getText().toString().startsWith("2025-12-26"),"Seven local dates, earlier boundary excluded");
+                runOnMainSync(thirty::performClick);
+                await(()->rows.getChildCount()==5 && totals.getText().toString().equals("Записи еды: 2 · записи инъекций: 3")
+                    && ((TextView)rows.getChildAt(0)).getText().toString().startsWith("2025-12-03"),"Thirty local dates, outside bounds excluded");
+                runOnMainSync(day::performClick);
+                await(()->rows.getChildCount()==2 && totals.getText().toString().equals("Записи еды: 2 · записи инъекций: 0")
+                    && ((TextView)rows.getChildAt(0)).getText().toString().equals("00:00:00 · Еда"),"Switching period resets totals and rows");
             }else{
             await(()->rows.getChildCount()==1 && more.isEnabled() &&
                 ((TextView)rows.getChildAt(0)).getText().toString().equals("00:00:00 · Еда"),"First real page in UI");
@@ -58,6 +73,7 @@ public final class JournalScreenInstrument extends Instrumentation {
             report.putString("result","PASS");
             report.putString("detail",ProbeServerPin.LARGE?
                 "531 real SQLite entries through cursor pages; 120 maximum onscreen; last entry visible; cleared on stop":
+                ProbeServerPin.RANGE?"Exact inclusive local day, 7-day and 30-day windows; record counts reset on switch; no future rows":
                 "pinned CORE; actual first and second page in M01; screen capture blocked; clears on stop");
             finish(Activity.RESULT_OK,report);
         } catch(Exception|AssertionError e) {

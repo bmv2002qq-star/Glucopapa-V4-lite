@@ -23,13 +23,14 @@ public abstract class WorkingJournalActivity extends Activity {
     private static final int VISIBLE_LIMIT=120;
     private LinearLayout rows;
     private ScrollView scroll;
-    private TextView heading,status;
+    private TextView heading,status,totals;
     private Button more;
     private boolean visible,busy;
     private long generation;
     private String cursor;
     private Pairing displayed;
-    private long count;
+    private long count,meals,injections;
+    private int period=1;
     private WorkingJournalClient.Row last;
     record Pairing(WorkingJournalClient.Endpoint core,String profile) {}
     abstract Pairing pairing();
@@ -45,6 +46,8 @@ public abstract class WorkingJournalActivity extends Activity {
         if(state!=null) {
             try { day=LocalDate.parse(state.getString("day",day.toString())); }
             catch(java.time.DateTimeException ignored) { day=initialDay(); }
+            var window=state.getInt("journal-period",1);
+            if(window==7 || window==30)period=window;
         }
         zone=displayZone();
         var layout=new LinearLayout(this);
@@ -62,8 +65,14 @@ public abstract class WorkingJournalActivity extends Activity {
         button(nav,"Дата",()->new DatePickerDialog(this,(p,y,m,d)->{day=LocalDate.of(y,m+1,d);load(false);},
             day.getYear(),day.getMonthValue()-1,day.getDayOfMonth()).show());
         button(nav,"Следующий день",()->{day=day.plusDays(1);load(false);});
+        var windows=new LinearLayout(this);layout.addView(windows);
+        button(windows,"День",()->selectPeriod(1)).setTag("journal-one-day");
+        button(windows,"7 дней",()->selectPeriod(7)).setTag("journal-seven-days");
+        button(windows,"30 дней",()->selectPeriod(30)).setTag("journal-thirty-days");
         button(layout,"Обновить",()->load(false));
         status=new TextView(this); status.setTag("journal-status"); layout.addView(status);
+        totals=new TextView(this);totals.setTag("journal-totals");layout.addView(totals);
+        totals.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
         scroll=new ScrollView(this);
         rows=new LinearLayout(this); rows.setTag("journal-rows"); rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows); layout.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
@@ -76,12 +85,13 @@ public abstract class WorkingJournalActivity extends Activity {
         var b=new Button(this); b.setText(title); b.setOnClickListener(v->action.run()); parent.addView(b); return b;
     }
 
+    private void selectPeriod(int days){period=days;load(false);}
     @Override protected final void onStart() { super.onStart(); visible=true; load(false); }
     @Override protected final void onStop() {
         visible=false; generation++; busy=false; displayed=null; clearPages(); status.setText("");
         super.onStop();
     }
-    @Override protected final void onSaveInstanceState(Bundle out) { out.putString("day",day.toString()); super.onSaveInstanceState(out); }
+    @Override protected final void onSaveInstanceState(Bundle out) { out.putString("day",day.toString());out.putInt("journal-period",period); super.onSaveInstanceState(out); }
     @Override protected final void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
 
     private void load(boolean append) {
@@ -91,16 +101,17 @@ public abstract class WorkingJournalActivity extends Activity {
         if(!append || !java.util.Objects.equals(displayed,paired))clearPages();
         displayed=paired;
         more.setEnabled(false);
-        heading.setText("Журнал · "+day);
+        var first=day.minusDays(period-1L);
+        heading.setText(period==1?"Журнал · "+day:"Журнал · "+first+" – "+day);
         if(paired==null) {
             clearPages(); busy=false;
             status.setText("Журнал не подключён к CORE.");
             return;
         }
-        var start=day.atStartOfDay(zone).toInstant();
+        var start=first.atStartOfDay(zone).toInstant();
         var end=day.plusDays(1).atStartOfDay(zone).toInstant();
         var token=cursor;
-        if (!start.isBefore(end)) { busy=false; status.setText("Этот день недоступен в выбранном часовом поясе."); return; }
+        if (!start.isBefore(end)) { busy=false; status.setText("Этот период недоступен в выбранном часовом поясе."); return; }
         busy=true;
         status.setText("Чтение журнала…");
         worker.execute(()->{
@@ -117,8 +128,8 @@ public abstract class WorkingJournalActivity extends Activity {
     }
 
     private void clearPages(){
-        cursor=null;last=null;count=0;
-        rows.removeAllViews();scroll.scrollTo(0,0);
+        cursor=null;last=null;count=meals=injections=0;
+        totals.setText("");rows.removeAllViews();scroll.scrollTo(0,0);
     }
 
     private void show(WorkingJournalClient.Page page) {
@@ -144,7 +155,10 @@ public abstract class WorkingJournalActivity extends Activity {
         int firstNew=rows.getChildCount();
         for(var row:page.rows()) {
             var label=new TextView(this);
-            label.setText(TIME.format(row.occurred().atZone(zone))+" · "+(row.kind()==WorkingJournalClient.Kind.MEAL?"Еда":"Инъекция"));
+            var local=row.occurred().atZone(zone);
+            var type=row.kind()==WorkingJournalClient.Kind.MEAL;
+            if(type)meals++;else injections++;
+            label.setText((period==1?"":local.toLocalDate()+" · ")+TIME.format(local)+" · "+(type?"Еда":"Инъекция"));
             label.setTextSize(18);
             rows.addView(label);
             ++count;last=row;
@@ -157,7 +171,9 @@ public abstract class WorkingJournalActivity extends Activity {
                 var node=rows.getChildAt(firstNew);
                 scroll.post(()->{if(visible && node.getParent()==rows)scroll.scrollTo(0,node.getTop());});
             }
-        } else status.setText(count==0?"Нет записей за этот день.":"Показано записей: "+count);
+        } else status.setText(count==0?(period==1?"Нет записей за этот день.":"Нет записей за этот период."):"Показано записей: "+count);
+        if(count!=0)totals.setText("Записи еды: "+meals+" · записи инъекций: "+injections+
+            (cursor==null?"":" · пока загружено не всё"));
         more.setEnabled(cursor!=null);
     }
 }
