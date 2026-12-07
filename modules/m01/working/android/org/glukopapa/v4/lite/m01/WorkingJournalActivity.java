@@ -19,6 +19,43 @@ import java.util.concurrent.Executors;
 
 /** Read-only journal screen. Concrete host supplies locally paired CORE, never Intent input. */
 public abstract class WorkingJournalActivity extends Activity {
+    /** Independent fence for sensitive aggregate text, including multi-resume windows. */
+    static final class NutritionFocus {
+        private boolean focused;
+        private boolean refreshNeeded;
+        private long generation;
+
+        void start(boolean currentlyFocused) {
+            generation++;
+            focused=currentlyFocused;
+            refreshNeeded=!currentlyFocused;
+        }
+
+        void stop() {
+            generation++;
+            focused=false;
+            refreshNeeded=false;
+        }
+
+        boolean change(boolean nowFocused) {
+            if (focused==nowFocused) return false;
+            generation++;
+            focused=nowFocused;
+            if (!nowFocused) {
+                refreshNeeded=true;
+                return false;
+            }
+            boolean fresh=refreshNeeded;
+            refreshNeeded=false;
+            return fresh;
+        }
+
+        boolean focused() { return focused; }
+        long token() { return generation; }
+        boolean allows(long token) { return focused && token==generation; }
+    }
+
+    private final NutritionFocus nutritionFocus=new NutritionFocus();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LocalDate day;
     private ZoneId zone;
@@ -157,9 +194,24 @@ public abstract class WorkingJournalActivity extends Activity {
             (filter==TypeFilter.MEAL && row.kind()==WorkingJournalClient.Kind.MEAL) ||
             (filter==TypeFilter.INJECTION && row.kind()!=WorkingJournalClient.Kind.MEAL);
     }
-    @Override protected final void onStart() { super.onStart(); visible=true; load(false); }
+    @Override protected final void onStart() {
+        super.onStart();visible=true;nutritionFocus.start(hasWindowFocus());load(false);
+    }
+    @Override public final void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!visible) return;
+        boolean refresh = nutritionFocus.change(focused);
+        if (!focused) {
+            showNutrition(null);
+        } else if (refresh && filter!=TypeFilter.INJECTION && !isFinishing()) {
+            // A fresh first page revalidates the grant and generates the matching snapshot/cursor.
+            // Never attach a newly read aggregate to pages from the previous focused snapshot.
+            load(false);
+        }
+    }
     @Override protected final void onStop() {
         visible=false;
+        nutritionFocus.stop();
         if(calendar!=null){var dialog=calendar;calendar=null;dialog.dismiss();}
         generation++; busy=false; displayed=null; clearPages(); status.setText("");
         super.onStop();
@@ -190,7 +242,8 @@ public abstract class WorkingJournalActivity extends Activity {
         var start=window.start();
         var end=window.end();
         var token=cursor;
-        boolean requestNutrition=token==null && filter!=TypeFilter.INJECTION;
+        boolean requestNutrition=token==null && filter!=TypeFilter.INJECTION && nutritionFocus.focused();
+        long nutritionTicket=nutritionFocus.token();
         if (!start.isBefore(end)) { busy=false; status.setText("Этот период недоступен в выбранном часовом поясе."); return; }
         busy=true;
         status.setText("Чтение журнала…");
@@ -205,7 +258,8 @@ public abstract class WorkingJournalActivity extends Activity {
                     clearPages(); busy=false;
                     status.setText("Профиль изменился. Обновите журнал."); return;
                 }
-                if (requestNutrition) showNutrition(view.totals());
+                if (requestNutrition && nutritionFocus.allows(nutritionTicket) && hasWindowFocus())
+                    showNutrition(view.totals());
                 show(view.page());
             });
         });
