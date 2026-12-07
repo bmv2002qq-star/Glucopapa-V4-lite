@@ -12,6 +12,7 @@ PACKAGE = {x: "org.glukopapa.v4.lite." + x for x in ("core", "m01", "m02", "m03"
 SHA = re.compile(r"[0-9a-f]{64}")
 SIGNER = re.compile(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", re.M)
 NON_WORK = re.compile(r"(?:\.g0\.|[./_-](?:qa|demo|fixture|testdata|synthetic)[./_-]|portprobe|ledgerprobe|sourcecheck|ProbeJournal|JournalScreenInstrument|TypedFixtureStore)", re.I)
+RESEARCH_PATH = re.compile(r"(?:^|[/.])research(?:[/.]|$)", re.I)
 DEX_CLASS = re.compile(rb"Lorg/glukopapa/v4/lite/[^;\x00]{1,180};")
 INITIAL_DB = re.compile(r"\.(?:db|sqlite3?|db-wal|db-shm)$", re.I)
 
@@ -55,13 +56,18 @@ def check(apk, comp, expected, tools):
         for name in names:
             if name.startswith("/") or "\\" in name or ".." in pathlib.PurePosixPath(name).parts:
                 raise ValueError("unsafe APK entry path")
+            if RESEARCH_PATH.search(name):
+                raise ValueError("research entry is forbidden in a WORK APK")
             if NON_WORK.search(name) or INITIAL_DB.search(name):
                 raise ValueError("test/demo marker or preloaded database in APK entries")
             if re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex", name):
                 if z.getinfo(name).file_size > 64 * 1024 * 1024:
                     raise ValueError("DEX exceeds inspection bound")
                 for m in DEX_CLASS.finditer(z.read(name)):
-                    if NON_WORK.search(m[0].decode("ascii", errors="replace").replace("/", ".")):
+                    descriptor = m[0].decode("ascii", errors="replace").replace("/", ".")
+                    if RESEARCH_PATH.search(descriptor):
+                        raise ValueError("research application class is forbidden in WORK DEX")
+                    if NON_WORK.search(descriptor):
                         raise ValueError("test/demo application class present in DEX")
     with apk.open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()

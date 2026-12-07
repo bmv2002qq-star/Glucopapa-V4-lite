@@ -56,3 +56,8 @@ python3 tools/check-work-update.py --current /local/current --current-pins /loca
 ```
 
 Скрипт заново сверяет оба комплекта с ведомостями и перечисляет только изменившиеся роли и версии. Он отклоняет испытательные ведомости, смену подписи или пакета, откат и другие байты под прежним номером версии. По умолчанию скрипт не подключается к телефону. Добавьте `--device-serial <выбранный-serial>`, только если хотите сопоставить проверенный текущий комплект с установленными APK на своём подключённом физическом Android 16. В таком режиме план выводится только после совпадения всех четырёх APK, серийный номер в нём не показывается. Скрипт ничего не устанавливает, не читает пользовательский журнал и не гарантирует совместимость одновременно обновляемых компонентов.
+
+Research M04–M06 stays outside the ordinary WORK set. The shared packaging
+check rejects research directories in APK entries and project research class
+descriptors in both primary and secondary DEX. This is a packaging restriction,
+not a clinical validation or an authorization to use any model.
