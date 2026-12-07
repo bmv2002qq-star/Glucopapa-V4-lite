@@ -24,7 +24,8 @@ public abstract class WorkingJournalActivity extends Activity {
     private LinearLayout rows;
     private ScrollView scroll;
     private TextView heading,status,totals;
-    private Button more;
+    private Button more,nextDay,today;
+    private DatePickerDialog calendar;
     private final Button[] typeButtons=new Button[3];
     private enum TypeFilter { ALL, MEAL, INJECTION }
     private TypeFilter filter=TypeFilter.ALL;
@@ -37,7 +38,7 @@ public abstract class WorkingJournalActivity extends Activity {
     private WorkingJournalClient.Row last;
     record Pairing(WorkingJournalClient.Endpoint core,String profile) {}
     abstract Pairing pairing();
-    LocalDate initialDay() { return LocalDate.now(); }
+    LocalDate initialDay() { return LocalDate.now(displayZone()); }
     ZoneId displayZone() { return ZoneId.systemDefault(); }
     int pageSize() { return 30; }
     private static final DateTimeFormatter TIME=DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -67,9 +68,10 @@ public abstract class WorkingJournalActivity extends Activity {
         heading=new TextView(this); heading.setTextSize(22); layout.addView(heading);
         var nav=new LinearLayout(this); layout.addView(nav);
         button(nav,"Предыдущий день",()->{day=day.minusDays(1);load(false);});
-        button(nav,"Дата",()->new DatePickerDialog(this,(p,y,m,d)->{day=LocalDate.of(y,m+1,d);load(false);},
-            day.getYear(),day.getMonthValue()-1,day.getDayOfMonth()).show());
-        button(nav,"Следующий день",()->{day=day.plusDays(1);load(false);});
+        button(nav,"Дата",this::chooseDay);
+        nextDay=button(nav,"Следующий день",()->selectDay(day.plusDays(1)));
+        for(int i=0;i<nav.getChildCount();i++)nav.getChildAt(i).setLayoutParams(
+            new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         var windows=new LinearLayout(this);layout.addView(windows);
         button(windows,"День",()->selectPeriod(1)).setTag("journal-one-day");
         button(windows,"7 дней",()->selectPeriod(7)).setTag("journal-seven-days");
@@ -80,7 +82,9 @@ public abstract class WorkingJournalActivity extends Activity {
         typeButtons[2]=button(types,"Только инъекции",()->selectFilter(TypeFilter.INJECTION));
         for(var b:typeButtons)b.setLayoutParams(new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         showSelectedFilter();
-        button(layout,"Обновить",()->load(false));
+        var quick=new LinearLayout(this);layout.addView(quick);
+        today=button(quick,"Сегодня",()->selectDay(LocalDate.now(zone)));
+        button(quick,"Обновить",()->load(false));
         status=new TextView(this); status.setTag("journal-status"); layout.addView(status);
         totals=new TextView(this);totals.setTag("journal-totals");layout.addView(totals);
         totals.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -96,6 +100,21 @@ public abstract class WorkingJournalActivity extends Activity {
         var b=new Button(this); b.setText(title); b.setOnClickListener(v->action.run()); parent.addView(b); return b;
     }
 
+    private void selectDay(LocalDate date) {
+        if(!visible || date.isAfter(LocalDate.now(zone)))return;
+        day=date;load(false);
+    }
+    private void chooseDay() {
+        if(!visible || calendar!=null)return;
+        var dialog=new DatePickerDialog(this,(p,y,m,d)->selectDay(LocalDate.of(y,m+1,d)),
+            day.getYear(),day.getMonthValue()-1,day.getDayOfMonth());
+        dialog.getDatePicker().setMaxDate(LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()-1);
+        dialog.setButton(DatePickerDialog.BUTTON_NEGATIVE,"Отмена",(d,w)->d.cancel());
+        dialog.setOnDismissListener(d->{if(calendar==dialog)calendar=null;});
+        calendar=dialog;
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
     private void selectPeriod(int days){period=days;load(false);}
     private void selectFilter(TypeFilter value) {
         if(filter==value)return;
@@ -116,7 +135,9 @@ public abstract class WorkingJournalActivity extends Activity {
     }
     @Override protected final void onStart() { super.onStart(); visible=true; load(false); }
     @Override protected final void onStop() {
-        visible=false; generation++; busy=false; displayed=null; clearPages(); status.setText("");
+        visible=false;
+        if(calendar!=null){var dialog=calendar;calendar=null;dialog.dismiss();}
+        generation++; busy=false; displayed=null; clearPages(); status.setText("");
         super.onStop();
     }
     @Override protected final void onSaveInstanceState(Bundle out) { out.putString("day",day.toString());out.putInt("journal-period",period);out.putString("journal-filter",filter.name()); super.onSaveInstanceState(out); }
@@ -124,6 +145,9 @@ public abstract class WorkingJournalActivity extends Activity {
 
     private void load(boolean append) {
         if (!visible || (append && (busy || cursor==null))) return;
+        var current=LocalDate.now(zone);
+        if(day.isAfter(current)){day=current;append=false;}
+        nextDay.setEnabled(day.isBefore(current));today.setEnabled(day.isBefore(current));
         long request=++generation;
         Pairing paired=pairing();
         if(!append || !java.util.Objects.equals(displayed,paired))clearPages();
