@@ -20,14 +20,17 @@ public abstract class WorkingJournalActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LocalDate day;
     private ZoneId zone;
+    private static final int VISIBLE_LIMIT=120;
     private LinearLayout rows;
+    private ScrollView scroll;
     private TextView heading,status;
     private Button more;
     private boolean visible,busy;
     private long generation;
     private String cursor;
     private Pairing displayed;
-    private int count;
+    private long count;
+    private WorkingJournalClient.Row last;
     record Pairing(WorkingJournalClient.Endpoint core,String profile) {}
     abstract Pairing pairing();
     LocalDate initialDay() { return LocalDate.now(); }
@@ -61,7 +64,7 @@ public abstract class WorkingJournalActivity extends Activity {
         button(nav,"Следующий день",()->{day=day.plusDays(1);load(false);});
         button(layout,"Обновить",()->load(false));
         status=new TextView(this); status.setTag("journal-status"); layout.addView(status);
-        var scroll=new ScrollView(this);
+        scroll=new ScrollView(this);
         rows=new LinearLayout(this); rows.setTag("journal-rows"); rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows); layout.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         more=button(layout,"Следующая страница",()->load(true)); more.setTag("journal-more");
@@ -75,7 +78,7 @@ public abstract class WorkingJournalActivity extends Activity {
 
     @Override protected final void onStart() { super.onStart(); visible=true; load(false); }
     @Override protected final void onStop() {
-        visible=false; generation++; busy=false; cursor=null; displayed=null; count=0; rows.removeAllViews(); status.setText("");
+        visible=false; generation++; busy=false; displayed=null; clearPages(); status.setText("");
         super.onStop();
     }
     @Override protected final void onSaveInstanceState(Bundle out) { out.putString("day",day.toString()); super.onSaveInstanceState(out); }
@@ -85,12 +88,12 @@ public abstract class WorkingJournalActivity extends Activity {
         if (!visible || (append && (busy || cursor==null))) return;
         long request=++generation;
         Pairing paired=pairing();
-        if(!append || !java.util.Objects.equals(displayed,paired)) { rows.removeAllViews();cursor=null;count=0; }
+        if(!append || !java.util.Objects.equals(displayed,paired))clearPages();
         displayed=paired;
         more.setEnabled(false);
         heading.setText("Журнал · "+day);
         if(paired==null) {
-            rows.removeAllViews(); cursor=null; count=0; busy=false;
+            clearPages(); busy=false;
             status.setText("Журнал не подключён к CORE.");
             return;
         }
@@ -105,7 +108,7 @@ public abstract class WorkingJournalActivity extends Activity {
             runOnUiThread(()->{
                 if(!visible || isFinishing() || request!=generation) return;
                 if(!paired.equals(pairing())) {
-                    rows.removeAllViews(); cursor=null; count=0; busy=false;
+                    clearPages(); busy=false;
                     status.setText("Профиль изменился. Обновите журнал."); return;
                 }
                 show(page);
@@ -113,10 +116,15 @@ public abstract class WorkingJournalActivity extends Activity {
         });
     }
 
+    private void clearPages(){
+        cursor=null;last=null;count=0;
+        rows.removeAllViews();scroll.scrollTo(0,0);
+    }
+
     private void show(WorkingJournalClient.Page page) {
         busy=false;
         if(page.state()!=WorkingJournalClient.State.OK) {
-            rows.removeAllViews();cursor=null;count=0;
+            clearPages();
             status.setText(switch(page.state()) {
                 case DENIED -> "Нет доступа к журналу.";
                 case RESTART -> "Журнал изменился. Нажмите «Обновить».";
@@ -124,17 +132,31 @@ public abstract class WorkingJournalActivity extends Activity {
             });
             return;
         }
+        if(last!=null && !page.rows().isEmpty()){
+            var first=page.rows().get(0);
+            int order=last.occurred().compareTo(first.occurred());
+            if(order>0 || (order==0 && last.id().compareTo(first.id())>=0)){
+                clearPages();status.setText("Порядок записей изменился. Нажмите «Обновить».");return;
+            }
+        }
+        int trim=Math.max(0,rows.getChildCount()+page.rows().size()-VISIBLE_LIMIT);
+        if(trim>0)rows.removeViews(0,trim);
+        int firstNew=rows.getChildCount();
         for(var row:page.rows()) {
             var label=new TextView(this);
             label.setText(TIME.format(row.occurred().atZone(zone))+" · "+(row.kind()==WorkingJournalClient.Kind.MEAL?"Еда":"Инъекция"));
             label.setTextSize(18);
             rows.addView(label);
-            ++count;
+            ++count;last=row;
         }
         cursor=page.next();
-        if(count>=500 && cursor!=null) {
-            cursor=null;
-            status.setText("Показано записей: "+count+". Остальные записи не загружены.");
+        int shown=rows.getChildCount();
+        if(count>shown){
+            status.setText("Загружено: "+count+". На экране записи "+(count-shown+1)+"–"+count+".");
+            if(firstNew<shown){
+                var node=rows.getChildAt(firstNew);
+                scroll.post(()->{if(visible && node.getParent()==rows)scroll.scrollTo(0,node.getTop());});
+            }
         } else status.setText(count==0?"Нет записей за этот день.":"Показано записей: "+count);
         more.setEnabled(cursor!=null);
     }

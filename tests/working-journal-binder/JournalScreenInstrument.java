@@ -32,17 +32,33 @@ public final class JournalScreenInstrument extends Instrumentation {
             var rows=(LinearLayout)root.findViewWithTag("journal-rows");
             var more=(Button)root.findViewWithTag("journal-more");
             var status=(TextView)root.findViewWithTag("journal-status");
+            if(ProbeServerPin.LARGE){
+                await(()->rows.getChildCount()==30 && more.isEnabled(),"First 30 entries");
+                for(int step=2;step<=18;step++){
+                    final int loaded=Math.min(531,step*30);
+                    final int count=Math.min(loaded,120);
+                    runOnMainSync(more::performClick);
+                    await(()->rows.getChildCount()==count && more.isEnabled()==(loaded<531)
+                        && (loaded<=120?status.getText().toString().equals("Показано записей: "+loaded):
+                            status.getText().toString().startsWith("Загружено: "+loaded+".")),"Exact bounded page "+step);
+                }
+                await(()->((TextView)rows.getChildAt(119)).getText().toString().equals("00:08:50 · Еда")
+                    && status.getText().toString().equals("Загружено: 531. На экране записи 412–531."),"Last entry past old cap");
+            }else{
             await(()->rows.getChildCount()==1 && more.isEnabled() &&
                 ((TextView)rows.getChildAt(0)).getText().toString().equals("00:00:00 · Еда"),"First real page in UI");
             runOnMainSync(more::performClick);
             await(()->rows.getChildCount()==2 && !more.isEnabled() &&
                 ((TextView)rows.getChildAt(1)).getText().toString().equals("00:00:01 · Еда") &&
                 status.getText().toString().equals("Показано записей: 2"),"Second page appends");
+            }
             await(()->(screen.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)!=0,"Protected display");
             runOnMainSync(screen::finish);
             await(()->rows.getChildCount()==0 && status.getText().length()==0,"Clears displayed data after stop");
             report.putString("result","PASS");
-            report.putString("detail","pinned CORE; actual first and second page in M01; screen capture blocked; clears on stop");
+            report.putString("detail",ProbeServerPin.LARGE?
+                "531 real SQLite entries through cursor pages; 120 maximum onscreen; last entry visible; cleared on stop":
+                "pinned CORE; actual first and second page in M01; screen capture blocked; clears on stop");
             finish(Activity.RESULT_OK,report);
         } catch(Exception|AssertionError e) {
             report.putString("result","FAIL");

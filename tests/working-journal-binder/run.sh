@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 base=tests/working-journal-binder
 variant="${3:-binder}"
-[[ "$variant" == binder || "$variant" == ui ]]
+[[ "$variant" == binder || "$variant" == ui || "$variant" == largeui ]]
 mkdir -p "$2"; out="$(realpath "$2")"
 if [[ "$1" == test ]]; then
   target=org.glukopapa.v4.lite.m01
@@ -14,7 +14,7 @@ if [[ "$1" == test ]]; then
   [[ -z "$(adb shell pm list packages "$provider" | tr -d '\r')" ]]
   trap 'adb uninstall "$target" >/dev/null 2>&1 || true; adb uninstall "$provider" >/dev/null 2>&1 || true' EXIT
   adb install "$out/core.apk"
-  if [[ "$variant" == ui ]]; then
+  if [[ "$variant" == ui || "$variant" == largeui ]]; then
     adb install "$out/client-ui.apk"
     adb shell am instrument -w "$target/org.glukopapa.v4.lite.m01.JournalScreenInstrument" | tee "$out/screen.txt"
     grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$out/screen.txt"
@@ -44,7 +44,9 @@ for key in "${keys[@]}"; do
 done
 pin="$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/allowed.p12" -storepass:env JOURNAL_TEST_PASS -alias probe | sha256sum | cut -d ' ' -f 1)"
 [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
-printf 'package org.glukopapa.v4.lite.working; final class ProbePin { static final String SHA="%s"; }\n' "$pin" > "$tmp/ProbePin.java"
+large=false
+if [[ "$variant" == largeui ]]; then large=true; fi
+printf 'package org.glukopapa.v4.lite.working; final class ProbePin { static final String SHA="%s"; static final boolean LARGE=%s; }\n' "$pin" "$large" > "$tmp/ProbePin.java"
 compile() {
   local name="$1" manifest="$2" source_assets="$3"; shift 3
   mkdir -p "$tmp/$name/classes" "$tmp/$name/dex"
@@ -66,10 +68,10 @@ compile server "$base/core.xml" core/working/assets \
   core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
   core/working/java/org/glukopapa/v4/lite/working/*.java "$base/ProbeJournalProvider.java" "$tmp/ProbePin.java"
 sign server core core
-if [[ "$variant" == ui ]]; then
+if [[ "$variant" == ui || "$variant" == largeui ]]; then
   core_pin="$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/core.p12" -storepass:env JOURNAL_TEST_PASS -alias probe | sha256sum | cut -d ' ' -f 1)"
   [[ "$core_pin" =~ ^[0-9a-f]{64}$ ]]
-  printf 'package org.glukopapa.v4.lite.m01; final class ProbeServerPin { static final String SHA="%s"; }\n' "$core_pin" > "$tmp/ProbeServerPin.java"
+  printf 'package org.glukopapa.v4.lite.m01; final class ProbeServerPin { static final String SHA="%s"; static final boolean LARGE=%s; }\n' "$core_pin" "$large" > "$tmp/ProbeServerPin.java"
   compile client "$base/client-ui.xml" "" modules/m01/working/android/org/glukopapa/v4/lite/m01/*.java     "$base/ProbeJournalActivity.java" "$base/JournalScreenInstrument.java" "$tmp/ProbeServerPin.java"
   sign client allowed client-ui
 else
