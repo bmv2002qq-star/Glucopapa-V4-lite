@@ -40,8 +40,13 @@ def journal_rows(expected):
     raise AssertionError(f"Expected exactly {expected} owner journal rows, including one meal")
 
 
-def visible_journal(expected):
+def reset_core():
+    u.adb("shell", "am", "force-stop", u.CORE)
     u.launch(u.CORE_ACTIVITY)
+
+
+def visible_journal(expected):
+    reset_core()
     u.click(u.CORE, "Подробности записей")
     rows = journal_rows(expected)
     u.click(u.CORE, next(row for row in rows if row.startswith("Еда · ")))
@@ -53,7 +58,7 @@ def visible_journal(expected):
         u.node(u.CORE, "Название: FixtureLegacyLaterB")
         u.node(u.CORE, "Записано: 1 ЕД")
         u.click(u.CORE, "Закрыть")
-    u.adb("shell", "input", "keyevent", "4")
+    reset_core()
 
 
 def source_hash():
