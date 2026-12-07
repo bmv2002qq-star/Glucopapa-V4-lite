@@ -9,6 +9,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -50,12 +51,12 @@ public final class WorkJournalDetailsActivity extends Activity {
         var title=line(root,"Подробности журнала");title.setTextSize(24);
         status=line(root,"");
         var nav=new LinearLayout(this);root.addView(nav);
-        older=button(nav,"Предыдущий день",()->{selected=selected.minusDays(1);reset();});
-        newer=button(nav,"Следующий день",()->{if(selected.isBefore(LocalDate.now(zone))){selected=selected.plusDays(1);reset();}});
+        older=button(nav,"Предыдущий день",()->stepDay(-1));
+        newer=button(nav,"Следующий день",()->stepDay(1));
         for(var b:new Button[]{older,newer})b.setLayoutParams(new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
         var dates=new LinearLayout(this);root.addView(dates);
         calendar=button(dates,"Выбрать дату",this::chooseDay);
-        today=button(dates,"Сегодня",()->selectDay(LocalDate.now(zone)));
+        today=button(dates,"Сегодня",()->selectDay(LocalDate.now(ZoneId.systemDefault())));
         for(var b:new Button[]{calendar,today})b.setLayoutParams(new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
         refresh=button(root,"Обновить день",this::reset);
         nutrition=button(root,"Итоги питания",this::chooseNutrition);
@@ -75,12 +76,29 @@ public final class WorkJournalDetailsActivity extends Activity {
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
+    private boolean refreshZone() {
+        var current=ZoneId.systemDefault();
+        if(zone.equals(current))return false;
+        var now=Instant.now();var today=now.atZone(current).toLocalDate();
+        if(selected.equals(now.atZone(zone).toLocalDate()) || selected.isAfter(today))selected=today;
+        zone=current;return true;
+    }
+    private void stepDay(int offset) {
+        if(!foreground || reading || !owner.ready())return;
+        boolean changed=refreshZone();
+        var day=selected.plusDays(offset);
+        if(!day.isAfter(LocalDate.now(zone))){selected=day;reset();}
+        else if(changed)reset();
+    }
     private void selectDay(LocalDate day){
-        if(!foreground || reading || !owner.ready() || day.isAfter(LocalDate.now(zone)) || day.equals(selected))return;
-        selected=day;reset();
+        if(!foreground || reading || !owner.ready())return;
+        boolean changed=refreshZone();
+        if(!day.isAfter(LocalDate.now(zone)) && !day.equals(selected)){selected=day;reset();}
+        else if(changed)reset();
     }
     private void chooseDay(){
         if(!foreground || reading || !owner.ready() || (active!=null&&active.isShowing()))return;
+        if(refreshZone())reset();
         var now=LocalDate.now(zone);
         var dialog=new DatePickerDialog(this,(view,y,m,d)->selectDay(LocalDate.of(y,m+1,d)),
             selected.getYear(),selected.getMonthValue()-1,selected.getDayOfMonth());
@@ -91,7 +109,9 @@ public final class WorkJournalDetailsActivity extends Activity {
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
     }
-    private void reset(){++generation;cursor=null;visibleHead=null;reading=false;fetch(true);}
+    private void reset(){
+        refreshZone();++generation;cursor=null;visibleHead=null;reading=false;fetch(true);
+    }
     private void controls(){
         older.setEnabled(!reading);newer.setEnabled(!reading&&selected.isBefore(LocalDate.now(zone)));
         refresh.setEnabled(!reading);more.setEnabled(!reading&&cursor!=null);
@@ -100,21 +120,23 @@ public final class WorkJournalDetailsActivity extends Activity {
     }
 
     private void fetch(boolean initial) {
+        if(!initial && refreshZone()){reset();return;}
         if(reading || !owner.ready() || (!initial && cursor==null))return;
         reading=true;records.removeAllViews();status.setText(selected+" · Читаю журнал…");controls();
-        long token=generation;var date=selected;var continuation=cursor;
+        long token=generation;var date=selected;var continuation=cursor;var timeZone=zone;
         io.execute(()->{
             WorkingJournalReader.Page page=null;CoreFactLedger.Head head=null;
             try(var ledger=new CoreFactLedger(this)){
                 var profile=WorkingOwnerState.PROFILE;head=ledger.head(profile);
                 if(head!=null)page=new WorkingJournalReader(ledger).page(
                     new WorkingJournalReader.ReadScope(profile,head.epoch()),
-                    new WorkingJournalReader.Query(date.atStartOfDay(zone).toInstant(),
-                        date.plusDays(1).atStartOfDay(zone).toInstant(),25),continuation);
+                    new WorkingJournalReader.Query(date.atStartOfDay(timeZone).toInstant(),
+                        date.plusDays(1).atStartOfDay(timeZone).toInstant(),25),continuation);
             }catch(RuntimeException ignored){}
             var view=page;var exact=head;
             runOnUiThread(()->{
-                if(token!=generation || !owner.ready() || isFinishing() || isDestroyed())return;
+                if(token!=generation || !foreground || !owner.ready() || isFinishing() || isDestroyed())return;
+                if(!timeZone.equals(ZoneId.systemDefault())){reset();return;}
                 reading=false;
                 if(view==null || view.status()!=WorkingJournalReader.Status.OK || exact.revision()!=view.revision()){
                     cursor=null;visibleHead=null;status.setText(date+" · Журнал недоступен или изменился. Обновите день.");
@@ -125,7 +147,7 @@ public final class WorkJournalDetailsActivity extends Activity {
                         var type=f.payload() instanceof WorkingFactPayload.InjectionFact inj
                             ? (inj.injection().insulinClass()==FactCodec.InsulinClass.RAPID?"Инъекция · быстрый":"Инъекция · базальный")
                             : "Еда";
-                        button(records,type+" · "+DateTimeFormatter.ofPattern("HH:mm").format(f.occurred().atZone(zone)),
+                        button(records,type+" · "+DateTimeFormatter.ofPattern("HH:mm").format(f.occurred().atZone(timeZone)),
                             ()->openDetail(f,token,exact));
                     }
                 }
@@ -136,6 +158,7 @@ public final class WorkJournalDetailsActivity extends Activity {
 
     private void chooseNutrition(){
         if(!foreground || reading || visibleHead==null || !owner.ready() || active!=null&&active.isShowing())return;
+        if(refreshZone()){reset();return;}
         var dialog=new android.app.AlertDialog.Builder(this).setTitle("Период питания")
             .setItems(new String[]{"За выбранный день","За 7 дней","За 30 дней"},(d,k)->{
                 active=null;calculateNutrition(new int[]{1,7,30}[k]);
@@ -146,21 +169,23 @@ public final class WorkJournalDetailsActivity extends Activity {
 
     private void calculateNutrition(int days){
         if(!foreground || reading || visibleHead==null || !owner.ready())return;
+        if(refreshZone()){reset();return;}
         long token=generation;
-        var head=visibleHead;var endDay=selected;var first=endDay.minusDays(days-1);
+        var head=visibleHead;var endDay=selected;var first=endDay.minusDays(days-1);var timeZone=zone;
         reading=true;controls();
         io.execute(()->{
             WorkingJournalReader.Nutrition result=null;
             try(var ledger=new CoreFactLedger(this)){
                 var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
-                var query=new WorkingJournalReader.Query(first.atStartOfDay(zone).toInstant(),
-                    endDay.plusDays(1).atStartOfDay(zone).toInstant(),1);
+                var query=new WorkingJournalReader.Query(first.atStartOfDay(timeZone).toInstant(),
+                    endDay.plusDays(1).atStartOfDay(timeZone).toInstant(),1);
                 result=new WorkingJournalReader(ledger).nutrition(scope,head,query);
                 if(!head.equals(ledger.head(WorkingOwnerState.PROFILE)))result=null;
             }catch(RuntimeException ignored){}
             var totals=result;
             runOnUiThread(()->{
                 if(token!=generation || !foreground || !owner.ready() || isFinishing() || isDestroyed())return;
+                if(!timeZone.equals(ZoneId.systemDefault())){reset();return;}
                 reading=false;controls();
                 var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
                 line(body,"Записи с "+first+" по "+endDay);
@@ -191,6 +216,7 @@ public final class WorkJournalDetailsActivity extends Activity {
 
     private void openDetail(WorkingJournalReader.Fact fact,long pageToken,CoreFactLedger.Head head) {
         if(reading || pageToken!=generation || !Objects.equals(head,visibleHead))return;
+        if(refreshZone()){reset();return;}
         reading=true;controls();
         io.execute(()->{
             boolean valid=false;
@@ -198,7 +224,8 @@ public final class WorkJournalDetailsActivity extends Activity {
             catch(RuntimeException ignored){}
             boolean show=valid;
             runOnUiThread(()->{
-                if(pageToken!=generation || isFinishing() || isDestroyed() || !owner.ready())return;
+                if(pageToken!=generation || !foreground || isFinishing() || isDestroyed() || !owner.ready())return;
+                if(refreshZone()){reset();return;}
                 reading=false;controls();
                 if(!show){cursor=null;visibleHead=null;records.removeAllViews();controls();
                     status.setText(selected+" · Журнал изменился. Обновите день.");return;}
@@ -257,8 +284,9 @@ public final class WorkJournalDetailsActivity extends Activity {
 
     private void openLinkedMeal(WorkingJournalReader.Fact injection){
         if(reading || visibleHead==null || !owner.ready())return;
-        long ticket=generation;var expected=visibleHead;
         if(active!=null){active.dismiss();active=null;}
+        if(refreshZone()){reset();return;}
+        long ticket=generation;var expected=visibleHead;
         reading=true;controls();
         io.execute(()->{
             WorkingJournalReader.Fact found=null;
@@ -270,6 +298,7 @@ public final class WorkJournalDetailsActivity extends Activity {
             var target=found;
             runOnUiThread(()->{
                 if(!foreground || ticket!=generation || !owner.ready() || isFinishing() || isDestroyed())return;
+                if(refreshZone()){reset();return;}
                 reading=false;
                 if(target==null){
                     cursor=null;visibleHead=null;records.removeAllViews();controls();
