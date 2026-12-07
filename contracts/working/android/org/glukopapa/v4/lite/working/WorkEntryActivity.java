@@ -33,6 +33,7 @@ public abstract class WorkEntryActivity extends Activity {
     protected void moduleBusyChanged() {}
     protected boolean sourceSelected() { return false; }
     protected FactCodec.Meal preparedMeal() {return null;}
+    protected String injectionMealId(){return null;}
     protected final void clearEnteredAmount(){amount.setText("");}
     protected final void resetEnteredTime(){at=null;timeLabel.setText("Укажите время факта.");}
     protected void clearSource() {}
@@ -139,7 +140,7 @@ public abstract class WorkEntryActivity extends Activity {
             picked<1 || at==null || at.isAfter(Instant.now())) throw new IllegalArgumentException("Missing fields");
         var value=new BigDecimal(number);
         if(kind()==Kind.MEAL) return meal("local-owner",at,mealFrom(n,value,picked));
-        return injection("local-owner",at,new FactCodec.Injection(n,picked==1?FactCodec.InsulinClass.RAPID:FactCodec.InsulinClass.BASAL,value,null));
+        return injection("local-owner",at,new FactCodec.Injection(n,picked==1?FactCodec.InsulinClass.RAPID:FactCodec.InsulinClass.BASAL,value,injectionMealId()));
     }
     private CoreEndpoint endpoint(String service) {
         return new CoreEndpoint("org.glukopapa.v4.lite.core."+service,"org.glukopapa.v4.lite.core",corePin());

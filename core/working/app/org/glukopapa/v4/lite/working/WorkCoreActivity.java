@@ -136,7 +136,10 @@ public final class WorkCoreActivity extends Activity {
             box.dismissFromNativeUi(offer);
             status.setText(result.code()==WorkingFactIntake.Code.OK?"Факт сохранён.":
                 result.code()==WorkingFactIntake.Code.UNAVAILABLE?"Сохранение не подтверждено. Проверьте Журнал.":
-                "Факт не сохранён.");
+                result.code()==WorkingFactIntake.Code.INVALID
+                    && offer.draft().data() instanceof WorkingFactPayload.InjectionFact i && i.injection().mealFactId()!=null
+                    ? "Факт не сохранён. Проверьте код записи еды и данные."
+                    : "Факт не сохранён.");
         });
     }
     @Override protected void onStop() {

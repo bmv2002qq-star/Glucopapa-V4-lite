@@ -128,6 +128,7 @@ public final class WorkJournalDetailsActivity extends Activity {
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         line(body,"Подтверждено: "+DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(fact.confirmed().atZone(zone)));
         if(fact.payload() instanceof WorkingFactPayload.MealFact f) {
+            line(body,"Код записи еды: "+fact.id()).setTextIsSelectable(true);
             line(body,"Итого по записанному составу");
             try{
                 var total=f.meal().totals();
@@ -153,6 +154,7 @@ public final class WorkJournalDetailsActivity extends Activity {
             line(body,WorkingFactReviewDialog.injectionClass(i.insulinClass()));
             line(body,"Записано: "+i.recordedUnits().toPlainString()+" ЕД");
             line(body,i.mealFactId()==null?"Связь с едой не указана.":"Связь с записью еды сохранена.");
+            if(i.mealFactId()!=null)line(body,"Код связанной еды: "+i.mealFactId()).setTextIsSelectable(true);
         }
         var scroll=new ScrollView(this);scroll.addView(body);
         var d=new android.app.AlertDialog.Builder(this).setTitle("Подтверждённая запись").setView(scroll)

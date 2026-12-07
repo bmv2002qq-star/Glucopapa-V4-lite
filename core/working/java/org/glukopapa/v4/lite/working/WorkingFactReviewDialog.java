@@ -60,6 +60,7 @@ final class WorkingFactReviewDialog {
             text.append("Уже сделанная инъекция\n").append(i.injection().medicationId())
                 .append(": ").append(i.injection().recordedUnits().toPlainString()).append(" ед. (указано вручную)\n")
                 .append(injectionClass(i.injection().insulinClass()));
+            if(i.injection().mealFactId()!=null)text.append("\nКод связанной еды: ").append(i.injection().mealFactId());
         }
         return text.toString();
     }

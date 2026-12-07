@@ -1,5 +1,67 @@
 package org.glukopapa.v4.lite.working;
+
+import android.app.AlertDialog;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** A user-selected association between recorded facts, not a dosing decision. */
 public final class WorkInjectionEntryActivity extends WorkEntryActivity {
- protected WorkingFactProposalClient.Kind kind() { return WorkingFactProposalClient.Kind.INJECTION; }
- protected String corePin() { return EntryCorePin.SHA; }
+    private Button link;
+    private String meal;
+    private AlertDialog picker;
+    @Override protected WorkingFactProposalClient.Kind kind(){return WorkingFactProposalClient.Kind.INJECTION;}
+    @Override protected String corePin(){return EntryCorePin.SHA;}
+    @Override protected String injectionMealId(){return meal;}
+    @Override protected void clearSource(){meal=null;}
+    @Override protected void addModuleControls(LinearLayout container){
+        link=new Button(this);link.setText("Связать с записью еды");container.addView(link);
+        link.setOnClickListener(v->editLink());
+    }
+    @Override protected void moduleBusyChanged(){
+        if(link==null)return;
+        link.setText(meal==null?"Связать с записью еды":"Изменить связь с едой");
+        link.setEnabled(inputUnlocked());
+    }
+    private void editLink(){
+        if(!inputUnlocked() || picker!=null)return;
+        var layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);
+        var explanation=new TextView(this);
+        explanation.setText("Необязательно. Код указан в CORE → Подробности записей → Еда. Приложение не подбирает еду по времени.");
+        layout.addView(explanation);
+        var text=new EditText(this);text.setSingleLine(true);text.setSaveEnabled(false);
+        text.setHint("Код записи еды");text.setContentDescription("Поле кода еды");
+        text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)});
+        text.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        layout.addView(text);
+        if(meal!=null)text.setText(meal);
+        var title=new TextView(this);layout.addView(title);
+        var builder=new AlertDialog.Builder(this).setTitle("Явная связь с едой").setView(layout)
+            .setNegativeButton("Отмена",null).setPositiveButton("Указать связь",null);
+        if(meal!=null)builder.setNeutralButton("Убрать связь",(d,w)->{
+            if(inputUnlocked()){meal=null;moduleBusyChanged();}
+        });
+        var next=builder.create();picker=next;
+        next.setOnDismissListener(d->{text.getText().clear();if(picker==next)picker=null;});
+        if(next.getWindow()!=null)next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        next.show();
+        var save=next.getButton(AlertDialog.BUTTON_POSITIVE);save.setFilterTouchesWhenObscured(true);
+        save.setOnClickListener(v->{
+            if(!inputUnlocked()){next.dismiss();return;}
+            var id=text.getText().toString().strip().toLowerCase(java.util.Locale.ROOT);
+            if(!id.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")){
+                title.setText("Введите полный код записи.");return;
+            }
+            meal=id;setModuleMessage("Связь указана. CORE проверит код при сохранении.");
+            moduleBusyChanged();next.dismiss();
+        });
+    }
+    @Override protected void onStop(){
+        if(picker!=null)picker.dismiss();
+        super.onStop();
+    }
 }
