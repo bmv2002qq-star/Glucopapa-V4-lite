@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.glukopapa.v4.lite.qa.loopback">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="Glucopapa isolated loopback test"
+        android:testOnly="true" android:allowBackup="false" android:usesCleartextTraffic="true"/>
+    <instrumentation android:name="org.glukopapa.v4.lite.qa.loopback.LoopbackInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.qa.loopback"/>
+</manifest>
