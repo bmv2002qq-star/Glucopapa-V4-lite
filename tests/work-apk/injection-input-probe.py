@@ -9,24 +9,27 @@ spec = importlib.util.spec_from_file_location("entry", pathlib.Path(__file__).wi
 e = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(e)
 u = e.ui
+DRIVER = "org.glukopapa.v4.lite.test.inputdriver"
 REJECT = "Введите фактически записанное количество в ЕД: одно число, без букв. Дробь можно ввести через запятую или точку."
 MISSING = "Укажите название, выберите тип и время уже сделанной инъекции."
 
 
-def clear_quantity():
-    u.click(e.PKGS["m03"], "Поле количества")
-    u.adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-    u.adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 24))
+def set_native_field(fixture):
+    out = u.adb("shell", "am", "instrument", "-w", "-e", "fixture", fixture, DRIVER+"/.ExactFieldInput")
+    if "INSTRUMENTATION_RESULT: result=PASS" not in out or "INSTRUMENTATION_CODE: -1" not in out:
+        raise AssertionError("Native test input did not complete: "+out)
 
 
 def main(folder):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Disposable Android 16 required")
-    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in e.PKGS.values()):
+    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in (*e.PKGS.values(), DRIVER)):
         raise RuntimeError("Refusing existing apps")
     installed = []
     try:
+        adb("install", str(folder / "fixture-input-driver.apk"))
+        installed.append(DRIVER)
         adb("shell", "input", "keyevent", "82")
         adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
         for role in ("core", "m01", "m03"):
@@ -39,13 +42,12 @@ def main(folder):
         e.tap("core", "Разрешить предложения инъекций")
         u.launch(e.ACTS["m03"])
         e.expect("m03", "Подтверждение проходит в CORE.")
-        e.enter("m03", "Поле названия", "QARecord")
-        e.enter("m03", "Поле количества", "1x5")
+        set_native_field("name")
+        set_native_field("mixed")
         e.tap("m03", "Сейчас")
         e.tap("m03", "Отправить на подтверждение")
         e.expect("m03", REJECT)
-        clear_quantity()
-        e.enter("m03", "Поле количества", "1,5")
+        set_native_field("comma")
         e.tap("m03", "Отправить на подтверждение")
         e.expect("m03", MISSING)
         print("PASS mixed input and no selected class cannot submit", flush=True)
@@ -60,8 +62,8 @@ def main(folder):
         adb("shell", "input", "tap", str((a+c)//2), str((b+d)//2))
         e.expect("m03", "Быстрый")
         e.tap("m03", "Сейчас")
-        e.enter("m03", "Поле названия", "QARecord")
-        e.enter("m03", "Поле количества", "1,5")
+        set_native_field("name")
+        set_native_field("comma")
         e.expect("m03", "Быстрый")
         e.expect("m03", "1,5")
         e.tap("m03", "Отправить на подтверждение")

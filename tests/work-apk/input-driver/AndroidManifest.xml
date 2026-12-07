@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.glukopapa.v4.lite.test.inputdriver">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+    <application android:allowBackup="false" android:label="Disposable QA text driver"/>
+    <instrumentation android:name=".ExactFieldInput" android:targetPackage="org.glukopapa.v4.lite.test.inputdriver"/>
+</manifest>
