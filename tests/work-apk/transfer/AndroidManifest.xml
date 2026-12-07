@@ -4,4 +4,6 @@
     <application android:label="Temporary transfer instrumentation" android:allowBackup="false" android:hasCode="true" />
     <instrumentation android:name="org.glukopapa.v4.lite.working.FixtureLinkedWriter"
         android:targetPackage="org.glukopapa.v4.lite.core" android:functionalTest="true"/>
+    <instrumentation android:name="org.glukopapa.v4.lite.working.FixtureStageRecovery"
+        android:targetPackage="org.glukopapa.v4.lite.core" android:functionalTest="true"/>
 </manifest>

@@ -20,11 +20,18 @@ final class WorkingLedgerBackup {
     private final Path privateDir;
     private final CoreFactLedger ledger;
     WorkingLedgerBackup(Context c,CoreFactLedger ledger) throws IOException {
-        privateDir=Files.createDirectories(c.getApplicationContext().getCacheDir().toPath().resolve("core-backup-stage"));
+        privateDir=WorkingBackupStage.ensure(c.getApplicationContext().getCacheDir().toPath());
         this.ledger=Objects.requireNonNull(ledger);
     }
 
     byte[] create(String owner,char[] passphrase) throws IOException {
+        synchronized(WorkingBackupStage.LOCK) {
+            WorkingBackupStage.discardAbandoned(privateDir);
+            return createExclusive(owner,passphrase);
+        }
+    }
+
+    private byte[] createExclusive(String owner,char[] passphrase) throws IOException {
         checkedProfile(owner);
         var live=ledger.getWritableDatabase();
         if(ledger.head(owner)==null) throw new IOException("No owned journal");
@@ -57,6 +64,13 @@ final class WorkingLedgerBackup {
     }
 
     private Preview load(byte[] packed,String owner,char[] passphrase,List<ArchivedFact> collected) throws IOException {
+        synchronized(WorkingBackupStage.LOCK) {
+            WorkingBackupStage.discardAbandoned(privateDir);
+            return loadExclusive(packed,owner,passphrase,collected);
+        }
+    }
+
+    private Preview loadExclusive(byte[] packed,String owner,char[] passphrase,List<ArchivedFact> collected) throws IOException {
         checkedProfile(owner);
         byte[] data=WorkingBackupEnvelope.unpack(packed,passphrase);
         Path raw=null;

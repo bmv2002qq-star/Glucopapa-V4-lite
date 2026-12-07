@@ -1,0 +1,17 @@
+package org.glukopapa.v4.lite.working;
+
+import android.app.Application;
+
+/** CORE has no secondary process. Clean known staging paths before any backup is opened. */
+public final class WorkCoreApplication extends Application {
+    @Override public void onCreate() {
+        super.onCreate();
+        synchronized(WorkingBackupStage.LOCK) {
+            try { WorkingBackupStage.discardAbandoned(getCacheDir().toPath().resolve("core-backup-stage")); }
+            catch(java.io.IOException | RuntimeException e) {
+                // Backup creation/preview retries safely and fails closed if cleaning is unavailable.
+                android.util.Log.w("GlucoPapaCore","Backup cache cleanup deferred");
+            }
+        }
+    }
+}
