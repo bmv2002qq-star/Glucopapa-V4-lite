@@ -30,9 +30,31 @@ final class WorkModuleArchive {
         pins=new WorkModuleUpdatePolicy.Pins(WorkPairPins.M01,WorkPairPins.M02,WorkPairPins.M03);
     }
 
+    static final class Staged implements AutoCloseable {
+        private final Path file;
+        private final Inspection inspection;
+        Staged(Path file,Inspection inspection){this.file=file;this.inspection=inspection;}
+        Inspection inspection(){return inspection;}
+        long size() throws IOException {return Files.size(file);}
+        void transfer(java.io.OutputStream out) throws IOException {
+            try(var in=Files.newInputStream(file)) {
+                var digest=sha256();
+                new java.security.DigestInputStream(in,digest).transferTo(out);
+                if(inspection.digest()==null || !inspection.digest().equals(HexFormat.of().formatHex(digest.digest())))
+                    throw new IOException("APK bytes changed");
+            }
+        }
+        @Override public void close() throws IOException {Files.deleteIfExists(file);}
+    }
+
     Inspection inspect(InputStream file) throws IOException {
+        try(var result=stage(file)){return result.inspection();}
+    }
+
+    Staged stage(InputStream file) throws IOException {
         if(file==null)throw new IOException("No selected file");
         var target=Files.createTempFile(context.getCacheDir().toPath(),"module-update-",".apk");
+        boolean held=false;
         try {
             MessageDigest digest=sha256();
             long count=0;
@@ -57,9 +79,20 @@ final class WorkModuleArchive {
                 } catch(PackageManager.NameNotFoundException noInstalled){ /* known visible module, not installed */ }
             }
             var status=WorkModuleUpdatePolicy.check(apk,installed,pins,Build.VERSION.SDK_INT);
-            return new Inspection(status,id,apk==null?0:apk.version(),
+            var inspection=new Inspection(status,id,apk==null?0:apk.version(),
                 status==WorkModuleUpdatePolicy.Decision.ACCEPT?HexFormat.of().formatHex(digest.digest()):null);
-        } finally { Files.deleteIfExists(target); }
+            held=true;return new Staged(target,inspection);
+        } finally { if(!held)Files.deleteIfExists(target); }
+    }
+
+    static boolean installedMatches(Context context,String pkg,long version) {
+        try {
+            var info=context.getPackageManager().getPackageInfo(pkg,FLAGS);
+            var value=identity(info);
+            if(value==null || value.version()!=version || !info.applicationInfo.enabled)return false;
+            var pins=new WorkModuleUpdatePolicy.Pins(WorkPairPins.M01,WorkPairPins.M02,WorkPairPins.M03);
+            return WorkModuleUpdatePolicy.check(value,null,pins,Build.VERSION.SDK_INT)==WorkModuleUpdatePolicy.Decision.ACCEPT;
+        } catch(PackageManager.NameNotFoundException | RuntimeException e) {return false;}
     }
 
     private static Integer integer(Bundle bundle,String key) {

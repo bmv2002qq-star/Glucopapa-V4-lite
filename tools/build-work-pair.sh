@@ -8,6 +8,9 @@ restore_probe="${WORK_RESTORE_UI_PROBE:-false}"
 [[ "$restore_probe" == false || "$restore_probe" == true ]]
 update_probe="${WORK_UPDATE_UI_PROBE:-false}"
 [[ "$update_probe" == false || "$update_probe" == true ]]
+install_probe="${WORK_INSTALL_UI_PROBE:-false}"
+[[ "$install_probe" == false || "$install_probe" == true ]]
+if [[ "$install_probe" == true ]]; then update_probe=true; fi
 case "$component" in
   core|m01|pair) ;;
   *) echo "Component must be core, m01 or pair" >&2; exit 2 ;;
@@ -41,8 +44,8 @@ m03_pin="${WORK_M03_SIGNER_SHA256:-}"
 [[ -z "$m03_pin" || "$m03_pin" =~ ^[0-9a-f]{64}$ ]]
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
   "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
-printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; }\n' \
-  "$restore_probe" "$update_probe" > "$t/WorkBuildFeatures.java"
+printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; }\n' \
+  "$restore_probe" "$update_probe" "$install_probe" > "$t/WorkBuildFeatures.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 
@@ -66,7 +69,13 @@ sign_and_verify() {
 }
 files=()
 if [[ "$component" != m01 ]]; then
-  package_apk core core/working/AndroidManifest.xml "$WORK_CORE_VERSION_CODE" core/working/assets \
+  core_manifest=core/working/AndroidManifest.xml
+  if [[ "$install_probe" == true ]]; then
+    core_manifest="$t/InstallProbeManifest.xml"
+    sed '/<uses-sdk/a\    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>' \
+      core/working/AndroidManifest.xml > "$core_manifest"
+  fi
+  package_apk core "$core_manifest" "$WORK_CORE_VERSION_CODE" core/working/assets \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
     core/working/java/org/glukopapa/v4/lite/working/*.java \

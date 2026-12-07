@@ -1,6 +1,11 @@
 package org.glukopapa.v4.lite.working;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.pm.PackageInstaller;
+import android.net.Uri;
+import android.provider.Settings;
+import android.view.MotionEvent;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.WindowInsets;
@@ -14,7 +19,9 @@ public final class WorkModuleInspectionActivity extends Activity {
     private static final int PICK=91;
     private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private TextView status;
-    private Button pick;
+    private Button pick,install;
+    private WorkModuleArchive.Staged selected;
+    private boolean foreground,waiting,askedSystem;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -26,18 +33,26 @@ public final class WorkModuleInspectionActivity extends Activity {
             var in=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             v.setPadding(pad+in.left,pad+in.top,pad+in.right,pad+in.bottom);return i;
         });
-        status=new TextView(this);status.setText("Проверка файла не устанавливает модуль.");box.addView(status);
+        status=new TextView(this);status.setText("Выберите файл. До отдельного подтверждения модуль не изменится.");box.addView(status);
         pick=new Button(this);pick.setText("Выбрать APK");pick.setFilterTouchesWhenObscured(true);
         pick.setOnClickListener(v->{
             try {
-                pick.setEnabled(false);
+                closeSelected();pick.setEnabled(false);if(install!=null)install.setEnabled(false);
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*"),PICK);
             } catch(android.content.ActivityNotFoundException | SecurityException e){
                 show("Системный выбор файла недоступен.");
             }
         });
-        box.addView(pick);setContentView(box);box.requestApplyInsets();
+        box.addView(pick);
+        if(WorkBuildFeatures.INSTALL_UI) {
+            install=new Button(this);install.setText("Запросить установку Android");install.setEnabled(false);
+            install.setFilterTouchesWhenObscured(true);
+            install.setOnTouchListener((v,e)->(e.getFlags()&(MotionEvent.FLAG_WINDOW_IS_OBSCURED
+                | MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0);
+            install.setOnClickListener(v->installSelected());box.addView(install);
+        }
+        setContentView(box);box.requestApplyInsets();
     }
 
     @Override protected void onActivityResult(int request,int result,Intent data) {
@@ -48,8 +63,10 @@ public final class WorkModuleInspectionActivity extends Activity {
         status.setText("Проверяю файл…");pick.setEnabled(false);
         worker.execute(()->{
             String message;
+            WorkModuleArchive.Staged resultFile=null;
             try(var in=getContentResolver().openInputStream(uri)) {
-                var a=new WorkModuleArchive(this).inspect(in);
+                resultFile=new WorkModuleArchive(this).stage(in);
+                var a=resultFile.inspection();
                 message=switch(a.decision()) {
                     case ACCEPT -> "Файл подходит: "+a.module().toUpperCase(java.util.Locale.ROOT)
                         +", версия "+a.version()+". Установка не запущена.";
@@ -61,13 +78,98 @@ public final class WorkModuleInspectionActivity extends Activity {
             } catch(java.io.IOException | RuntimeException e) {
                 message="Не удалось проверить выбранный файл.";
             }
-            String shown=message;runOnUiThread(()->show(shown));
+            var candidate=resultFile;
+            String shown=message;runOnUiThread(()->{
+                if(candidate!=null && WorkBuildFeatures.INSTALL_UI && !isDestroyed() && !isFinishing()
+                        && candidate.inspection().decision()==WorkModuleUpdatePolicy.Decision.ACCEPT
+                        && "m01".equals(candidate.inspection().module())) {
+                    closeSelected();selected=candidate;
+                } else dispose(candidate);
+                show(shown);
+            });
         });
     }
 
     private void show(String message) {
-        if(!isDestroyed() && !isFinishing() && status!=null){status.setText(message);pick.setEnabled(true);}
+        if(!isDestroyed() && !isFinishing() && status!=null){
+            status.setText(message);pick.setEnabled(!waiting && !WorkModuleInstallResult.active(this));
+            if(install!=null)install.setEnabled(selected!=null && pick.isEnabled());
+        }
     }
 
-    @Override protected void onDestroy(){worker.shutdown();super.onDestroy();}
+    private static void dispose(WorkModuleArchive.Staged item) {
+        if(item!=null)try{item.close();}catch(java.io.IOException ignored){}
+    }
+    private void closeSelected(){dispose(selected);selected=null;}
+
+    @Override protected void onResume() {
+        super.onResume();foreground=true;
+        if(!WorkBuildFeatures.INSTALL_UI || status==null)return;
+        WorkModuleInstallResult.foreground(this);
+        if(!waiting)WorkModuleInstallResult.recover(this);
+        var last=WorkModuleInstallResult.last(this);
+        if(last!=null && !WorkModuleInstallResult.active(this) && selected==null)installStatus(last);
+    }
+    @Override protected void onPause() {
+        foreground=false;WorkModuleInstallResult.detached(this);super.onPause();
+    }
+
+    private void installSelected() {
+        if(!foreground || selected==null || waiting || WorkModuleInstallResult.active(this)
+                || !new WorkingOwnerState(this).ready())return;
+        if(!getPackageManager().canRequestPackageInstalls()) {
+            closeSelected();show("Разрешите источник в настройках Android, затем снова выберите файл.");
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:"+getPackageName()))); }
+            catch(android.content.ActivityNotFoundException | SecurityException ignored) {}
+            return;
+        }
+        var exact=selected;selected=null;waiting=true;askedSystem=false;
+        show("Передаю точный проверенный файл установщику Android…");
+        worker.execute(()->{
+            int id=-1;
+            var manager=getPackageManager().getPackageInstaller();
+            try(exact) {
+                var params=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(WorkingOwnerState.M01);
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+                params.setSize(exact.size());
+                id=manager.createSession(params);
+                try(var session=manager.openSession(id);var out=session.openWrite("base.apk",0,exact.size())) {
+                    exact.transfer(out);session.fsync(out);
+                }
+                int prepared=id;long version=exact.inspection().version();
+                runOnUiThread(()->commitPrepared(prepared,version));
+            } catch(java.io.IOException | RuntimeException e) {
+                if(id>=0)WorkModuleInstallResult.abandon(this,id);
+                runOnUiThread(()->installStatus(WorkModuleInstallResult.CANCEL));
+            }
+        });
+    }
+
+    private void commitPrepared(int id,long version) {
+        if(!foreground || isFinishing() || isDestroyed() || !getPackageManager().canRequestPackageInstalls()) {
+            WorkModuleInstallResult.abandon(this,id);installStatus(WorkModuleInstallResult.CANCEL);return;
+        }
+        PendingIntent reply=null;
+        try(var session=getPackageManager().getPackageInstaller().openSession(id)) {
+            reply=WorkModuleInstallResult.arm(this,id,WorkingOwnerState.M01,version);
+            session.commit(reply.getIntentSender());
+            show("Ожидаю системное подтверждение Android…");
+        } catch(java.io.IOException | RuntimeException e) {
+            if(reply!=null)reply.cancel();
+            WorkModuleInstallResult.abandon(this,id);
+            if(reply!=null)WorkModuleInstallResult.finish(this,WorkModuleInstallResult.CANCEL);
+            else installStatus(WorkModuleInstallResult.CANCEL);
+        }
+    }
+    boolean requestPlatformConsent(Intent confirmation) {
+        if(!foreground || !waiting || askedSystem || isFinishing() || isDestroyed())return false;
+        askedSystem=true;
+        try {startActivity(confirmation);return true;}
+        catch(android.content.ActivityNotFoundException | SecurityException e){return false;}
+    }
+    void installStatus(String message) {waiting=false;show(message);}
+
+    @Override protected void onDestroy(){closeSelected();worker.shutdown();super.onDestroy();}
 }

@@ -113,7 +113,7 @@ public final class WorkCoreActivity extends Activity {
         super.onStop();
     }
     @Override protected void onDestroy() { factExecutor.shutdownNow();super.onDestroy(); }
-    private boolean trusted() { return trusted(WorkingOwnerState.M01,WorkPairPins.M01); }
+    private boolean trusted() { return !WorkModuleInstallResult.blocked(this) && trusted(WorkingOwnerState.M01,WorkPairPins.M01); }
     private boolean trusted(String packageName,String pin) {
         try {
             var p=getPackageManager().getPackageInfo(packageName,
