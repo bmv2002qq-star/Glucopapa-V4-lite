@@ -16,6 +16,7 @@ def choose(label):
 
 
 def open_plan():
+    u.adb("shell","am","force-stop",e.PKGS["m02"])
     u.launch(e.ACTS["m02"]);e.tap("m02","План еды")
 
 
@@ -39,7 +40,6 @@ def main(folder):
         e.tap("m02","Единица плана");choose("Граммы")
         e.tap("m02","Сохранить в план")
         e.expect("m02","PlanItem · 40 г")
-        adb("shell","am","force-stop",e.PKGS["m02"])
         open_plan();e.expect("m02","PlanItem · 40 г")
         e.journal("Нет записей за этот день.")
         open_plan();e.tap("m02","PlanItem · 40 г")
