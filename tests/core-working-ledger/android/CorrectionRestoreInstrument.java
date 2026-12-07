@@ -37,9 +37,9 @@ public class CorrectionRestoreInstrument extends Instrumentation {
             var local=new AtomicReference<>(profile);
             Instant tm=Instant.parse("2026-01-02T12:00:00Z");
             CoreFactLedger.Receipt meal,shot;
-            var firstLine=new FactCodec.MealLine("r","sample","fixture","1",FactCodec.Unit.G,BigDecimal.ONE,
+            var firstLine=new FactCodec.MealLine("r","sample","manual","1",FactCodec.Unit.G,BigDecimal.ONE,
                 new FactCodec.Nutrients(null,null,null,null));
-            var revisedLine=new FactCodec.MealLine("r","sample","fixture","1",FactCodec.Unit.G,new BigDecimal("2"),
+            var revisedLine=new FactCodec.MealLine("r","sample","manual","1",FactCodec.Unit.G,new BigDecimal("2"),
                 new FactCodec.Nutrients(null,null,null,null));
             try(var v1=new CoreFactLedger(c)){
                 check(v1.initializeProfile(profile),"Fresh V1");

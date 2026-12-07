@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import org.glukopapa.v4.lite.contract.FactCodec;
 import org.glukopapa.v4.lite.contract.FactIntent;
 import org.glukopapa.v4.lite.correction.CorrectionCodec;
 
@@ -85,6 +86,11 @@ final class WorkingCorrectionPreview {
     }
 
     private static boolean permittedPreview(CorrectionCodec.Request request,Fact fact) {
+        if(request.replacement() instanceof CorrectionCodec.Meal correction) {
+            return fact.payload() instanceof WorkingFactPayload.MealFact recorded
+                && fact.occurredAt().equals(request.occurredAt())
+                && amountOnly(recorded.meal(),correction.payload());
+        }
         // Injection replacement in this V2 trial may change only the amount of the recorded fact.
         // prepare() and the actual writer's in-transaction claim both call this exact policy.
         if(request.replacement() instanceof CorrectionCodec.Injection correction) {
@@ -98,6 +104,32 @@ final class WorkingCorrectionPreview {
                 && before.recordedUnits().compareTo(after.recordedUnits())!=0;
         }
         return true;
+    }
+
+    static boolean editableManualMeal(FactCodec.Meal meal) {
+        if(meal==null || meal.planId()!=null || meal.items().isEmpty() || meal.items().size()>8)return false;
+        for(var row:meal.items()){
+            var n=row.nutrients();
+            if(!"manual".equals(row.source()) || n.carbsG()!=null || n.proteinG()!=null
+                || n.fatG()!=null || n.kcal()!=null)return false;
+        }
+        return true;
+    }
+
+    private static boolean amountOnly(FactCodec.Meal before,FactCodec.Meal after) {
+        if(!editableManualMeal(before) || !editableManualMeal(after)
+            || before.items().size()!=after.items().size())return false;
+        // FactCodec orders the canonical rows by rowId and rejects duplicate IDs or nonpositive portions.
+        int changed=0;
+        for(int i=0;i<before.items().size();i++){
+            var a=before.items().get(i);
+            var b=after.items().get(i);
+            if(!a.rowId().equals(b.rowId()) || !a.productId().equals(b.productId())
+                || !a.source().equals(b.source()) || !a.version().equals(b.version())
+                || a.unit()!=b.unit() || !a.nutrients().equals(b.nutrients()))return false;
+            if(a.portion().compareTo(b.portion())!=0 && ++changed>1)return false;
+        }
+        return changed==1;
     }
 
     private Snapshot read(SQLiteDatabase db,CorrectionCodec.Request r) {

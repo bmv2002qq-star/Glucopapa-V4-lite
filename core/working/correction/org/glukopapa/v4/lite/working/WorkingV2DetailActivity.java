@@ -37,7 +37,8 @@ public class WorkingV2DetailActivity extends Activity {
     private AlertDialog active;
     private android.widget.Spinner picker;
     private java.util.List<String> choices=List.of();
-    private String selectedId;
+    private String selectedId,mealSelectionFact,selectedMealRow;
+    private Button chooseMealRow;
     TextView details, outcome;
     EditText amount;
     Button review;
@@ -67,6 +68,10 @@ public class WorkingV2DetailActivity extends Activity {
             @Override public void onNothingSelected(android.widget.AdapterView<?> a){}
         });
         box.addView(picker);
+        chooseMealRow=new Button(this);chooseMealRow.setText("Выбрать строку еды");
+        chooseMealRow.setFilterTouchesWhenObscured(true);
+        chooseMealRow.setVisibility(android.view.View.GONE);
+        chooseMealRow.setOnClickListener(v->selectMealRow());box.addView(chooseMealRow);
         details=new TextView(this);box.addView(details);
         amount=new EditText(this);amount.setHint("Уточнённая порция");
         amount.setContentDescription("Уточнённая порция");amount.setSaveEnabled(false);
@@ -90,6 +95,7 @@ public class WorkingV2DetailActivity extends Activity {
         if(active!=null){active.dismiss();active=null;}
         if(amount!=null)amount.getText().clear();
         if(details!=null)details.setText("");
+        mealSelectionFact=null;selectedMealRow=null;
         choices=List.of();if(picker!=null)picker.setAdapter(null);
         super.onPause();
     }
@@ -107,6 +113,7 @@ public class WorkingV2DetailActivity extends Activity {
     private void render() {
         if(views==null || details==null)return;
         review.setEnabled(false);amount.setEnabled(false);selected=null;
+        chooseMealRow.setVisibility(android.view.View.GONE);
         scope=views.open(PROFILE);
         if(scope==null){choices=List.of();picker.setAdapter(null);details.setText("Локальный журнал недоступен.");return;}
         var ids=new java.util.ArrayList<String>();var labels=new java.util.ArrayList<String>();
@@ -129,6 +136,10 @@ public class WorkingV2DetailActivity extends Activity {
 
     private void showRecord() {
         review.setEnabled(false);amount.setEnabled(false);selected=null;
+        chooseMealRow.setVisibility(android.view.View.GONE);
+        if(!java.util.Objects.equals(selectedId,mealSelectionFact)){
+            selectedMealRow=null;mealSelectionFact=selectedId;
+        }
         if(scope==null || selectedId==null || !choices.contains(selectedId)) return;
         selected=views.read(scope,selectedId);
         if(selected.original()!=null && selected.original().payload() instanceof WorkingFactPayload.InjectionFact first){
@@ -137,20 +148,62 @@ public class WorkingV2DetailActivity extends Activity {
         amount.setHint("Уточнённая порция");amount.setContentDescription("Уточнённая порция");
         amount.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
         amount.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
-        if(selected.original()==null || !(selected.original().payload() instanceof WorkingFactPayload.MealFact first)
-            || first.meal().items().size()!=1){details.setText("Подтверждённая порция недоступна.");return;}
-        var original=first.meal().items().get(0);
-        String state="Исходная порция: "+text(original);
+        if(selected.original()==null || !(selected.original().payload() instanceof WorkingFactPayload.MealFact first)){
+            details.setText("Подтверждённая порция недоступна.");return;
+        }
+        var items=first.meal().items();
+        boolean eligible=WorkingCorrectionPreview.editableManualMeal(first.meal());
+        if(items.size()==1)selectedMealRow=items.get(0).rowId();
+        else if(eligible)chooseMealRow.setVisibility(android.view.View.VISIBLE);
+        else {details.setText("Поправка этого состава недоступна. Исходная запись сохранена.");return;}
+
+        int index=mealRowIndex(items,selectedMealRow);
+        if(index<0){details.setText("Выберите строку еды для просмотра или поправки.");return;}
+        var original=items.get(index);
+        String state=(items.size()==1?"":mealRowLabel(index,original)+"\n")+"Исходная порция: "+text(original);
         if(selected.status()==WorkingCorrectionProjection.Status.AMENDED
-             && selected.effective().payload() instanceof WorkingFactPayload.MealFact corrected && corrected.meal().items().size()==1)
-            state+="\nИсправленная порция: "+text(corrected.meal().items().get(0));
-        else if(selected.status()==WorkingCorrectionProjection.Status.VOIDED)state+="\nЗапись отменена; оригинал сохранён.";
+             && selected.effective().payload() instanceof WorkingFactPayload.MealFact corrected) {
+            int effective=mealRowIndex(corrected.meal().items(),original.rowId());
+            if(effective>=0) {
+                var resolved=corrected.meal().items().get(effective);
+                state+=items.size()>1 && original.portion().compareTo(resolved.portion())==0
+                    ?"\nПорция не менялась.":"\nИсправленная порция: "+text(resolved);
+            }
+        } else if(selected.status()==WorkingCorrectionProjection.Status.VOIDED)state+="\nЗапись отменена; оригинал сохранён.";
         details.setText(state);
-        boolean editable=selected.status()==WorkingCorrectionProjection.Status.ORIGINAL
-            && first.meal().planId()==null && "manual".equals(original.source())
-            && original.nutrients().carbsG()==null && original.nutrients().proteinG()==null
-            && original.nutrients().fatG()==null && original.nutrients().kcal()==null;
+        boolean editable=selected.status()==WorkingCorrectionProjection.Status.ORIGINAL && eligible;
         review.setEnabled(editable);amount.setEnabled(editable);
+    }
+
+    private static int mealRowIndex(List<FactCodec.MealLine> rows,String rowId) {
+        if(rowId!=null)for(int i=0;i<rows.size();i++)if(rowId.equals(rows.get(i).rowId()))return i;
+        return -1;
+    }
+
+    private static String mealRowLabel(int index,FactCodec.MealLine row) {
+        return "Строка "+(index+1)+": "+row.productId();
+    }
+
+    private void selectMealRow() {
+        if(active!=null || selected==null || selected.original()==null || scope==null
+            || !(selected.original().payload() instanceof WorkingFactPayload.MealFact meal)
+            || !WorkingCorrectionPreview.editableManualMeal(meal.meal()))return;
+        final String expected=selected.original().factId();
+        var rows=meal.meal().items();
+        if(rows.size()<2)return;
+        var labels=new String[rows.size()];
+        for(int i=0;i<rows.size();i++)labels[i]=mealRowLabel(i,rows.get(i))+" · "+text(rows.get(i));
+        var dialog=new AlertDialog.Builder(this).setTitle("Выбрать строку еды")
+            .setItems(labels,(menu,index)->{
+                if(index>=0 && index<rows.size() && expected.equals(selectedId)){
+                    selectedMealRow=rows.get(index).rowId();amount.getText().clear();outcome.setText("");
+                    showRecord();
+                }
+            }).setNegativeButton("Отмена",null).create();
+        active=dialog;
+        dialog.setOnDismissListener(d->{if(active==dialog)active=null;});
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
     }
 
     private void showInjection(FactCodec.Injection original) {
@@ -192,7 +245,12 @@ public class WorkingV2DetailActivity extends Activity {
         var again=views.read(scope,selected.original().factId());
         if(again.status()!=WorkingCorrectionProjection.Status.ORIGINAL){render();return;}
         if(again.original().payload() instanceof WorkingFactPayload.InjectionFact shot){prepareInjection(again,shot.injection());return;}
-        var original=((WorkingFactPayload.MealFact)again.original().payload()).meal().items().get(0);
+        if(!(again.original().payload() instanceof WorkingFactPayload.MealFact source)
+            || !WorkingCorrectionPreview.editableManualMeal(source.meal())){render();return;}
+        var rows=source.meal().items();
+        int index=mealRowIndex(rows,selectedMealRow);
+        if(index<0){render();return;}
+        var original=rows.get(index);
         WorkingCorrectionPreview.Preparation prepared;
         FactCodec.MealLine updated;
         try{
@@ -202,13 +260,16 @@ public class WorkingV2DetailActivity extends Activity {
             if(value.compareTo(original.portion())==0)throw new IllegalArgumentException();
             updated=new FactCodec.MealLine(original.rowId(),original.productId(),original.source(),original.version(),
                 original.unit(),value,original.nutrients());
+            var revised=new java.util.ArrayList<>(rows);
+            revised.set(index,updated);
             var request=new CorrectionCodec.Request(new CorrectionCodec.Key(PROFILE,CorrectionCodec.Actor.M01,
                 UUID.randomUUID().toString(),scope.epoch()),again.original().factId(),CorrectionCodec.Actor.M02,
                 FactIntent.Kind.MEAL,1,CorrectionCodec.State.CONFIRMED,Instant.now(),again.original().when(),
-                new CorrectionCodec.Meal(new FactCodec.Meal(List.of(updated),null)));
+                new CorrectionCodec.Meal(new FactCodec.Meal(revised,null)));
             prepared=previews.prepare(request);
         }catch(IllegalArgumentException invalid){outcome.setText("Введите другую записанную порцию.");return;}
-        showConfirmation(prepared,"Было: "+text(original)+". Станет: "+text(updated)+". Исходная запись останется в истории.");
+        String row=rows.size()==1?"":mealRowLabel(index,original)+". ";
+        showConfirmation(prepared,row+"Было: "+text(original)+". Станет: "+text(updated)+". Исходная запись останется в истории.");
     }
 
     private void prepareInjection(WorkingCorrectionProjection.View current,FactCodec.Injection original){

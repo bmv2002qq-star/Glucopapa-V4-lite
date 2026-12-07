@@ -33,9 +33,9 @@ public final class CorrectionAppendInstrument extends Instrumentation {
             check("org.glukopapa.v4.lite.core.ledgerprobe".equals(app.getPackageName()),"Isolated probe only");
             var profile="local-fixture";
             var tm=Instant.parse("2026-01-02T12:00:00Z");
-            var line=new FactCodec.MealLine("r","fixture","fixture","v1",FactCodec.Unit.G,BigDecimal.ONE,
+            var line=new FactCodec.MealLine("r","fixture","manual","v1",FactCodec.Unit.G,BigDecimal.ONE,
                 new FactCodec.Nutrients(null,null,null,null));
-            var updated=new FactCodec.MealLine("r","fixture","fixture","v1",FactCodec.Unit.G,new BigDecimal("2"),
+            var updated=new FactCodec.MealLine("r","fixture","manual","v1",FactCodec.Unit.G,new BigDecimal("2"),
                 new FactCodec.Nutrients(null,null,null,null));
             var meal=new FactCodec.Meal(List.of(line),null);
             var owner=new AtomicReference<>(profile);
