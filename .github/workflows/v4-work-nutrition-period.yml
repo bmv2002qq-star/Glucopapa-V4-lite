@@ -1,10 +1,11 @@
 name: V4 Lite owner-only nutrition period
 on:
   push:
-    branches: [work/dot-v4-work-journal-day-jump]
+    branches: [integration/v4-lite]
     paths:
-      - 'contracts/working/**'
-      - 'modules/m03/working/**'
+      - 'core/working/java/org/glukopapa/v4/lite/working/WorkingJournalReader.java'
+      - 'core/working/app/org/glukopapa/v4/lite/working/WorkJournalDetailsActivity.java'
+      - 'tests/work-apk/transfer/FixtureLinkedWriter.java'
       - 'tests/work-apk/nutrition-period-probe.py'
       - 'tools/build-work-pair.sh'
       - '.github/workflows/v4-work-nutrition-period.yml'

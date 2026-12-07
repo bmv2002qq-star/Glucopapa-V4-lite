@@ -169,10 +169,10 @@ public final class WorkJournalDetailsActivity extends Activity {
                 else if(totals.meals()==0)line(body,"Нет записанной еды за этот период.");
                 else {
                     line(body,"Записей еды: "+totals.meals());
-                    line(body,"Углеводы: "+periodNutrient(totals.carbs(),"г"));
-                    line(body,"Белки: "+periodNutrient(totals.protein(),"г"));
-                    line(body,"Жиры: "+periodNutrient(totals.fat(),"г"));
-                    line(body,"Энергия: "+periodNutrient(totals.energy(),"ккал"));
+                    line(body,"Углеводы: "+periodNutrient(totals.carbs(),"г",totals.missing().carbs(),totals.meals()));
+                    line(body,"Белки: "+periodNutrient(totals.protein(),"г",totals.missing().protein(),totals.meals()));
+                    line(body,"Жиры: "+periodNutrient(totals.fat(),"г",totals.missing().fat(),totals.meals()));
+                    line(body,"Энергия: "+periodNutrient(totals.energy(),"ккал",totals.missing().energy(),totals.meals()));
                     line(body,"Только сохранённые записи. Это не подтверждение полноты питания.");
                 }
                 var scroll=new ScrollView(this);scroll.addView(body);
@@ -184,8 +184,9 @@ public final class WorkJournalDetailsActivity extends Activity {
         });
     }
 
-    private static String periodNutrient(java.math.BigDecimal n,String unit) {
-        return n==null?"неполные данные":n.stripTrailingZeros().toPlainString()+" "+unit;
+    private static String periodNutrient(java.math.BigDecimal n,String unit,int missing,int total) {
+        return n==null ? "неполные данные (нет значения: "+missing+" из "+total+")"
+            : n.stripTrailingZeros().toPlainString()+" "+unit;
     }
 
     private void openDetail(WorkingJournalReader.Fact fact,long pageToken,CoreFactLedger.Head head) {

@@ -99,8 +99,9 @@ final class WorkingJournalReader {
     }
 
     private static final int MAX_NUTRITION_MEALS=500;
+    record MissingNutrients(int carbs,int protein,int fat,int energy) {}
     record Nutrition(int meals,boolean tooMany,java.math.BigDecimal carbs,java.math.BigDecimal protein,
-                     java.math.BigDecimal fat,java.math.BigDecimal energy) {}
+                     java.math.BigDecimal fat,java.math.BigDecimal energy,MissingNutrients missing) {}
 
     /** Exact owner-local aggregation, within one unchanged snapshot and a bounded read. */
     Nutrition nutrition(ReadScope scope,CoreFactLedger.Head expected,Query period) {
@@ -113,21 +114,28 @@ final class WorkingJournalReader {
             var total=new java.math.BigDecimal[]{java.math.BigDecimal.ZERO,java.math.BigDecimal.ZERO,
                 java.math.BigDecimal.ZERO,java.math.BigDecimal.ZERO};
             int meals=0;
+            var missing=new int[4];
             try(var c=db.rawQuery("SELECT fact_id,revision,occurred_at_utc,confirmed_at_utc,kind,meal_fact_id,payload,occurred_order_utc"
                 +" FROM core_fact WHERE profile_id=? AND occurred_order_utc>=? AND occurred_order_utc<? AND kind='MEAL'"
                 +" ORDER BY occurred_order_utc,fact_id LIMIT ?",
                 new String[]{scope.profile(),order(period.fromInclusive()),order(period.toExclusive()),
                     Integer.toString(MAX_NUTRITION_MEALS+1)})){
                 while(c.moveToNext()){
-                    if(++meals>MAX_NUTRITION_MEALS)return new Nutrition(0,true,null,null,null,null);
+                    if(++meals>MAX_NUTRITION_MEALS)return new Nutrition(0,true,null,null,null,null,null);
                     var fact=parse(c,expected.revision());
                     if(!(fact.payload() instanceof WorkingFactPayload.MealFact meal))return null;
                     var n=meal.meal().totals();
                     var v=new java.math.BigDecimal[]{n.carbsG(),n.proteinG(),n.fatG(),n.kcal()};
-                    for(int i=0;i<total.length;i++)total[i]=total[i]==null||v[i]==null?null:total[i].add(v[i]);
+                    for(int i=0;i<total.length;i++){
+                        if(v[i]==null)missing[i]++;
+                        else total[i]=total[i].add(v[i]);
+                    }
                 }
             }
-            return new Nutrition(meals,false,total[0],total[1],total[2],total[3]);
+            // The known subtotal is never exposed as a period total if any record is unknown.
+            for(int i=0;i<total.length;i++)if(missing[i]!=0)total[i]=null;
+            return new Nutrition(meals,false,total[0],total[1],total[2],total[3],
+                new MissingNutrients(missing[0],missing[1],missing[2],missing[3]));
         } catch(java.time.DateTimeException|IllegalArgumentException invalid){return null;}
         finally { db.endTransaction(); }
     }

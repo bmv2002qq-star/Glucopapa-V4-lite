@@ -69,7 +69,8 @@ public final class FixtureLinkedWriter extends Instrumentation {
                     var n=reader.nutrition(scope,ledger.head(p),period);
                     if(n==null || n.tooMany() || n.meals()!=3 || n.carbs().compareTo(new BigDecimal("8"))!=0
                         || n.protein().compareTo(BigDecimal.ONE)!=0 || n.fat()!=null
-                        || n.energy().compareTo(new BigDecimal("60"))!=0)
+                        || n.energy().compareTo(new BigDecimal("60"))!=0
+                        || !n.missing().equals(new WorkingJournalReader.MissingNutrients(0,0,1,0)))
                         throw new IllegalStateException("Aggregate does not match exact stored rows");
                     out.putString("snapshot","PASS");
                 } else {

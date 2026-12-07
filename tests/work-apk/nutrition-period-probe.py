@@ -23,7 +23,7 @@ def check_period(label, count, carbs, protein, energy):
     select_period(label)
     u.node(u.CORE,"Итоги записанного питания")
     for value in (f"Записей еды: {count}",f"Углеводы: {carbs} г",f"Белки: {protein} г",
-                  "Жиры: неполные данные",f"Энергия: {energy} ккал"):
+                  f"Жиры: неполные данные (нет значения: 1 из {count})",f"Энергия: {energy} ккал"):
         u.node(u.CORE,value)
     u.click(u.CORE,"Закрыть")
 
@@ -56,7 +56,7 @@ def main(folder):
         u.click(u.CORE,"Итоги питания")
         select_period("За выбранный день")
         u.node(u.CORE,"Нет записанной еды за этот период.")
-        print("PASS exact nutrition across 1/7/30 days, known zero distinct from incomplete values, empty period not misrepresented",flush=True)
+        print("PASS exact nutrition across 1/7/30 days, known zero distinct from incompleteness, per-nutrient missing count and empty period shown",flush=True)
     except Exception:
         print(adb("logcat","-d","-b","crash","-t","40",check=False),flush=True)
         raise
