@@ -18,7 +18,10 @@ import org.glukopapa.v4.lite.correction.CorrectionCodec;
 final class WorkingCorrectionArchive {
     record Review(long epoch,long facts,long corrections) {}
     private final Path dir;
-    WorkingCorrectionArchive(Context c)throws IOException {dir=WorkingBackupStage.ensure(c.getCacheDir().toPath());}
+    private final Context context;
+    WorkingCorrectionArchive(Context c)throws IOException {
+        context=c.getApplicationContext();dir=WorkingBackupStage.ensure(context.getCacheDir().toPath());
+    }
 
     byte[] create(SQLiteDatabase v2,String owner,char[] passphrase)throws IOException {
         if(v2.getVersion()!=2 || v2.inTransaction())throw new IOException("Owned V2 snapshot required");
@@ -66,9 +69,55 @@ final class WorkingCorrectionArchive {
     }
 
     private static Review inspect(Path file,SQLiteDatabase v2,String profile)throws IOException{
+        return inspect(file,schema(v2),2,profile);
+    }
+
+    /** Converts only authenticated and validated bytes; never changes or replaces live data. */
+    byte[] convertLegacy(SQLiteDatabase v2,byte[] legacy,String profile,char[] passphrase)throws IOException {
+        if(v2.getVersion()!=2 || v2.inTransaction())throw new IOException("Owned V2 authority required");
+        synchronized(WorkingBackupStage.LOCK){
+            WorkingBackupStage.discardAbandoned(dir);
+            byte[] old=WorkingBackupEnvelope.unpack(legacy,passphrase);
+            Path file=null;
+            try{
+                file=Files.createTempFile(dir,"preview-",".sqlite");
+                Files.write(file,old);
+                var initial=inspect(file,expectedV1(),1,profile);
+                try(var staged=SQLiteDatabase.openDatabase(file.toString(),null,SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                    var sql=context.getAssets().open(WorkingCorrectionMigration.ASSET)){
+                    staged.setForeignKeyConstraintsEnabled(true);
+                    staged.beginTransaction();
+                    try{
+                        WorkingCorrectionMigration.apply(staged,sql);
+                        staged.setVersion(2);staged.setTransactionSuccessful();
+                    }finally{staged.endTransaction();}
+                }
+                if(!initial.equals(inspect(file,v2,profile)))throw new IOException("Conversion altered original evidence");
+                try(var stream=Files.newInputStream(file)){
+                    var converted=stream.readNBytes(WorkingBackupEnvelope.MAX_PLAIN+1);
+                    try{return WorkingBackupEnvelope.pack(converted,passphrase);}
+                    finally{Arrays.fill(converted,(byte)0);}
+                }
+            }catch(RuntimeException e){throw new IOException("V1 conversion failed",e);}
+            finally{Arrays.fill(old,(byte)0);if(file!=null)clear(file);}
+        }
+    }
+
+    private List<String> expectedV1()throws IOException{
+        try(var database=SQLiteDatabase.create(null);
+            var asset=context.getAssets().open("v4-working-ledger-v1.sql")) {
+            byte[] bytes=asset.readNBytes(16_385);
+            if(bytes.length==0 || bytes.length>16_384)throw new IOException("V1 schema unavailable");
+            for(String statement:new String(bytes,java.nio.charset.StandardCharsets.UTF_8).split("(?m)^-- @statement$"))
+                if(!statement.isBlank())database.execSQL(statement.trim());
+            return schema(database);
+        }
+    }
+
+    private static Review inspect(Path file,List<String> expected,int version,String profile)throws IOException{
         if(Files.size(file)>WorkingBackupEnvelope.MAX_PLAIN)throw new IOException("Snapshot size");
         try(var db=SQLiteDatabase.openDatabase(file.toString(),null,SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)){
-            if(db.getVersion()!=2 || !schema(db).equals(schema(v2)))throw new IOException("Unexpected V2 schema");
+            if(db.getVersion()!=version || !schema(db).equals(expected))throw new IOException("Unexpected V"+version+" schema");
             try(var check=db.rawQuery("PRAGMA quick_check(1)",null)){
                 if(!check.moveToFirst() || !"ok".equals(check.getString(0)) || check.moveToNext())throw new IOException("Broken SQLite snapshot");
             }
@@ -108,6 +157,7 @@ final class WorkingCorrectionArchive {
                 }
             }
             if(facts!=revision)throw new IOException("Incomplete base log");
+            if(version==1)return new Review(epoch,facts,0);
             long corrections=0;
             var amended=new java.util.HashSet<String>();
             try(var q=db.rawQuery("SELECT e.profile_id,e.fact_id,e.fact_version,e.sequence,e.epoch,e.owner,e.kind,e.state,"

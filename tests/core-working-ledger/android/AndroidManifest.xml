@@ -38,4 +38,6 @@
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
     <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionRestoreRollbackInstrument"
         android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
+    <instrumentation android:name="org.glukopapa.v4.lite.working.CorrectionLegacyArchiveInstrument"
+        android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" android:functionalTest="true"/>
 </manifest>
