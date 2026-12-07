@@ -21,6 +21,7 @@ public abstract class WorkingJournalActivity extends Activity {
     private LocalDate day;
     private ZoneId zone;
     private static final int VISIBLE_LIMIT=120;
+    private final JournalPageFence pages=new JournalPageFence(3000);
     private LinearLayout rows;
     private ScrollView scroll;
     private TextView heading,status,totals;
@@ -180,7 +181,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
 
     private void clearPages(){
-        cursor=null;last=null;count=meals=injections=matched=0;
+        pages.reset();cursor=null;last=null;count=meals=injections=matched=0;
         totals.setText("");rows.removeAllViews();scroll.scrollTo(0,0);
     }
 
@@ -202,6 +203,11 @@ public abstract class WorkingJournalActivity extends Activity {
                 clearPages();status.setText("Порядок записей изменился. Нажмите «Обновить».");return;
             }
         }
+        var accepted=pages.append(page.rows().stream().map(WorkingJournalClient.Row::id).toList(),page.next());
+        if(accepted==JournalPageFence.Decision.INVALID){
+            clearPages();status.setText("Журнал вернул повтор. Нажмите «Обновить».");return;
+        }
+        if(accepted==JournalPageFence.Decision.LIMIT){showLimit();return;}
         long pageMatches=page.rows().stream().filter(this::matches).count();
         int trim=Math.max(0,rows.getChildCount()+(int)pageMatches-VISIBLE_LIMIT);
         if(trim>0)rows.removeViews(0,trim);
@@ -233,6 +239,12 @@ public abstract class WorkingJournalActivity extends Activity {
         }
         if(count!=0)totals.setText("Записи еды: "+meals+" · записи инъекций: "+injections+
             (cursor==null?"":" · пока загружено не всё"));
-        more.setEnabled(cursor!=null);
+        if(pages.exhausted(cursor))showLimit();
+        else more.setEnabled(cursor!=null);
+    }
+    private void showLimit(){
+        cursor=null;more.setEnabled(false);
+        status.setText("Загружено записей: "+count+". Выберите более короткий период.");
+        totals.setText("Записи еды: "+meals+" · записи инъекций: "+injections+" · загружено не всё");
     }
 }
