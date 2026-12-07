@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${1:?Output directory}" "${JAVA_HOME:?}" "${ANDROID_SDK_ROOT:?}"
 component="${2:-pair}"
+restore_probe="${WORK_RESTORE_UI_PROBE:-false}"
+[[ "$restore_probe" == false || "$restore_probe" == true ]]
 case "$component" in
   core|m01|pair) ;;
   *) echo "Component must be core, m01 or pair" >&2; exit 2 ;;
@@ -37,6 +39,8 @@ m03_pin="${WORK_M03_SIGNER_SHA256:-}"
 [[ -z "$m03_pin" || "$m03_pin" =~ ^[0-9a-f]{64}$ ]]
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
   "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
+printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; }\n' \
+  "$restore_probe" > "$t/WorkBuildFeatures.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 
@@ -64,7 +68,7 @@ if [[ "$component" != m01 ]]; then
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
     core/working/java/org/glukopapa/v4/lite/working/*.java \
-    core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkPairPins.java"
+    core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java"
   sign_and_verify core "$WORK_CORE_KEYSTORE" "$WORK_CORE_ALIAS" WORK_CORE_PASS "$core_pin"
   files+=(core.apk)
 fi

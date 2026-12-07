@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.WindowInsets;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.widget.*;
 import java.io.IOException;
@@ -18,15 +19,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
-/** Explicit user-selected SAF destinations. This screen cannot replace or restore the ledger. */
+/** Explicit user-selected SAF destinations; restoration is gated to the validation build. */
 public final class WorkBackupActivity extends Activity {
-    private static final int SAVE=71, OPEN=72;
+    private static final int SAVE=71, OPEN=72, RESTORE=73;
     private static final String FILE_NAME="Glucopapa-journal.gp4w";
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private TextView status;
-    private Button export,inspect;
+    private Button export,inspect,restore;
     private byte[] waitingExport;
-    private AlertDialog passwordDialog;
+    private AlertDialog passwordDialog,restoreDialog;
+    private long visibleGeneration;
     private WorkingOwnerState owner;
     private boolean alive() { return !isFinishing() && !isDestroyed(); }
 
@@ -47,6 +49,7 @@ public final class WorkBackupActivity extends Activity {
         box.addView(note);
         export=button(box,"Сохранить копию журнала",()->requestPassword(true,this::prepareExport));
         inspect=button(box,"Проверить файл копии",()->openPicker(false));
+        if(WorkBuildFeatures.RESTORE_UI)restore=button(box,"Подготовить восстановление",()->openPicker(RESTORE));
         status=new TextView(this);box.addView(status);
         setContentView(box);box.requestApplyInsets();
         setState(owner.ready()?"Выберите действие.":"Сначала создайте локальный профиль.",false);
@@ -60,8 +63,11 @@ public final class WorkBackupActivity extends Activity {
         status.setText(msg);
         export.setEnabled(owner.ready() && !busy);
         inspect.setEnabled(owner.ready() && !busy);
+        if(restore!=null)restore.setEnabled(owner.ready() && !busy);
     }
-    private void openPicker(boolean save) {
+    private void openPicker(boolean save) { openPicker(save?SAVE:OPEN); }
+    private void openPicker(int request) {
+        boolean save=request==SAVE;
         if(!alive() || !owner.ready()) { wipePrepared();return; }
         var intent=new Intent(save?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
@@ -69,14 +75,14 @@ public final class WorkBackupActivity extends Activity {
         if(save)intent.putExtra(Intent.EXTRA_TITLE,FILE_NAME);
         try {
             setState(save?"Выберите, куда сохранить копию.":"Выберите зашифрованную копию.",true);
-            startActivityForResult(intent,save?SAVE:OPEN);
+            startActivityForResult(intent,request);
         } catch(ActivityNotFoundException | SecurityException e) {
             wipePrepared();setState("Системный выбор файла недоступен.",false);
         }
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if(request!=SAVE && request!=OPEN) return;
+        if(request!=SAVE && request!=OPEN && !(WorkBuildFeatures.RESTORE_UI && request==RESTORE)) return;
         if(result!=RESULT_OK || data==null || data.getData()==null || !"content".equals(data.getData().getScheme())) {
             wipePrepared();setState("Выбор файла отменён.",false);return;
         }
@@ -85,6 +91,9 @@ public final class WorkBackupActivity extends Activity {
             byte[] snapshot=waitingExport;waitingExport=null;
             if(snapshot==null) { setState("Сессия сохранения завершилась. Создайте копию повторно.",false);return; }
             writeDocument(uri,snapshot);
+        } else if(request==RESTORE) {
+            setState("Введите фразу для предпросмотра. Замены пока не будет.",false);
+            requestPassword(false,key->prepareRestore(uri,key));
         } else {
             setState("Введите фразу для проверки выбранной копии.",false);
             requestPassword(false,key->previewDocument(uri,key));
@@ -149,6 +158,92 @@ public final class WorkBackupActivity extends Activity {
             String note=msg;runOnUiThread(()->setState(note,false));
         });
     }
+    private void prepareRestore(Uri uri,char[] key) {
+        setState("Сравниваю копию и текущую версию журнала…",true);
+        long generation=visibleGeneration;
+        io.execute(()->{
+            byte[] packed=null;
+            CoreFactLedger ledger=null;
+            try {
+                packed=read(uri);
+                ledger=new CoreFactLedger(this);
+                var operation=new WorkingLedgerRestore(this,ledger);
+                var session=new RestoreSession(ledger,operation,operation.prepare(packed,WorkingOwnerState.PROFILE,key));
+                ledger=null;
+                runOnUiThread(()->{
+                    if(!alive() || visibleGeneration!=generation || !owner.ready()) {
+                        session.close();
+                        setState("Предпросмотр закрыт. Журнал не изменён.",false);return;
+                    }
+                    showRestore(session,generation);
+                });
+            } catch(IOException | RuntimeException e) {
+                runOnUiThread(()->setState("Восстановление не подготовлено. Журнал не изменён.",false));
+            } finally {
+                if(ledger!=null)ledger.close();
+                Arrays.fill(key,'\u0000');
+                if(packed!=null)Arrays.fill(packed,(byte)0);
+            }
+        });
+    }
+
+    private record RestoreSession(CoreFactLedger ledger, WorkingLedgerRestore operation,
+                                  WorkingLedgerRestore.Review review) implements AutoCloseable {
+        @Override public void close() { review.close();ledger.close(); }
+    }
+
+    private void showRestore(RestoreSession session,long generation) {
+        var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
+        var current=session.review().current();var source=session.review().source();
+        var warning=new TextView(this);
+        warning.setText("Текущий журнал: "+current.revision()+" записей. В копии: "+source.revision()
+            +" записей (еда: "+source.meals()+", инъекции: "+source.injections()+"). "
+            +"После замены текущие записи исчезнут из журнала. Перед заменой приложение сохранит "
+            +"зашифрованный оригинал внутри CORE под той же фразой.");
+        box.addView(warning);
+        var key=password(box,"Фраза для восстановления");
+        var hint=new TextView(this);box.addView(hint);
+        var dlg=new AlertDialog.Builder(this).setTitle("Подтвердить замену журнала").setView(box)
+            .setNegativeButton("Отмена",null).setPositiveButton("Заменить журнал",null).create();
+        restoreDialog=dlg;
+        var handedOff=new java.util.concurrent.atomic.AtomicBoolean();
+        dlg.setOnDismissListener(d->{
+            key.getText().clear();
+            restoreDialog=null;
+            if(!handedOff.get()) {
+                session.close();
+                setState("Восстановление отменено. Журнал не изменён.",false);
+            }
+        });
+        if(dlg.getWindow()!=null)dlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dlg.show();
+        var action=dlg.getButton(AlertDialog.BUTTON_POSITIVE);
+        action.setFilterTouchesWhenObscured(true);
+        action.setOnTouchListener((v,e)->(e.getFlags()&(MotionEvent.FLAG_WINDOW_IS_OBSCURED
+            | MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0);
+        action.setOnClickListener(v->{
+            if(!alive() || generation!=visibleGeneration || !owner.ready() || !dlg.isShowing())return;
+            char[] phrase=chars(key);
+            if(phrase.length<12 || phrase.length>256) {
+                Arrays.fill(phrase,'\u0000');
+                hint.setText("Введите фразу копии (от 12 до 256 символов).");return;
+            }
+            if(!handedOff.compareAndSet(false,true)) {Arrays.fill(phrase,'\u0000');return;}
+            dlg.dismiss();
+            setState("Проверяю версию и сохраняю оригинал перед заменой…",true);
+            io.execute(()->{
+                String outcome;
+                try(session) {
+                    var applied=session.operation().confirm(session.review(),phrase);
+                    outcome="Копия восстановлена. Записей: "+applied.restoredRevision()+". Оригинал сохранён зашифрованным.";
+                } catch(IOException | RuntimeException e) {
+                    outcome="Замена не подтверждена. Проверьте фразу и начните с нового предпросмотра.";
+                } finally { Arrays.fill(phrase,'\u0000'); }
+                String shown=outcome;runOnUiThread(()->setState(shown,false));
+            });
+        });
+    }
+
     private void requestPassword(boolean twice,Consumer<char[]> accept) {
         if(!alive() || !owner.ready() || (passwordDialog!=null && passwordDialog.isShowing()))return;
         var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
@@ -184,6 +279,12 @@ public final class WorkBackupActivity extends Activity {
         var content=field.getText();var bytes=new char[content.length()];content.getChars(0,content.length(),bytes,0);return bytes;
     }
     private void wipePrepared() { if(waitingExport!=null){Arrays.fill(waitingExport,(byte)0);waitingExport=null;} }
+    @Override protected void onStop() {
+        ++visibleGeneration;
+        if(passwordDialog!=null && passwordDialog.isShowing())passwordDialog.dismiss();
+        if(restoreDialog!=null && restoreDialog.isShowing())restoreDialog.dismiss();
+        super.onStop();
+    }
     @Override protected void onDestroy() {
         if(passwordDialog!=null)passwordDialog.dismiss();
         wipePrepared();io.shutdown();super.onDestroy();
