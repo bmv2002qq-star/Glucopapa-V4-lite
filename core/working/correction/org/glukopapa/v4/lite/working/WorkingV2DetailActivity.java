@@ -172,8 +172,10 @@ public class WorkingV2DetailActivity extends Activity {
                     ?"\nПорция не менялась.":"\nИсправленная порция: "+text(resolved);
             }
         } else if(selected.status()==WorkingCorrectionProjection.Status.VOIDED)state+="\nЗапись отменена; оригинал сохранён.";
+        boolean rowEditable=WorkingCorrectionPreview.editableManualRow(original);
+        if(eligible && !rowEditable)state+="\nПорция из каталога не редактируется.";
         details.setText(state);
-        boolean editable=selected.status()==WorkingCorrectionProjection.Status.ORIGINAL && eligible;
+        boolean editable=selected.status()==WorkingCorrectionProjection.Status.ORIGINAL && eligible && rowEditable;
         review.setEnabled(editable);amount.setEnabled(editable);
     }
 
@@ -253,6 +255,7 @@ public class WorkingV2DetailActivity extends Activity {
         int index=mealRowIndex(rows,selectedMealRow);
         if(index<0){render();return;}
         var original=rows.get(index);
+        if(!WorkingCorrectionPreview.editableManualRow(original)){render();return;}
         WorkingCorrectionPreview.Preparation prepared;
         FactCodec.MealLine updated;
         try{

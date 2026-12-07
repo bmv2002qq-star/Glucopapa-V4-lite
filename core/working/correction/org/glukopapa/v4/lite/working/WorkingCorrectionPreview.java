@@ -106,20 +106,30 @@ final class WorkingCorrectionPreview {
         return true;
     }
 
-    static boolean editableManualMeal(FactCodec.Meal meal) {
-        if(meal==null || meal.planId()!=null || meal.items().isEmpty() || meal.items().size()>8)return false;
-        for(var row:meal.items()){
-            var n=row.nutrients();
-            if(!"manual".equals(row.source()) || n.carbsG()!=null || n.proteinG()!=null
-                || n.fatG()!=null || n.kcal()!=null)return false;
-        }
-        return true;
+    private static final String CATALOG_SOURCE="USER_CATALOG:";
+
+    static boolean editableManualRow(FactCodec.MealLine row) {
+        var n=row.nutrients();
+        return "manual".equals(row.source()) && n.carbsG()==null && n.proteinG()==null
+            && n.fatG()==null && n.kcal()==null;
     }
 
-    private static boolean amountOnly(FactCodec.Meal before,FactCodec.Meal after) {
+    static boolean editableManualMeal(FactCodec.Meal meal) {
+        if(meal==null || meal.planId()!=null || meal.items().isEmpty() || meal.items().size()>8)return false;
+        int manual=0,catalog=0;
+        for(var row:meal.items()){
+            if(editableManualRow(row))manual++;
+            else if(!row.source().startsWith(CATALOG_SOURCE) || row.source().length()==CATALOG_SOURCE.length()
+                    || ++catalog>1)return false;
+        }
+        return manual>0;
+    }
+
+    static boolean amountOnly(FactCodec.Meal before,FactCodec.Meal after) {
         if(!editableManualMeal(before) || !editableManualMeal(after)
             || before.items().size()!=after.items().size())return false;
-        // FactCodec orders the canonical rows by rowId and rejects duplicate IDs or nonpositive portions.
+        // FactCodec sorts canonical rows by ID. Unchanged rows, including the frozen
+        // label-backed row, keep all fields; only one unknown-nutrition manual amount may differ.
         int changed=0;
         for(int i=0;i<before.items().size();i++){
             var a=before.items().get(i);
@@ -127,7 +137,7 @@ final class WorkingCorrectionPreview {
             if(!a.rowId().equals(b.rowId()) || !a.productId().equals(b.productId())
                 || !a.source().equals(b.source()) || !a.version().equals(b.version())
                 || a.unit()!=b.unit() || !a.nutrients().equals(b.nutrients()))return false;
-            if(a.portion().compareTo(b.portion())!=0 && ++changed>1)return false;
+            if(a.portion().compareTo(b.portion())!=0 && (!editableManualRow(a) || ++changed>1))return false;
         }
         return changed==1;
     }
