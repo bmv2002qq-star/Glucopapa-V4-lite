@@ -30,12 +30,17 @@ final class WorkingJournalReader {
         }
     }
     record Fact(String id, long revision, Instant occurred, Instant confirmed,
-                WorkingFactPayload.Payload payload) {}
+                WorkingFactPayload.Payload payload, boolean amended) {
+        Fact(String id,long revision,Instant occurred,Instant confirmed,WorkingFactPayload.Payload payload) {
+            this(id,revision,occurred,confirmed,payload,false);
+        }
+    }
     enum EffectiveStatus { VISIBLE, VOIDED, DAMAGED }
-    record Effective(EffectiveStatus status, WorkingFactPayload.Payload payload) {
+    record Effective(EffectiveStatus status, WorkingFactPayload.Payload payload, boolean amended) {
+        Effective(EffectiveStatus status,WorkingFactPayload.Payload payload) { this(status,payload,false); }
         Effective {
             Objects.requireNonNull(status);
-            if ((status == EffectiveStatus.VISIBLE) != (payload != null))
+            if ((status == EffectiveStatus.VISIBLE) != (payload != null) || (amended && payload == null))
                 throw new IllegalArgumentException("Invalid projection result");
         }
     }
@@ -93,7 +98,7 @@ final class WorkingJournalReader {
                 && payload instanceof WorkingFactPayload.InjectionFact b
                 && Objects.equals(a.injection().mealFactId(),b.injection().mealFactId())))
             throw new IllegalArgumentException("Changed projected fact identity");
-        return new Fact(original.id(),original.revision(),original.occurred(),original.confirmed(),payload);
+        return new Fact(original.id(),original.revision(),original.occurred(),original.confirmed(),payload,projected.amended());
     }
 
     /** Revalidate a cached owner detail without reading or rendering a stale fact. */

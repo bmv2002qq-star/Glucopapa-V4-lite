@@ -23,7 +23,8 @@ final class WorkingCorrectionJournalProjection implements WorkingJournalReader.P
                 return switch(view.status()){
                     case ORIGINAL,AMENDED -> view.effective()!=null && original.id().equals(view.effective().factId())
                         && original.occurred().equals(view.effective().when())
-                        ? new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VISIBLE,view.effective().payload())
+                        ? new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VISIBLE,view.effective().payload(),
+                            view.status()==WorkingCorrectionProjection.Status.AMENDED)
                         : damaged();
                     case VOIDED -> new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VOIDED,null);
                     default -> damaged();

@@ -46,6 +46,8 @@ def main(out):
         owner_details()
         e.tap("core", link.detail_button("Еда · "))
         u.node(u.CORE, "Записанная порция: 37 г")
+        if "Запись исправлена." in adb("shell", "cat", u.DUMP):
+            raise AssertionError("Unamended record marked as corrected")
         meal_id = link.exact_meal_code()
         e.tap("core", "Закрыть")
         adb("shell", "am", "force-stop", u.CORE)
@@ -72,21 +74,24 @@ def main(out):
         e.tap("core", link.detail_button("Еда · "))
         u.node(u.CORE, "Продукт: FixtureEffectiveMeal")
         u.node(u.CORE, "Записанная порция: 41 г")
+        u.node(u.CORE, "Запись исправлена. Показаны значения с учётом поправки.")
         if link.exact_meal_code() != meal_id:
             raise AssertionError("Projected meal changed the journal fact ID")
         e.tap("core", "Закрыть")
         e.tap("core", link.detail_button("Инъекция · быстрый · "))
         u.node(u.CORE, "Записано: 4.5 ЕД")
+        u.node(u.CORE, "Запись исправлена. Показаны значения с учётом поправки.")
         u.node(u.CORE, "Код связанной еды: " + meal_id)
         e.tap("core", "Открыть связанную запись еды")
         u.node(u.CORE, "Записанная порция: 41 г")
+        u.node(u.CORE, "Запись исправлена. Показаны значения с учётом поправки.")
         if link.exact_meal_code() != meal_id:
             raise AssertionError("Projected linked meal changed the persisted link")
         adb("shell", "am", "force-stop", u.CORE)
         e.receipt("m02")
         e.receipt("m03")
         e.journal("Показано записей: 2")
-        print("PASS ordinary owner details and linked navigation show both effective V2 amounts after restart; same meal ID/link and original receipts remain, M01 count unchanged", flush=True)
+        print("PASS only amended details marked corrected; effective amounts shown after restart; same meal ID/link and original receipts remain, M01 count unchanged", flush=True)
     finally:
         adb("shell", "rm", "-f", u.DUMP, check=False)
         for pkg in reversed(installed):

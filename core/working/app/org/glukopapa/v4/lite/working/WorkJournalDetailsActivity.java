@@ -251,7 +251,9 @@ public final class WorkJournalDetailsActivity extends Activity {
     private void detailDialog(WorkingJournalReader.Fact fact) {
         if(active!=null && active.isShowing())return;
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
-        line(body,"Подтверждено: "+DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(fact.confirmed().atZone(zone)));
+        if(fact.amended())line(body,"Запись исправлена. Показаны значения с учётом поправки.");
+        line(body,(fact.amended()?"Исходная запись подтверждена: ":"Подтверждено: ")+
+            DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(fact.confirmed().atZone(zone)));
         if(fact.payload() instanceof WorkingFactPayload.MealFact f) {
             line(body,"Код записи еды: "+fact.id()).setTextIsSelectable(true);
             line(body,"Итого по записанному составу");
