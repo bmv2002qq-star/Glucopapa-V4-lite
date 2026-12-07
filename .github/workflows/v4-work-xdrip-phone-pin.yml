@@ -1,0 +1,18 @@
+name: V4 Lite xDrip physical identity preflight
+on:
+  push:
+    branches: [work/dot-v4-work-xdrip-phone-pin]
+    paths:
+      - 'tools/check-installed-xdrip.py'
+      - 'tests/source-identity-preflight.py'
+      - '.github/workflows/v4-work-xdrip-phone-pin.yml'
+permissions:
+  contents: read
+jobs:
+  no-phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate dry identity gates without access to a connected device
+        run: python3 tests/source-identity-preflight.py
