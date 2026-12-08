@@ -1,1 +1,56 @@
-IyBXT1JLLTE2OSBSMjogd2FpdCBmb3IgdGhlIGNvbmZpcm1lZCBwcm9maWxlIGJlZm9yZSBjb2xkLXJlc3RhcnRpbmcgdGhlIHNhbWUgZml4dHVyZS4KbmFtZTogVjQgTGl0ZSBDT1JFIHZlcmlmaWVkIG1vZHVsZSBsYXVuY2gKb246CiAgcHVzaDoKICAgIGJyYW5jaGVzOiBbaW50ZWdyYXRpb24vdjQtbGl0ZV0KICAgIHBhdGhzOgogICAgICAtICd0ZXN0cy93b3JrLWFway9tb2R1bGUtbGF1bmNoLXByb2JlLnB5JwogICAgICAtICcuZ2l0aHViL3dvcmtmbG93cy92NC13b3JrLW1vZHVsZS1sYXVuY2gueW1sJwoKcGVybWlzc2lvbnM6CiAgY29udGVudHM6IHJlYWQKCmpvYnM6CiAgZGlhZ25vc3RpYzoKICAgIHJ1bnMtb246IHVidW50dS0yNC4wNAogICAgdGltZW91dC1taW51dGVzOiAyMwogICAgc3RlcHM6CiAgICAgIC0gdXNlczogYWN0aW9ucy9jaGVja291dEB2NAogICAgICAtIHVzZXM6IGFjdGlvbnMvc2V0dXAtamF2YUB2NAogICAgICAgIHdpdGg6CiAgICAgICAgICBkaXN0cmlidXRpb246IHRlbXVyaW4KICAgICAgICAgIGphdmEtdmVyc2lvbjogJzE3JwogICAgICAtIG5hbWU6IEluc3RhbGwgQW5kcm9pZCBidWlsZCB0b29scwogICAgICAgIHNoZWxsOiBiYXNoCiAgICAgICAgcnVuOiB8CiAgICAgICAgICBzZXQgLWV1byBwaXBlZmFpbAogICAgICAgICAgc2RrPSIke0FORFJPSURfSE9NRTotJHtBTkRST0lEX1NES19ST09UOi0vdXNyL2xvY2FsL2xpYi9hbmRyb2lkL3Nka319IgogICAgICAgICAgc209IiQoZmluZCAiJHNkay9jbWRsaW5lLXRvb2xzIiAtdHlwZSBmIC1uYW1lIHNka21hbmFnZXIgLXByaW50IHwgc29ydCAtViB8IHRhaWwgLTEpIgogICAgICAgICAgdGVzdCAteCAiJHNtIgogICAgICAgICAgc2V0ICtvIHBpcGVmYWlsCiAgICAgICAgICB5ZXMgfCAiJHNtIiAtLWxpY2Vuc2VzID4vZGV2L251bGwKICAgICAgICAgIHNldCAtbyBwaXBlZmFpbAogICAgICAgICAgIiRzbSIgJ3BsYXRmb3JtczthbmRyb2lkLTM1JyAnYnVpbGQtdG9vbHM7MzQuMC4wJyAncGxhdGZvcm0tdG9vbHMnICdlbXVsYXRvcicKICAgICAgICAgIGVjaG8gIkFORFJPSURfU0RLX1JPT1Q9JHNkayIgPj4gIiRHSVRIVUJfRU5WIgogICAgICAgICAgZWNobyAiQU5EUk9JRF9IT01FPSRzZGsiID4+ICIkR0lUSFVCX0VOViIKICAgICAgLSBuYW1lOiBCdWlsZCBvcmRpbmFyeSBDT1JFIGFuZCBtb2R1bGUgQVBLcwogICAgICAgIHJ1bjogYmFzaCB0ZXN0cy93b3JrLWFway9idWlsZC1lbnRyeS1wcm9iZS5zaCBhcnRpZmFjdHMKICAgICAgLSBuYW1lOiBFbmFibGUgS1ZNCiAgICAgICAgcnVuOiB8CiAgICAgICAgICBlY2hvICdLRVJORUw9PSJrdm0iLCBHUk9VUD0ia3ZtIiwgTU9ERT0iMDY2NiIsIE9QVElPTlMrPSJzdGF0aWNfbm9kZT1rdm0iJyB8IHN1ZG8gdGVlIC9ldGMvdWRldi9ydWxlcy5kLzk5LWt2bTRhbGwucnVsZXMKICAgICAgICAgIHN1ZG8gdWRldmFkbSBjb250cm9sIC0tcmVsb2FkLXJ1bGVzCiAgICAgICAgICBzdWRvIHVkZXZhZG0gdHJpZ2dlciAtLW5hbWUtbWF0Y2g9a3ZtCiAgICAgIC0gbmFtZTogQW5kcm9pZCAxNiBDT1JFIHZlcmlmaWVkIGVudHJ5IGludG8gZm9vZCBhbmQgaW5qZWN0aW9uIG1vZHVsZXMKICAgICAgICB1c2VzOiByZWFjdGl2ZWNpcmN1cy9hbmRyb2lkLWVtdWxhdG9yLXJ1bm5lckB2MgogICAgICAgIHdpdGg6CiAgICAgICAgICBhcGktbGV2ZWw6IDM2CiAgICAgICAgICB0YXJnZXQ6IGdvb2dsZV9hcGlzCiAgICAgICAgICBhcmNoOiB4ODZfNjQKICAgICAgICAgIGRpc2FibGUtYW5pbWF0aW9uczogdHJ1ZQogICAgICAgICAgc2NyaXB0OiBiYXNoIC1vIHBpcGVmYWlsIC1jICdweXRob24zIHRlc3RzL3dvcmstYXBrL21vZHVsZS1sYXVuY2gtcHJvYmUucHkgYXJ0aWZhY3RzIDI+JjEgfCB0ZWUgYXJ0aWZhY3RzL21vZHVsZS1sYXVuY2gudHh0JwogICAgICAtIHVzZXM6IGFjdGlvbnMvdXBsb2FkLWFydGlmYWN0QHY0CiAgICAgICAgaWY6IGFsd2F5cygpCiAgICAgICAgd2l0aDoKICAgICAgICAgIG5hbWU6IHY0LXdvcmstbW9kdWxlLWxhdW5jaC1hcGkzNi1ldmlkZW5jZQogICAgICAgICAgcGF0aDogYXJ0aWZhY3RzL21vZHVsZS1sYXVuY2gudHh0CiAgICAgICAgICBpZi1uby1maWxlcy1mb3VuZDogZXJyb3IK
+# WORK-169 R2: wait for the confirmed profile before cold-restarting the same fixture.
+name: V4 Lite CORE verified module launch
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - 'tests/work-apk/module-launch-probe.py'
+      - '.github/workflows/v4-work-module-launch.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'build-tools;34.0.0' 'platform-tools' 'emulator'
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+      - name: Build ordinary CORE and module APKs
+        run: bash tests/work-apk/build-entry-probe.sh artifacts
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 16 CORE verified entry into food and injection modules
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash -o pipefail -c 'python3 tests/work-apk/module-launch-probe.py artifacts 2>&1 | tee artifacts/module-launch.txt'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v4-work-module-launch-api36-evidence
+          path: artifacts/module-launch.txt
+          if-no-files-found: error
