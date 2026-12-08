@@ -68,7 +68,7 @@ def main(folder):
         e.enter("m02","Название продукта","VolumeFixture")
         e.enter("m02","Источник на этикетке","LabelSource")
         e.tap("m02","Единица каталога");mixed.volume.case.select("На 100 мл")
-        e.enter("m02","Углеводы на 100","12.5")
+        # Leave optional nutrients unknown: only frozen source and actual portion matter here.
         e.tap("m02","Сохранить продукт")
         e.expect("m02","Выбран продукт из каталога. Укажите съеденное количество и время.")
         e.enter("m02","Поле количества","40")
