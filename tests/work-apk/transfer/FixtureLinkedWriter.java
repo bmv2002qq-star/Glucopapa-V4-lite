@@ -17,7 +17,7 @@ public final class FixtureLinkedWriter extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         fixture=args==null?"":args.getString("fixture","");
-        if(!List.of("GP4TRANSFER","GP4NUTRITION","GP4ARCHIVERANGE","GP4LEGACYV1","GP4BOUNDSAF","GP4BOUNDSAFVERIFY").contains(fixture)) {
+        if(!List.of("GP4TRANSFER","GP4NUTRITION","GP4ARCHIVERANGE","GP4LEGACYV1","GP4BOUNDSAF","GP4BOUNDSAFVERIFY","GP4ROWCAPTION").contains(fixture)) {
             finish(Activity.RESULT_CANCELED,new Bundle());return;
         }
         start();
@@ -75,6 +75,18 @@ public final class FixtureLinkedWriter extends Instrumentation {
                     writer.confirmMeal(owner,"range-newer-entered-first",latest,t,meal("1","0","0","5"));
                     var last=writer.confirmMeal(owner,"range-older-entered-last",oldest,t,meal("2","0","0","9"));
                     if(last.revision()!=2)throw new IllegalStateException("Archive range fixture insert");
+                } else if(fixture.equals("GP4ROWCAPTION")) {
+                    var n=new FactCodec.Nutrients(null,null,null,null);
+                    var first=new FactCodec.Meal(List.of(new FactCodec.MealLine("r","CaptionAlpha","fixture","v1",FactCodec.Unit.G,BigDecimal.ONE,n)),null);
+                    var second=new FactCodec.Meal(List.of(new FactCodec.MealLine("r","CaptionBeta","fixture","v1",FactCodec.Unit.G,BigDecimal.ONE,n)),null);
+                    var a=writer.confirmMeal(owner,"caption-first",t,t,first);
+                    var b=writer.confirmMeal(owner,"caption-second",t,t,second);
+                    if(a.revision()!=1 || b.revision()!=2 || a.factId().equals(b.factId()))
+                        throw new IllegalStateException("Two distinct caption fixture records required");
+                    out.putString("alpha",a.factId());
+                    out.putString("beta",b.factId());
+                    out.putString("clock",java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss",java.util.Locale.ROOT)
+                        .format(t.atZone(java.time.ZoneId.systemDefault())));
                 } else if(fixture.equals("GP4NUTRITION")) {
                     writer.confirmMeal(owner,"nutrition-day-a",t,t,meal("2.50","0","1","10"));
                     writer.confirmMeal(owner,"nutrition-day-b",t,t,meal("1.25","0",null,"20"));
