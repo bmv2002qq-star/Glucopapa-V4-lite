@@ -26,7 +26,8 @@ def main(out):
     installed = []
     try:
         adb("shell", "input", "keyevent", "82")
-        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+        # ADB supplies input on the emulator; avoid soft IME stealing the first key.
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
         for role, pkg in e.PKGS.items():
             if "Success" not in adb("install", str(out / ("functional/core.apk" if role=="core" else role+".apk"))):
                 raise RuntimeError("APK install not confirmed")
@@ -34,7 +35,7 @@ def main(out):
         u.launch(u.CORE_ACTIVITY)
         for text in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды", "Разрешить предложения инъекций"):
             e.tap("core", text)
-        e.write_form("m02", "FixtureCorrectionMeal", "42", "Граммы")
+        e.write_form("m02", "FixtureCorrectionMeal", "7", "Граммы")
         e.approve()
         e.tap("core", "Подробности записей")
         e.tap("core", link.detail_button("Еда · "))
@@ -52,7 +53,6 @@ def main(out):
         lines = baseline.splitlines()
         assert len(lines) == 2 and lines[0] == ORIGINAL and lines[1].startswith("Класс: RAPID · Время: ")
         assert lines[1].endswith(" · Связь с едой сохранена")
-        adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
         preview("4")
         u.click(u.CORE, "Сохранить поправку")
         u.node(u.CORE, "Поправка сохранена.")
