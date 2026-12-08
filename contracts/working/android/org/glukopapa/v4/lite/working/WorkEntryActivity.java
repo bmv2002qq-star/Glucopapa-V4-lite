@@ -51,6 +51,29 @@ public abstract class WorkEntryActivity extends Activity {
         return new FactCodec.Meal(java.util.List.of(item),null);
     }
     protected final boolean inputUnlocked() { return available && !busy && pending==null && !finishing(); }
+    // Optional unlocked form retention. Deliberately not a Bundle or a persisted attempt.
+    protected static final class UnsubmittedFields {
+        private final String label, quantity;
+        private final int selection;
+        private final Instant time;
+        private UnsubmittedFields(String label,String quantity,int selection,Instant time){
+            this.label=label;this.quantity=quantity;this.selection=selection;this.time=time;
+        }
+    }
+    protected final UnsubmittedFields captureUnsubmittedFields(){
+        if(!inputUnlocked() || name.length()>100 || amount.length()>12)return null;
+        int selection=unit.getSelectedItemPosition();
+        if(selection<0 || selection>2)return null;
+        return new UnsubmittedFields(name.getText().toString(),amount.getText().toString(),selection,at);
+    }
+    protected final void restoreUnsubmittedFields(UnsubmittedFields fields){
+        if(fields==null || !inputUnlocked())return;
+        name.setText(fields.label);amount.setText(fields.quantity);unit.setSelection(fields.selection);
+        if(fields.time!=null)setTime(fields.time);
+    }
+    protected void onLocalAttemptChecked(boolean unlocked) {}
+    protected boolean unsubmittedReady(){return true;}
+    protected final void updateEntryControls(){updateButtons();}
     protected final void setModuleMessage(String msg) { status.setText(msg); }
     protected final void replaceNameAndUnit(String label,int selection) {
         name.setText(label);unit.setSelection(selection);updateButtons();
@@ -114,9 +137,9 @@ public abstract class WorkEntryActivity extends Activity {
                         legacyReadOnly(stored)?"Старая попытка: доступна только проверка квитанции.":
                         kind()==Kind.INJECTION?"Есть незакрытая попытка. Сначала проверьте квитанцию CORE.":
                         "Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.");
-                    updateButtons(); });
+                    onLocalAttemptChecked(stored==null);updateButtons(); });
             } catch(Exception e) {
-                runOnUiThread(()->{ if(finishing())return;status.setText("Не удалось проверить сохранённую попытку. Новая запись заблокирована."); });
+                runOnUiThread(()->{ if(finishing())return;onLocalAttemptChecked(false);status.setText("Не удалось проверить сохранённую попытку. Новая запись заблокирована."); });
             }
         });
     }
@@ -129,15 +152,16 @@ public abstract class WorkEntryActivity extends Activity {
     private boolean retryAllowed() { return pendingReceipt!=ReceiptState.RECEIPT_FOUND && (!injectionPending() || pendingReceipt==ReceiptState.NOT_CONFIRMED); }
     private void updateButtons() {
         boolean old=legacyReadOnly(pending);
-        send.setEnabled(available && !busy && !old && retryAllowed());check.setEnabled(available && !busy && pending!=null);
+        send.setEnabled(available && !busy && !old && retryAllowed() && (pending!=null || unsubmittedReady()));check.setEnabled(available && !busy && pending!=null);
         forget.setEnabled(available && !busy && pending!=null);
         send.setText(pending==null?"Отправить на подтверждение":
             pendingReceipt==ReceiptState.RECEIPT_FOUND?"Запись подтверждена":
             old?"Старый запрос нельзя повторить":
             !retryAllowed()?"Сначала проверьте квитанцию":"Повторить тот же запрос");
-        name.setEnabled(pending==null && !busy && !sourceSelected());
-        amount.setEnabled(pending==null && !busy && preparedMeal()==null);
-        unit.setEnabled(pending==null && !busy && !sourceSelected());
+        boolean editable=pending==null && !busy && (available || getLastNonConfigurationInstance()==null);
+        name.setEnabled(editable && !sourceSelected());
+        amount.setEnabled(editable && preparedMeal()==null);
+        unit.setEnabled(editable && !sourceSelected());
         updateCoreHome();
         showSavedAttempt();
         moduleBusyChanged();
@@ -281,6 +305,7 @@ public abstract class WorkEntryActivity extends Activity {
     private void submit() {
         if(!available || busy || finishing() || legacyReadOnly(pending) || !retryAllowed())return;
         Draft proposal;boolean fresh=pending==null;
+        if(fresh && !unsubmittedReady())return;
         if(fresh && status.getParent()!=formFooter)move(status,formFooter,0);
         if(fresh && kind()==Kind.INJECTION) {
             String raw=amount.getText().toString().strip();

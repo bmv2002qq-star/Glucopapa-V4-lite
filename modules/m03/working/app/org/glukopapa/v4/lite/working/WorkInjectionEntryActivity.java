@@ -25,13 +25,46 @@ public final class WorkInjectionEntryActivity extends WorkEntryActivity {
     private static final ComponentName CORE_PICKER=new ComponentName(CORE,
         "org.glukopapa.v4.lite.working.WorkMealLinkPickerActivity");
     private Button link,chooseInCore;
-    private boolean waitingForCore,pickerAvailable;
+    private boolean waitingForCore,pickerAvailable,mealFromCore,needsLinkDecision;
     private String meal;
     private AlertDialog picker;
+    private static final class RetainedForm {
+        private UnsubmittedFields fields;
+        private String meal;
+        private final boolean fromCore,reselect;
+        private RetainedForm(UnsubmittedFields fields,String meal,boolean fromCore,boolean reselect){
+            this.fields=fields;this.meal=meal;this.fromCore=fromCore;this.reselect=reselect;
+        }
+        private void clear(){fields=null;meal=null;}
+    }
+    @Override public Object onRetainNonConfigurationInstance(){
+        if(waitingForCore)return null;
+        var fields=captureUnsubmittedFields();
+        if(fields==null)return null;
+        boolean lost=mealFromCore && !trustedCorePicker();
+        return new RetainedForm(fields,lost?null:meal,mealFromCore && !lost,needsLinkDecision || lost);
+    }
+    @Override protected void onLocalAttemptChecked(boolean unlocked){
+        if(!(getLastNonConfigurationInstance() instanceof RetainedForm retained))return;
+        try{
+            if(!unlocked || !inputUnlocked())return;
+            restoreUnsubmittedFields(retained.fields);
+            needsLinkDecision=retained.reselect || (retained.fromCore && !trustedCorePicker());
+            if(needsLinkDecision){
+                setModuleMessage("Связь с едой не восстановлена. Выберите запись заново или явно продолжите без связи.");
+            }else{
+                meal=retained.meal;mealFromCore=retained.fromCore;
+            }
+        }finally{retained.clear();}
+    }
+    @Override protected boolean unsubmittedReady(){return !needsLinkDecision;}
+    private void setMeal(String id,boolean fromCore){
+        meal=id;mealFromCore=fromCore;needsLinkDecision=false;updateEntryControls();
+    }
     @Override protected WorkingFactProposalClient.Kind kind(){return WorkingFactProposalClient.Kind.INJECTION;}
     @Override protected String corePin(){return EntryCorePin.SHA;}
     @Override protected String injectionMealId(){return meal;}
-    @Override protected void clearSource(){meal=null;}
+    @Override protected void clearSource(){meal=null;mealFromCore=false;needsLinkDecision=false;}
     @Override protected void addModuleControls(LinearLayout container){
         link=new Button(this);link.setText("Связать с записью еды");container.addView(link);
         link.setOnClickListener(v->editLink());
@@ -95,7 +128,7 @@ public final class WorkInjectionEntryActivity extends WorkEntryActivity {
                 || !data.getExtras().keySet().equals(java.util.Set.of(RESULT_ID)))return;
             var id=data.getStringExtra(RESULT_ID);
             if(id==null || !id.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return;
-            meal=id;
+            setMeal(id,true);
             setModuleMessage("Запись еды выбрана в CORE. Связь будет проверена при сохранении.");
         }catch(RuntimeException invalid){/* no selection is applied */}
         finally{moduleBusyChanged();}
@@ -115,8 +148,8 @@ public final class WorkInjectionEntryActivity extends WorkEntryActivity {
         var title=new TextView(this);layout.addView(title);
         var builder=new AlertDialog.Builder(this).setTitle("Явная связь с едой").setView(layout)
             .setNegativeButton("Отмена",null).setPositiveButton("Указать связь",null);
-        if(meal!=null)builder.setNeutralButton("Убрать связь",(d,w)->{
-            if(inputUnlocked()){meal=null;moduleBusyChanged();}
+        if(meal!=null || needsLinkDecision)builder.setNeutralButton(needsLinkDecision?"Без связи":"Убрать связь",(d,w)->{
+            if(inputUnlocked()){setMeal(null,false);setModuleMessage("Запись еды не связана.");}
         });
         var next=builder.create();picker=next;
         next.setOnDismissListener(d->{text.getText().clear();if(picker==next)picker=null;});
@@ -129,7 +162,7 @@ public final class WorkInjectionEntryActivity extends WorkEntryActivity {
             if(!id.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")){
                 title.setText("Введите полный код записи.");return;
             }
-            meal=id;setModuleMessage("Связь указана. CORE проверит код при сохранении.");
+            setMeal(id,false);setModuleMessage("Связь указана. CORE проверит код при сохранении.");
             moduleBusyChanged();next.dismiss();
         });
     }
