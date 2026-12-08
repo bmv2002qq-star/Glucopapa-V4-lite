@@ -287,6 +287,14 @@ public abstract class WorkingJournalActivity extends Activity {
         coreHome.setEnabled(allowed);
     }
 
+    private void openExact(View tapped,WorkingJournalClient.Row row) {
+        if(!visible || !resumed || busy || !hasWindowFocus() || isFinishing() || tapped.getParent()!=rows)return;
+        var paired=displayed;
+        if(paired==null || !paired.equals(pairing()) || refreshZone(Instant.now())){load(false);return;}
+        if(!WorkingJournalClient.openExactDetail(this,paired.core(),row.id()))
+            status.setText("Точные подробности недоступны. Обновите журнал.");
+    }
+
     private void openCore() {
         if (coreHome==null || !coreHome.isEnabled() || !visible || !resumed || busy || !hasWindowFocus() || isFinishing()) return;
         var paired=displayed;
@@ -369,16 +377,23 @@ public abstract class WorkingJournalActivity extends Activity {
         int trim=Math.max(0,rows.getChildCount()+(int)pageMatches-VISIBLE_LIMIT);
         if(trim>0)rows.removeViews(0,trim);
         int firstNew=rows.getChildCount();
+        boolean exact=displayed!=null && WorkingJournalClient.hasExactDetail(this,displayed.core());
         for(var row:page.rows()) {
             var type=row.kind()==WorkingJournalClient.Kind.MEAL;
             if(type)meals++;else injections++;
             ++count;last=row;
             if(!matches(row))continue;
             ++matched;lastMatchingTime=row.occurred();
-            var label=new TextView(this);
+            TextView label=exact?new Button(this):new TextView(this);
             var local=row.occurred().atZone(zone);
-            label.setText((period==1?"":local.toLocalDate()+" · ")+TIME.format(local)+" · "+(type?"Еда":"Инъекция"));
+            String title=(period==1?"":local.toLocalDate()+" · ")+TIME.format(local)+" · "+(type?"Еда":"Инъекция");
+            label.setText(title);
             label.setTextSize(18);
+            if(exact){
+                label.setContentDescription("Открыть в CORE · №"+matched+" · "+title);
+                label.setFilterTouchesWhenObscured(true);
+                label.setOnClickListener(v->openExact(v,row));
+            }
             rows.addView(label);
         }
         cursor=page.next();

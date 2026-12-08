@@ -126,6 +126,37 @@ final class WorkingJournalClient {
         }
     }
 
+    private static ComponentName exactDetailComponent(Context context,Endpoint target) {
+        if(!isWorkCore(target))return null;
+        var pm=context.getPackageManager();
+        var component=new ComponentName(target.packageName(),"org.glukopapa.v4.lite.working.WorkJournalLinkActivity");
+        try {
+            if(!trusted(pm,target))return null;
+            var info=pm.getActivityInfo(component,PackageManager.ComponentInfoFlags.of(0));
+            var core=pm.getApplicationInfo(target.packageName(),PackageManager.ApplicationInfoFlags.of(0));
+            if(!component.getPackageName().equals(info.packageName) || !component.getClassName().equals(info.name)
+                || !info.enabled || !info.exported || info.targetActivity!=null || info.applicationInfo==null
+                || !info.applicationInfo.enabled || core.uid!=info.applicationInfo.uid)return null;
+            var peers=pm.getPackagesForUid(core.uid);
+            return peers!=null && peers.length==1 && target.packageName().equals(peers[0]) && trusted(pm,target)
+                ?component:null;
+        }catch(PackageManager.NameNotFoundException|RuntimeException denied){return null;}
+    }
+
+    static boolean hasExactDetail(Context context,Endpoint target){return exactDetailComponent(context,target)!=null;}
+    static boolean openExactDetail(android.app.Activity activity,Endpoint target,String factId) {
+        if(factId==null || !factId.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return false;
+        var component=exactDetailComponent(activity,target);
+        if(component==null)return false;
+        try {
+            var options=android.app.ActivityOptions.makeBasic();
+            options.setShareIdentityEnabled(true);
+            activity.startActivityForResult(new Intent("org.glukopapa.v4.lite.core.OPEN_EXACT_JOURNAL")
+                .setComponent(component).putExtra("journalFactId",factId),501,options.toBundle());
+            return true;
+        }catch(RuntimeException denied){return false;}
+    }
+
     private static boolean trusted(PackageManager pm,Endpoint e) {
         try {
             var provider=pm.resolveContentProvider(e.authority(),PackageManager.ComponentInfoFlags.of(0));

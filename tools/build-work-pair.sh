@@ -174,6 +174,7 @@ JAVA
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkCoreV2DetailsActivity" android:exported="false"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkFunctionalExportActivity" android:exported="false"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkMealLinkPickerActivity" android:exported="true"/>' \
+      -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkJournalLinkActivity" android:exported="true"/>' \
       core/working/AndroidManifest.xml > "$core_manifest"
     core_assets="$t/functional-v2-assets"
     mkdir "$core_assets"
@@ -184,6 +185,7 @@ JAVA
       core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrectionExport.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkFunctionalExportActivity.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkMealLinkPickerActivity.java
+      core/working/functional/org/glukopapa/v4/lite/working/WorkJournalLinkActivity.java
       "$t/WorkCoreV2DetailsActivity.java")
     cat > "$t/WorkCoreV2DetailsActivity.java" <<'JAVA'
 package org.glukopapa.v4.lite.working;

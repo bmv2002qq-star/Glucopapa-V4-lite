@@ -53,6 +53,8 @@ def config(path):
 WORK_ROOT="org.glukopapa.v4.lite."
 FUNCTIONAL_MARKER=WORK_ROOT+"functionalLedgerV2"
 EXPLICIT_MEAL_PICKER=WORK_ROOT+"working.WorkMealLinkPickerActivity"
+EXPLICIT_JOURNAL_DETAIL=WORK_ROOT+"working.WorkJournalLinkActivity"
+FUNCTIONAL_EXPLICIT=(EXPLICIT_MEAL_PICKER,EXPLICIT_JOURNAL_DETAIL)
 FUNCTIONAL_PRIVATE=tuple(WORK_ROOT+"working."+name for name in (
     "WorkModuleStatusActivity","WorkSourceStatusActivity","WorkJournalDetailsActivity",
     "WorkCoreV2DetailsActivity","WorkFunctionalExportActivity"))
@@ -63,7 +65,7 @@ FORBIDDEN_FUNCTIONAL_CLASSES=("BoundFactClient","WorkBoundAttemptProvider","Work
 FORBIDDEN_FUNCTIONAL_DEX=tuple(b"/"+name.encode()+sep
     for name in FORBIDDEN_FUNCTIONAL_CLASSES for sep in (b";",b"$"))
 REQUIRED_FUNCTIONAL_CORE_DEX={b"/WorkCoreV2DetailsActivity;",b"/WorkFunctionalExportActivity;",
-    b"/WorkMealLinkPickerActivity;",
+    b"/WorkMealLinkPickerActivity;",b"/WorkJournalLinkActivity;",
     b"/WorkInstalledModule;"}
 WORK_ACTIVITY={role: WORK_ROOT+name for role,name in {
     "core":"working.WorkCoreActivity", "m01":"m01.WorkJournalActivity",
@@ -118,7 +120,7 @@ def verify_functional_manifest(root,app,role):
     if role=="core":
         expected.update(("provider",name,"true") for name in WORK_PROVIDERS)
         expected.update(("activity",name,"false") for name in FUNCTIONAL_PRIVATE)
-        expected.add(("activity",EXPLICIT_MEAL_PICKER,"true"))
+        expected.update(("activity",name,"true") for name in FUNCTIONAL_EXPLICIT)
     elif role=="m02":
         expected.add(("activity",WORK_ROOT+"working.MealPlanActivity","false"))
     if components!=expected:
@@ -135,7 +137,7 @@ def verify_surface(xml,role,*,functional_v2_fresh_install=False):
     expected={WORK_ACTIVITY[role]:("activity",None)}
     if role=="core":
         expected.update({n:("provider",a) for n,a in WORK_PROVIDERS.items()})
-        if functional_v2_fresh_install:expected[EXPLICIT_MEAL_PICKER]=("activity",None)
+        if functional_v2_fresh_install:expected.update((name,("activity",None)) for name in FUNCTIONAL_EXPLICIT)
     seen=set()
     exposed={}
     for tag,attrs,children in apps[0]:
@@ -150,9 +152,9 @@ def verify_surface(xml,role,*,functional_v2_fresh_install=False):
                 raise ValueError("Provider URI sharing or extra routing is forbidden")
         if attrs["exported"]=="false":continue
         exposed[name]=(tag,attrs.get("authorities"))
-        if functional_v2_fresh_install and role=="core" and name==EXPLICIT_MEAL_PICKER:
-            if tag!="activity" or attrs!={"name":EXPLICIT_MEAL_PICKER,"exported":"true"} or children:
-                raise ValueError("Unexpected explicit meal picker manifest route")
+        if functional_v2_fresh_install and role=="core" and name in FUNCTIONAL_EXPLICIT:
+            if tag!="activity" or attrs!={"name":name,"exported":"true"} or children:
+                raise ValueError("Unexpected explicit functional manifest route")
         if name==WORK_ACTIVITY[role]:
             launcher=[("action",{"name":"android.intent.action.MAIN"},[]),
                       ("category",{"name":"android.intent.category.LAUNCHER"},[])]

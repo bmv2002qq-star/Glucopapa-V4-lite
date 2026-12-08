@@ -30,6 +30,7 @@ public final class WorkJournalDetailsActivity extends Activity {
     private CoreFactLedger.Head visibleHead;
     private long visibleSequence;
     private boolean reading,foreground;
+    private WorkingJournalLinkGrant.Exact linked;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -49,6 +50,15 @@ public final class WorkJournalDetailsActivity extends Activity {
             var bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             root.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return i;
         });
+        if(WorkingJournalLinkGrant.ACTION.equals(getIntent().getAction())){
+            linked=WorkingJournalLinkGrant.parse(getIntent());
+            if(state!=null || !WorkingJournalLinkGrant.stillAllowed(this,owner,linked)){finish();return;}
+            var title=line(root,"Запись из журнала");title.setTextSize(24);
+            status=line(root,"Читаю выбранную запись…");
+            button(root,"Вернуться в Журнал",this::finish);
+            setContentView(sc);root.requestApplyInsets();
+            return;
+        }
         var title=line(root,"Подробности журнала");title.setTextSize(24);
         status=line(root,"");
         var nav=new LinearLayout(this);root.addView(nav);
@@ -66,7 +76,49 @@ public final class WorkJournalDetailsActivity extends Activity {
         setContentView(sc);root.requestApplyInsets();
     }
 
-    @Override protected void onResume(){super.onResume();foreground=true;if(records!=null)reset();}
+    @Override protected void onResume(){
+        super.onResume();foreground=true;
+        if(linked!=null)openJournalLink();
+        else if(records!=null)reset();
+    }
+    private void openJournalLink(){
+        var request=linked;
+        if(!WorkingJournalLinkGrant.stillAllowed(this,owner,request)){finish();return;}
+        long token=++generation;
+        io.execute(()->{
+            WorkingJournalReader.Fact found=null;
+            CoreFactLedger.Head head=null;
+            long sequence=-1;
+            java.util.Map<String,java.math.BigDecimal> original=null;
+            try(var ledger=new CoreFactLedger(this)){
+                if(WorkingJournalLinkGrant.stillAllowed(this,owner,request)){
+                    head=ledger.head(WorkingOwnerState.PROFILE);
+                    if(head!=null){
+                        var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
+                        var reader=journalReader(ledger);
+                        sequence=reader.snapshotSequence(scope,head);
+                        var exact=reader.exactFact(scope,head,sequence,request.id());
+                        if(exact!=null){
+                            var before=exact.amended() && exact.payload() instanceof WorkingFactPayload.MealFact
+                                ?reader.originalMealPortions(scope,head,sequence,exact)
+                                :java.util.Map.<String,java.math.BigDecimal>of();
+                            if(before!=null && reader.snapshotSequence(scope,head)==sequence){
+                                found=exact;original=before;
+                            }
+                        }
+                    }
+                }
+            }catch(RuntimeException unavailable){}
+            var fact=found;var checked=head;var readSequence=sequence;var before=original;
+            runOnUiThread(()->{
+                if(token!=generation || !foreground || linked!=request || isFinishing() || isDestroyed())return;
+                if(!WorkingJournalLinkGrant.stillAllowed(this,owner,request)){finish();return;}
+                if(fact==null){status.setText("Запись недоступна. Обновите Журнал.");return;}
+                status.setText("Открыта только выбранная запись.");
+                detailDialog(fact,before,checked,readSequence,false);
+            });
+        });
+    }
     @Override protected void onStop(){
         generation++;cursor=null;visibleHead=null;reading=false;
         if(records!=null){records.removeAllViews();status.setText("");}
@@ -312,6 +364,7 @@ public final class WorkJournalDetailsActivity extends Activity {
     @Override protected void onPause(){
         foreground=false;
         if(active!=null){active.dismiss();active=null;}
+        if(linked!=null && !isFinishing())finish();
         super.onPause();
     }
     private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original,
@@ -353,13 +406,14 @@ public final class WorkJournalDetailsActivity extends Activity {
             line(body,i.mealFactId()==null?"Связь с едой не указана.":"Связь с записью еды сохранена.");
             if(i.mealFactId()!=null){
                 line(body,"Код связанной еды: "+i.mealFactId()).setTextIsSelectable(true);
-                button(body,"Открыть связанную запись еды",()->openLinkedMeal(fact));
+                if(linked==null)button(body,"Открыть связанную запись еды",()->openLinkedMeal(fact));
             }
         }
         var scroll=new ScrollView(this);scroll.addView(body);
         var d=new android.app.AlertDialog.Builder(this).setTitle("Подтверждённая запись").setView(scroll)
             .setPositiveButton("Закрыть",null).create();
         active=d;if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(linked!=null)d.setOnDismissListener(ignored->finish());
         if(canCorrect)d.setButton(android.app.AlertDialog.BUTTON_NEUTRAL,"Исправить запись",(dialog,which)->{});
         d.show();
         if(canCorrect){
