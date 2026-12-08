@@ -18,7 +18,7 @@ public final class SyntheticInputGate {
                            String inputDigest, Instant captured) {}
     public record Input(Role role, Snapshot snapshot, Shape shape, State state, String evidence,
                         Instant expires, ResultStamp.Metadata model) {}
-    public record Expected(Snapshot snapshot, Instant now, List<Pin> pins) {}
+    public record Expected(Snapshot snapshot, Instant now, Instant fixtureDeadline, List<Pin> pins) {}
     public record Pin(Role role, String evidence, String modelVersion, Shape shape) {}
 
     private static boolean token(String s) { return s != null && s.matches("[A-Za-z0-9._-]{1,80}"); }
@@ -48,6 +48,9 @@ public final class SyntheticInputGate {
                 || expected.now().isBefore(expected.snapshot().captured())) return Decision.REFUSE_SNAPSHOT;
         Snapshot s = expected.snapshot();
         if (s.scope() != Scope.FIXTURE) return Decision.REFUSE_SCOPE;
+        // The fixture authority, not a supplied input or model, defines the outer deadline.
+        if (expected.fixtureDeadline() == null || !s.captured().isBefore(expected.fixtureDeadline())
+                || !expected.now().isBefore(expected.fixtureDeadline())) return Decision.REFUSE_STALE;
         if (expected.pins() == null || expected.pins().size() != Role.values().length)
             return Decision.REFUSE_EVIDENCE;
 
@@ -74,7 +77,8 @@ public final class SyntheticInputGate {
             if (i.state() != State.READY) return Decision.REFUSE_MISSING;
             if (i.shape() != p.shape()) return Decision.REFUSE_SHAPE;
             if (!p.evidence().equals(i.evidence())) return Decision.REFUSE_EVIDENCE;
-            if (i.expires() == null || !expected.now().isBefore(i.expires())) return Decision.REFUSE_STALE;
+            if (i.expires() == null || !expected.now().isBefore(i.expires())
+                    || i.expires().isAfter(expected.fixtureDeadline())) return Decision.REFUSE_STALE;
 
             ResultStamp.Model m = model(role);
             if (m == null) {

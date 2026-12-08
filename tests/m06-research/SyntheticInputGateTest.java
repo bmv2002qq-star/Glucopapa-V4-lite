@@ -15,7 +15,7 @@ public final class SyntheticInputGateTest {
     private static final List<Pin> PINS = List.of(new Pin(Role.MEAL, "plate", null, Shape.PREPARED),
             new Pin(Role.CGM, "sensor", null, Shape.PREPARED), new Pin(Role.SETTINGS, "settings", null, Shape.PREPARED),
             new Pin(Role.COB, "cob", "cob-v1", Shape.RANGE), new Pin(Role.IOB, "iob", "iob-v2", Shape.POINT));
-    private static final Expected EXPECTED = new Expected(FIX, NOW, PINS);
+    private static final Expected EXPECTED = new Expected(FIX, NOW, END, PINS);
     private static int checked;
 
     private static ResultStamp.Metadata result(ResultStamp.Model model, ResultStamp.Scope scope,
@@ -82,6 +82,20 @@ public final class SyntheticInputGateTest {
                 "cob-v1", "wrong", DIGEST), Decision.REFUSE_EVIDENCE);
         modelCheck(result(ResultStamp.Model.COB, ResultStamp.Scope.TEST, ResultStamp.Status.MODEL_ESTIMATE,
                 "cob-v1", "cob", "b".repeat(64)), Decision.REFUSE_STALE);
+        want(new Expected(FIX, END, END, PINS), FULL, Decision.REFUSE_STALE);
+        want(new Expected(FIX, END.plusSeconds(1), END, PINS), FULL, Decision.REFUSE_STALE);
+        want(new Expected(FIX, NOW, null, PINS), FULL, Decision.REFUSE_STALE);
+        want(new Expected(FIX, START, START, PINS), FULL, Decision.REFUSE_STALE);
+        want(new Expected(FIX, START, START.minusSeconds(1), PINS), FULL, Decision.REFUSE_STALE);
+        want(new Expected(FIX, END.minusNanos(1), END, PINS), FULL, Decision.READY_FOR_FIXTURE);
+        want(EXPECTED, replace(0, new Input(Role.MEAL, FIX, Shape.PREPARED, State.READY, "plate",
+                END.plusSeconds(1), null)), Decision.REFUSE_STALE);
+        Instant beyond = END.plusSeconds(1);
+        var newer = new ResultStamp.Metadata(ResultStamp.Model.COB, ResultStamp.Scope.TEST,
+                ResultStamp.Status.MODEL_ESTIMATE, "invented", "cob-v1", DIGEST, 10, 1, 3,
+                START.toString(), beyond.toString(), "cob");
+        want(EXPECTED, replace(3, new Input(Role.COB, FIX, Shape.RANGE, State.READY, "cob",
+                beyond, newer)), Decision.REFUSE_STALE);
         System.out.println("PASS " + checked + " synthetic M06 cases (no numerical output)");
     }
 }

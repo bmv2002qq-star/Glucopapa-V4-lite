@@ -11,7 +11,7 @@ final class SyntheticMealInputTest {
     private static final Instant END = CUT.plusSeconds(10);
     private static final String DIGEST = "a".repeat(64);
     private static final Snapshot SNAP = snapshot(2);
-    private static final Expected EXPECTED = new Expected(SNAP, CUT.plusSeconds(1), List.of(
+    private static final Expected EXPECTED = new Expected(SNAP, CUT.plusSeconds(1), END, List.of(
         new Pin(Role.MEAL, "meal", null, Shape.PREPARED), new Pin(Role.CGM, "sensor", null, Shape.PREPARED),
         new Pin(Role.SETTINGS, "settings", null, Shape.PREPARED), new Pin(Role.COB, "cob", "cob-fixture", Shape.RANGE),
         new Pin(Role.IOB, "iob", "iob-fixture", Shape.POINT)));

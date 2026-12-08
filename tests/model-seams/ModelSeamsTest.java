@@ -15,7 +15,7 @@ public final class ModelSeamsTest {
     private static final String DIGEST = "a".repeat(64);
     private static final Snapshot CUT_ID = new Snapshot(Scope.FIXTURE, "bridge", 4, 10, 7, DIGEST, CUT);
     private static final ResultStamp.Metadata IOB_CONTROL = model(ResultStamp.Model.IOB, "control-v1", "iob-control", CUT_ID);
-    private static final Expected EXPECTED = new Expected(CUT_ID, CUT.plusSeconds(1), List.of(
+    private static final Expected EXPECTED = new Expected(CUT_ID, CUT.plusSeconds(1), END, List.of(
             new Pin(Role.MEAL, "meal", null, Shape.PREPARED), new Pin(Role.CGM, "sensor", null, Shape.PREPARED),
             new Pin(Role.SETTINGS, "policy", null, Shape.PREPARED), new Pin(Role.COB, "residual", "range-v1", Shape.RANGE),
             new Pin(Role.IOB, "iob-control", "control-v1", Shape.POINT)));

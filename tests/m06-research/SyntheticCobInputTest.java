@@ -39,7 +39,7 @@ final class SyntheticCobInputTest {
         var pins = List.of(new Pin(Role.MEAL,"meal",null,Shape.PREPARED),new Pin(Role.CGM,"sensor",null,Shape.PREPARED),
                 new Pin(Role.SETTINGS,"settings",null,Shape.PREPARED),new Pin(Role.COB,"cob",V,expected),
                 new Pin(Role.IOB,"iob","fixture-iob",Shape.POINT));
-        return check(new Expected(S,T,pins),List.of(new Input(Role.MEAL,S,Shape.PREPARED,State.READY,"meal",END,null),
+        return check(new Expected(S,T,END, pins),List.of(new Input(Role.MEAL,S,Shape.PREPARED,State.READY,"meal",END,null),
                 new Input(Role.CGM,S,Shape.PREPARED,State.READY,"sensor",END,null),
                 new Input(Role.SETTINGS,S,Shape.PREPARED,State.READY,"settings",END,null),cob,
                 new Input(Role.IOB,S,Shape.POINT,State.READY,"iob",END,unrelatedIob)));
