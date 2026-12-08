@@ -20,7 +20,8 @@ jobs:
   diagnostic:
     if: >-
       github.ref != 'refs/heads/integration/v4-lite' ||
-      startsWith(github.event.head_commit.message, 'ci: check catalog draft preservation')
+      startsWith(github.event.head_commit.message, 'ci: check catalog draft preservation') ||
+      startsWith(github.event.head_commit.message, 'ci: check manual portion composition')
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     steps:
@@ -52,13 +53,14 @@ jobs:
       - name: Android 16 catalogue search, hide and restore
         env:
           CATALOG_DRAFT: "${{ startsWith(github.event.head_commit.message, 'ci: check catalog draft preservation') }}"
+          MANUAL_COMPOSITION: "${{ startsWith(github.event.head_commit.message, 'ci: check manual portion composition') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'probe=catalog-management-probe.py; if [[ "$CATALOG_DRAFT" == true ]]; then probe=catalog-preserves-draft-probe.py; fi; python3 "tests/work-apk/$probe" artifacts 2>&1 | tee artifacts/catalog-management.txt'
+          script: bash -o pipefail -c 'probe=catalog-management-probe.py; if [[ "$CATALOG_DRAFT" == true ]]; then probe=catalog-preserves-draft-probe.py; elif [[ "$MANUAL_COMPOSITION" == true ]]; then probe=manual-portion-composition-probe.py; fi; python3 "tests/work-apk/$probe" artifacts 2>&1 | tee artifacts/catalog-management.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

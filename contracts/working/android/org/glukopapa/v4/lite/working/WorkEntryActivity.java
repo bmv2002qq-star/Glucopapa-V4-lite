@@ -262,6 +262,8 @@ public abstract class WorkEntryActivity extends Activity {
         super.onStop();
     }
     protected final int enteredUnit(){return unit.getSelectedItemPosition();}
+    protected final String enteredLabel(){return name.getText().toString();}
+    protected final String enteredAmountText(){return amount.getText().toString();}
     protected final BigDecimal enteredQuantity(){
         String number=amount.getText().toString().trim().replace(',','.');
         if(!number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?"))throw new IllegalArgumentException("Invalid quantity");

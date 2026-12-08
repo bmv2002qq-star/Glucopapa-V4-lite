@@ -15,7 +15,8 @@ final class ManualPlateDialog {
     private static final int LIMIT=8;
     private record Inputs(LinearLayout row,EditText name,EditText amount,Spinner unit,FactCodec.MealLine catalog){}
     private ManualPlateDialog(){}
-    static AlertDialog build(Activity screen,FactCodec.Meal previous,Consumer<FactCodec.Meal> use) {
+    record ManualInput(String name,String amount,int unit){}
+    static AlertDialog build(Activity screen,FactCodec.Meal previous,ManualInput carry,Consumer<FactCodec.Meal> use) {
         var outer=new ScrollView(screen);
         var body=new LinearLayout(screen);body.setOrientation(LinearLayout.VERTICAL);outer.addView(body);
         var lines=new LinearLayout(screen);lines.setOrientation(LinearLayout.VERTICAL);body.addView(lines);
@@ -23,7 +24,14 @@ final class ManualPlateDialog {
         var warning=new TextView(screen);body.addView(warning);
         var inputs=new ArrayList<Inputs>();
         if(previous!=null)for(var meal:previous.items())append(screen,lines,add,inputs,meal);
-        if(inputs.isEmpty())append(screen,lines,add,inputs,null);
+        if(inputs.isEmpty()){
+            append(screen,lines,add,inputs,null);
+            if(carry!=null){
+                var first=inputs.get(0);
+                first.name().setText(carry.name());first.amount().setText(carry.amount());
+                first.unit().setSelection(carry.unit()==1 || carry.unit()==2 ? carry.unit():0);
+            }
+        }
         add.setEnabled(inputs.size()<LIMIT);
         add.setOnClickListener(v->{
             if(inputs.size()<LIMIT){
