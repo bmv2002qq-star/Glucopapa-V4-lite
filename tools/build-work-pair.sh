@@ -186,6 +186,7 @@ public final class WorkCoreV2DetailsActivity extends WorkingV2DetailActivity {
         return android.os.Build.VERSION.SDK_INT==36 && WorkLedgerMode.canStart(this);
     }
     @Override protected boolean activeOwner(){return WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready();}
+    @Override protected boolean mealVoidEnabled(){return WorkLedgerMode.functional();}
 }
 JAVA
     cat > "$t/WorkLedgerMode.java" <<'JAVA'

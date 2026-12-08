@@ -38,7 +38,7 @@ public class WorkingV2DetailActivity extends Activity {
     private android.widget.Spinner picker;
     private java.util.List<String> choices=List.of();
     private String selectedId,mealSelectionFact,selectedMealRow;
-    private Button chooseMealRow;
+    private Button chooseMealRow, voidMeal;
     TextView details, outcome;
     EditText amount;
     Button review;
@@ -78,6 +78,10 @@ public class WorkingV2DetailActivity extends Activity {
         amount.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});box.addView(amount);
         review=new Button(this);review.setText("Проверить поправку");review.setEnabled(false);
         review.setFilterTouchesWhenObscured(true);review.setOnClickListener(v->prepare());box.addView(review);
+        voidMeal=new Button(this);voidMeal.setText("Аннулировать запись еды");
+        voidMeal.setVisibility(android.view.View.GONE);
+        voidMeal.setFilterTouchesWhenObscured(true);
+        voidMeal.setOnClickListener(v->prepareVoidMeal());box.addView(voidMeal);
         outcome=new TextView(this);box.addView(outcome);
         setContentView(box);box.requestApplyInsets();
         try {
@@ -104,6 +108,7 @@ public class WorkingV2DetailActivity extends Activity {
         return "ranchu".equals(android.os.Build.HARDWARE) && android.os.Build.VERSION.SDK_INT==36;
     }
     protected boolean allowedPackage(){return TRIAL.equals(getPackageName());}
+    protected boolean mealVoidEnabled(){return false;}
     protected boolean activeOwner(){return true;} // isolated fixture; real module trial verifies stored owner readiness
     private String allowedProfile() {
         if(isFinishing() || isDestroyed() || store==null || !activeOwner())return null;
@@ -116,6 +121,7 @@ public class WorkingV2DetailActivity extends Activity {
         if(views==null || details==null)return;
         review.setEnabled(false);amount.setEnabled(false);selected=null;
         chooseMealRow.setVisibility(android.view.View.GONE);
+        voidMeal.setVisibility(android.view.View.GONE);
         scope=views.open(PROFILE);
         if(scope==null){choices=List.of();picker.setAdapter(null);details.setText("Локальный журнал недоступен.");return;}
         var ids=new java.util.ArrayList<String>();var labels=new java.util.ArrayList<String>();
@@ -139,6 +145,7 @@ public class WorkingV2DetailActivity extends Activity {
     private void showRecord() {
         review.setEnabled(false);amount.setEnabled(false);selected=null;
         chooseMealRow.setVisibility(android.view.View.GONE);
+        voidMeal.setVisibility(android.view.View.GONE);
         if(!java.util.Objects.equals(selectedId,mealSelectionFact)){
             selectedMealRow=null;mealSelectionFact=selectedId;
         }
@@ -154,6 +161,8 @@ public class WorkingV2DetailActivity extends Activity {
             details.setText("Подтверждённая порция недоступна.");return;
         }
         var items=first.meal().items();
+        if(mealVoidEnabled() && selected.status()==WorkingCorrectionProjection.Status.ORIGINAL && items.size()==1)
+            voidMeal.setVisibility(android.view.View.VISIBLE);
         boolean eligible=WorkingCorrectionPreview.editableManualMeal(first.meal());
         if(items.size()==1)selectedMealRow=items.get(0).rowId();
         else if(eligible)chooseMealRow.setVisibility(android.view.View.VISIBLE);
@@ -277,6 +286,25 @@ public class WorkingV2DetailActivity extends Activity {
         showConfirmation(prepared,row+"Было: "+text(original)+". Станет: "+text(updated)+". Исходная запись останется в истории.");
     }
 
+    private void prepareVoidMeal() {
+        if(!mealVoidEnabled() || active!=null || selected==null || selected.original()==null || scope==null)return;
+        var current=views.read(scope,selected.original().factId());
+        if(current.status()!=WorkingCorrectionProjection.Status.ORIGINAL
+            || !(current.original().payload() instanceof WorkingFactPayload.MealFact original)
+            || original.meal().items().size()!=1){render();return;}
+        var id=current.original().factId();
+        try(var q=store.getReadableDatabase().rawQuery(
+            "SELECT 1 FROM core_fact WHERE profile_id=? AND meal_fact_id=? LIMIT 1",new String[]{PROFILE,id})){
+            if(q.moveToFirst()){outcome.setText("Нельзя аннулировать запись еды, связанную с инъекцией.");return;}
+        }catch(RuntimeException unavailable){outcome.setText("Запись недоступна.");return;}
+        var request=new CorrectionCodec.Request(new CorrectionCodec.Key(PROFILE,CorrectionCodec.Actor.M01,
+            UUID.randomUUID().toString(),scope.epoch()),id,CorrectionCodec.Actor.M02,
+            FactIntent.Kind.MEAL,1,CorrectionCodec.State.VOIDED,Instant.now(),null,null);
+        var line=original.meal().items().get(0);
+        showConfirmation(previews.prepare(request),mealRowLabel(0,line)+" · "+text(line)+" · "+current.original().when()
+            +"\n\nЗапись исчезнет из активного журнала. Исходная запись останется в истории.",true);
+    }
+
     private void prepareInjection(WorkingCorrectionProjection.View current,FactCodec.Injection original){
         try{
             String raw=amount.getText().toString().trim().replace(',','.');
@@ -296,11 +324,17 @@ public class WorkingV2DetailActivity extends Activity {
     }
 
     private void showConfirmation(WorkingCorrectionPreview.Preparation prepared,String message) {
+        showConfirmation(prepared,message,false);
+    }
+
+    private void showConfirmation(WorkingCorrectionPreview.Preparation prepared,String message,boolean voiding) {
         if(prepared.ticket()==null){outcome.setText("Предпросмотр устарел.");render();return;}
-        var dialog=new AlertDialog.Builder(this).setTitle("Подтвердить исправление записи")
+        var dialog=new AlertDialog.Builder(this).setTitle(voiding?"Аннулировать запись еды?":"Подтвердить исправление записи")
             .setMessage(message)
-            .setNegativeButton("Отмена",(d,w)->{amount.getText().clear();outcome.setText("Поправка отменена.");})
-            .setPositiveButton("Сохранить поправку",null).create();
+            .setNegativeButton("Отмена",(d,w)->{
+                amount.getText().clear();outcome.setText(voiding?"Запись не изменена.":"Поправка отменена.");
+            })
+            .setPositiveButton(voiding?"Аннулировать":"Сохранить поправку",null).create();
         active=dialog;
         dialog.setOnDismissListener(d->{prepared.ticket().close();active=null;});
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -313,7 +347,9 @@ public class WorkingV2DetailActivity extends Activity {
             commit.setEnabled(false);
             var result=writes.confirmed(prepared.ticket());
             dialog.dismiss();amount.getText().clear();render();
-            outcome.setText(result.code()==WorkingCorrectionWriter.Code.SAVED?"Поправка сохранена.":"Поправка не подтверждена.");
+            boolean saved=result.code()==WorkingCorrectionWriter.Code.SAVED;
+            outcome.setText(voiding?(saved?"Запись еды аннулирована.":"Запись не аннулирована.")
+                :(saved?"Поправка сохранена.":"Поправка не подтверждена."));
         });
     }
 
