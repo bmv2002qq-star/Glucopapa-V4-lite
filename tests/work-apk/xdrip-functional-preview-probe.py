@@ -334,7 +334,7 @@ def check_legacy_history(adb,out):
             server.shutdown();thread.join(timeout=5)
 
 
-def check_legacy_fallback(adb):
+def check_legacy_fallback(adb,unconfigured=False):
     import http.server
     import json
     import threading
@@ -375,6 +375,18 @@ def check_legacy_fallback(adb):
                 raise AssertionError("Preferred fresh source did not suppress fallback")
             mode["stale"]=True
             u.click(u.CORE,"Включить просмотр как в V2")
+            if unconfigured:
+                msg="Локальная веб-служба вернула старую запись. Источник не подтверждён."
+                u.node(u.CORE,msg)
+                if p.traces()!=before:
+                    raise AssertionError("Unpinned local provider was contacted")
+                u.click(u.CORE,"Остановить просмотр V2")
+                u.click(u.CORE,"Проверить источник")
+                u.node(u.CORE,"Источник не настроен. Чтение не выполнялось.")
+                if paths!=["/sgv.json?count=1"]*2 or p.traces()!=before:
+                    raise AssertionError("Unsigned fallback or unexpected web request")
+                print("PASS ordinary unpinned CORE uses local Web Service but never the unpinned ContentProvider",flush=True)
+                return
             wait_text("Веб-служба вернула старую запись","Запасной ContentProvider: xDrip вернул недавнее показание",
                       "123.5 mg/dL","Только просмотр, без записи или расчёта доз.")
             u.click(u.CORE,"Остановить просмотр V2")
@@ -491,8 +503,8 @@ def main(out, mode=None):
         if mode in ("--module-picker","--module-update"):
             readonly_module_picker(adb,out,update=mode=="--module-update")
             return
-        if mode == "--legacy-fallback":
-            check_legacy_fallback(adb)
+        if mode in ("--legacy-fallback","--legacy-unpinned"):
+            check_legacy_fallback(adb,unconfigured=mode=="--legacy-unpinned")
             return
         if mode == "--legacy-history":
             check_legacy_history(adb,out)
@@ -552,6 +564,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--legacy-sgv"], ["--legacy-history"], ["--legacy-fallback"], ["--module-picker"], ["--module-update"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--legacy-sgv"], ["--legacy-history"], ["--legacy-fallback"], ["--legacy-unpinned"], ["--module-picker"], ["--module-update"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))
