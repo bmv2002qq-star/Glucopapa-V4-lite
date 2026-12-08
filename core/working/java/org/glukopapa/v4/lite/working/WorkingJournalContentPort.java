@@ -10,10 +10,12 @@ import android.os.Bundle;
 public abstract class WorkingJournalContentPort extends ContentProvider {
     abstract WorkingJournalPort journal();
     boolean publishesAmendments(){return false;}
+    boolean publishesChangeTag(){return false;}
     @Override public final Bundle call(String method, String arg, Bundle extras) {
         var result = new Bundle();
         boolean withNutrition="readPageWithNutrition.v1".equals(method);
-        if ((!withNutrition && !"readPage.v1".equals(method)) || arg != null || extras == null) {
+        boolean snapshot=publishesChangeTag() && "checkSnapshot.v1".equals(method);
+        if ((!snapshot && !withNutrition && !"readPage.v1".equals(method)) || arg != null || extras == null) {
             result.putString("code","DENIED");
             return result;
         }
@@ -21,17 +23,26 @@ public abstract class WorkingJournalContentPort extends ContentProvider {
         if (port==null) { result.putString("code","DENIED"); return result; }
         WorkingJournalPort.Reply reply;
         WorkingJournalReader.Nutrition nutrition=null;
+        String changeTag=null;
         try {
             int api=extras.getInt("api",0), limit=extras.getInt("limit",0);
             String profile=extras.getString("profile"), from=extras.getString("from"), to=extras.getString("to");
-            if (withNutrition) {
-                if (extras.containsKey("cursor")) {
-                    result.putString("code","BAD_QUERY");
-                    return result;
-                }
+            if(snapshot){
+                var change=port.checkSnapshot(api,profile,extras.getString("changeTag"));
+                result.putString("code",change.name());
+                return result;
+            }
+            boolean tagged=publishesChangeTag() && extras.getBoolean("wantChangeTag",false);
+            if(withNutrition && extras.containsKey("cursor")){
+                result.putString("code","BAD_QUERY");
+                return result;
+            }
+            if(tagged){
+                var view=port.readTagged(api,profile,from,to,limit,extras.getString("cursor"),withNutrition);
+                reply=view.page();nutrition=view.nutrition();changeTag=view.changeTag();
+            }else if(withNutrition){
                 var view=port.readWithNutrition(api,profile,from,to,limit);
-                reply=view.page();
-                nutrition=view.nutrition();
+                reply=view.page();nutrition=view.nutrition();
             } else {
                 reply=port.read(api,profile,from,to,limit,extras.getString("cursor"));
             }
@@ -55,6 +66,7 @@ public abstract class WorkingJournalContentPort extends ContentProvider {
             if(amended!=null)result.putBooleanArray("amended",amended);
             if (reply.next()!=null) result.putString("next",reply.next());
             if (nutrition!=null) result.putBundle("nutrition",nutritionBundle(nutrition));
+            if (changeTag!=null) result.putString("changeTag",changeTag);
         }
         return result;
     }

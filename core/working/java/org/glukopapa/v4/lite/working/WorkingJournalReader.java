@@ -106,6 +106,21 @@ final class WorkingJournalReader {
     }
 
     /** Revalidate a cached owner detail without reading or rendering a stale fact. */
+    /** One owner-local projection head, with no row reads or writes. */
+    record ChangeHead(long revision,long correctionSequence) {}
+    ChangeHead changeHead(ReadScope scope) {
+        var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();
+        try {
+            long revision;
+            try(var row=db.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
+                if(!row.moveToFirst() || row.getLong(0)!=scope.epoch())return null;
+                revision=row.getLong(1);
+            }
+            return new ChangeHead(revision,pin(db,scope,revision).sequence());
+        } catch(RuntimeException damaged){return null;}
+        finally{db.endTransaction();}
+    }
+
     long snapshotSequence(ReadScope scope,CoreFactLedger.Head expected) {
         if(scope==null || expected==null || scope.epoch()!=expected.epoch())return -1;
         var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();

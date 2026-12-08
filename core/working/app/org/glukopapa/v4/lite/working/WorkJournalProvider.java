@@ -16,6 +16,7 @@ public final class WorkJournalProvider extends WorkingJournalContentPort {
         return true;
     }
     @Override boolean publishesAmendments(){return WorkLedgerMode.functional();}
+    @Override boolean publishesChangeTag(){return WorkBuildFeatures.JOURNAL_HEAD_PROBE && WorkLedgerMode.functional();}
     @Override synchronized WorkingJournalPort journal() {
         if (owner==null || WorkCorePeripheralMode.installBlocked(getContext())) return null;
         long grant=owner.grant();

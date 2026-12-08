@@ -3,7 +3,12 @@ package org.glukopapa.v4.lite.working;
 import android.content.Context;
 import android.os.Binder;
 import android.os.SystemClock;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -27,9 +32,10 @@ final class WorkingJournalPort {
         Reply { entries = List.copyOf(entries); }
         static Reply empty(Code code) { return new Reply(code,List.of(),null); }
     }
-    record View(Reply page, Nutrition nutrition) {
-        static View empty(Code code) { return new View(Reply.empty(code),null); }
+    record View(Reply page, Nutrition nutrition,String changeTag) {
+        static View empty(Code code) { return new View(Reply.empty(code),null,null); }
     }
+    enum Change { UNCHANGED, CHANGED, DENIED, BAD_QUERY, UNAVAILABLE }
     private record Ticket(int uid, ReadScope scope, Query query, Continuation position, long expiry) {}
 
     private final ActiveProfile active;
@@ -37,6 +43,7 @@ final class WorkingJournalPort {
     private final WorkingJournalReader reader;
     private final LongSupplier elapsed;
     private final SecureRandom random = new SecureRandom();
+    private final byte[] tagKey=new byte[32];
     private final LinkedHashMap<String,Ticket> issued = new LinkedHashMap<>();
 
     static WorkingJournalPort forBinder(Context context, WorkingIpcGate.RegistryStore registry,
@@ -53,18 +60,51 @@ final class WorkingJournalPort {
         this.auth = Objects.requireNonNull(auth);
         this.reader = Objects.requireNonNull(reader);
         this.elapsed = Objects.requireNonNull(elapsed);
+        random.nextBytes(tagKey);
     }
 
     synchronized Reply read(int api, String profile, String from, String to, int limit, String cursor) {
-        return readView(api,profile,from,to,limit,cursor,false).page();
+        return readView(api,profile,from,to,limit,cursor,false,false).page();
     }
 
     /** A separate first-page read gives one snapshot to the page and bounded totals. */
     synchronized View readWithNutrition(int api,String profile,String from,String to,int limit) {
-        return readView(api,profile,from,to,limit,null,true);
+        return readView(api,profile,from,to,limit,null,true,false);
     }
 
-    private View readView(int api,String profile,String from,String to,int limit,String cursor,boolean withNutrition) {
+    synchronized View readTagged(int api,String profile,String from,String to,int limit,String cursor,boolean withNutrition) {
+        return readView(api,profile,from,to,limit,cursor,withNutrition,true);
+    }
+
+    synchronized Change checkSnapshot(int api,String profile,String previousTag) {
+        int uid=auth.authorizedUid(profile,api);
+        if(uid<=0)return Change.DENIED;
+        var scope=active.current();
+        if(scope==null || !scope.profile().equals(profile))return Change.DENIED;
+        if(previousTag==null || !previousTag.matches("[0-9a-f]{64}"))return Change.BAD_QUERY;
+        try{
+            var head=reader.changeHead(scope);
+            if(!scope.equals(active.current()) || auth.authorizedUid(profile,api)!=uid)return Change.DENIED;
+            if(head==null)return Change.UNAVAILABLE;
+            var current=changeTag(uid,scope,head.revision(),head.correctionSequence());
+            return MessageDigest.isEqual(HexFormat.of().parseHex(current),HexFormat.of().parseHex(previousTag))
+                ? Change.UNCHANGED : Change.CHANGED;
+        }catch(android.database.sqlite.SQLiteException e){return Change.UNAVAILABLE;}
+    }
+
+    private String changeTag(int uid,ReadScope scope,long revision,long sequence) {
+        try{
+            var mac=Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(tagKey,"HmacSHA256"));
+            mac.update(ByteBuffer.allocate(28).putInt(uid).putLong(scope.epoch()).putLong(revision).putLong(sequence).array());
+            mac.update(scope.profile().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(mac.doFinal());
+        }catch(java.security.GeneralSecurityException impossible){
+            throw new IllegalStateException("Snapshot tag unavailable",impossible);
+        }
+    }
+
+    private View readView(int api,String profile,String from,String to,int limit,String cursor,boolean withNutrition,boolean tagged) {
         int uid = auth.authorizedUid(profile,api);
         if (uid <= 0) return View.empty(Code.DENIED);
         ReadScope scope = active.current();
@@ -104,7 +144,8 @@ final class WorkingJournalPort {
                     }
                     List<Entry> entries = page.facts().stream().map(f -> new Entry(f.id(),f.occurred(),
                         f.payload() instanceof WorkingFactPayload.MealFact ? "MEAL" : "INJECTION",f.amended())).toList();
-                    yield new View(new Reply(Code.OK,entries,page.next() == null ? null : issue(uid,scope,query,page.next())),nutrition);
+                    yield new View(new Reply(Code.OK,entries,page.next() == null ? null : issue(uid,scope,query,page.next())),nutrition,
+                        tagged ? changeTag(uid,scope,page.revision(),page.correctionSequence()) : null);
                 }
                 case WRONG_CONTINUATION, STALE_EPOCH, STALE_SNAPSHOT -> View.empty(Code.RESTART);
                 case ABSENT, DAMAGED_RECORD -> View.empty(Code.UNAVAILABLE);
