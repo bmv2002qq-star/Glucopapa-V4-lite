@@ -24,17 +24,18 @@ def main(folder):
         u.node(PKG,"М06 · испытательный стенд")
         u.node(PKG,"Выберите синтетический сценарий.")
         u.node(PKG,"Это проверка входов, не расчёт. Не для лечения.")
-        for button,status,reason in (
-            ("Согласованные входы","Входы согласованы только в стенде.","Испытательное ядро не подключено. Числа нет."),
-            ("Проверить пропуск входов","Отказ: каждый из пяти входов обязателен.","Тарелка, CGM, настройки, COB и IOB. Нулём не заменяются."),
-            ("Другая единица CGM","Набор отклонён.","Единицы не совпадают. Пересчёт не выполнялся."),
-            ("Другой снимок","Набор отклонён.","Входы относятся к разным снимкам."),
-            ("Истёк срок входов","Снимок устарел.","Срок синтетического сценария истёк."),
+        for button,status,reason,case in (
+            ("Согласованные входы","Входы согласованы только в стенде.","Испытательное ядро не подключено. Числа нет.","MATCHED"),
+            ("Проверить пропуск входов","Отказ: каждый из пяти входов обязателен.","Тарелка, CGM, настройки, COB и IOB. Нулём не заменяются.","MISSING_EACH"),
+            ("Другая единица CGM","Набор отклонён.","Единицы не совпадают. Пересчёт не выполнялся.","WRONG_UNIT"),
+            ("Другой снимок","Набор отклонён.","Входы относятся к разным снимкам.","DIFFERENT_SNAPSHOT"),
+            ("Истёк срок входов","Снимок устарел.","Срок синтетического сценария истёк.","EXPIRED"),
         ):
             u.click(PKG,button)
             u.node(PKG,status)
             u.node(PKG,reason)
-        print("PASS standalone Android 16 M06 renders isolated fixture scenarios, including independent omission of all five roles, with no numeric result",flush=True)
+            u.node(PKG,"M06-INPUT-v1 · "+case+" · опорный снимок 4 · настройки 2")
+        print("PASS standalone Android 16 M06 renders isolated fixture scenarios, including independent omission of all five roles, and the associated versioned report without a numeric result",flush=True)
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
         adb("uninstall",PKG,check=False)

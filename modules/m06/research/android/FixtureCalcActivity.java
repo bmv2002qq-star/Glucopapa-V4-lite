@@ -8,11 +8,10 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract.Outcome;
 import static org.glukopapa.v4.lite.research.m06.FixedCalcScenarios.Scenario;
 
 public final class FixtureCalcActivity extends Activity {
-    private TextView result,reason;
+    private TextView result,reason,stamp;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -27,15 +26,19 @@ public final class FixtureCalcActivity extends Activity {
         text(body,"Это проверка входов, не расчёт. Не для лечения.");
         result=text(body,"Выберите синтетический сценарий.");result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
         reason=text(body,"");
+        stamp=text(body,"");
         add(body,"Согласованные входы",Scenario.MATCHED);
         var missing=new Button(this);missing.setText("Проверить пропуск входов");body.addView(missing);
         missing.setOnClickListener(v->{
-            if(FixedCalcScenarios.refusesEveryMissingRole()){
+            var report=FixedCalcScenarios.missingEach();
+            if(report!=null){
                 result.setText("Отказ: каждый из пяти входов обязателен.");
                 reason.setText("Тарелка, CGM, настройки, COB и IOB. Нулём не заменяются.");
+                showStamp(report);
             }else{
                 result.setText("Проверка пропусков не пройдена.");
                 reason.setText("");
+                stamp.setText("");
             }
         });
         add(body,"Другая единица CGM",Scenario.WRONG_UNIT);
@@ -50,7 +53,12 @@ public final class FixtureCalcActivity extends Activity {
         var button=new Button(this);button.setText(caption);parent.addView(button);
         button.setOnClickListener(v->render(FixedCalcScenarios.run(scenario)));
     }
-    private void render(Outcome outcome){
+    private void showStamp(FixedCalcScenarios.Report report){
+        stamp.setText(report.version()+" · "+report.scenarioId()+" · опорный снимок "+report.inputRevision()+" · настройки "+report.settingsRevision());
+    }
+    private void render(FixedCalcScenarios.Report report){
+        showStamp(report);
+        var outcome=report.outcome();
         result.setText(switch(outcome.status()){
             case FIXTURE_INPUTS_MATCH -> "Входы согласованы только в стенде.";
             case UNKNOWN -> "Недостаточно подтверждённых входов.";

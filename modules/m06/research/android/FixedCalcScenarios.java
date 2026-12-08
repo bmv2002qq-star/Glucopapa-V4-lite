@@ -26,13 +26,21 @@ final class FixedCalcScenarios {
             case SETTINGS->Unit.SETTINGS_VERSION;
         };
     }
-    static Outcome run(Scenario scenario){ return run(scenario,null); }
-    static boolean refusesEveryMissingRole(){
-        for(var role:Role.values()){
-            var result=run(Scenario.MATCHED,role);
-            if(result.status()!=SyntheticCalcContract.Status.UNKNOWN || result.reason()!=Reason.MISSING)return false;
-        }
-        return true;
+    static final String RESULT_VERSION="M06-INPUT-v1";
+    record Report(String version,String scenarioId,long inputRevision,long settingsRevision,Outcome outcome){}
+    static Report run(Scenario scenario){
+        return report(scenario.name(),run(scenario,null));
+    }
+    static Report missingEach(){
+        var results=new ArrayList<Outcome>();
+        for(var role:Role.values())results.add(run(Scenario.MATCHED,role));
+        // No aggregate success if any required input was accepted or rejected for another reason.
+        if(results.stream().anyMatch(result->result.status()!=SyntheticCalcContract.Status.UNKNOWN
+                || result.reason()!=Reason.MISSING))return null;
+        return report("MISSING_EACH",results.get(0));
+    }
+    private static Report report(String scenarioId,Outcome outcome){
+        return new Report(RESULT_VERSION,scenarioId,STAMP.revision(),STAMP.settingsRevision(),outcome);
     }
     private static Outcome run(Scenario scenario,Role missing){
         // Nothing comes from Android, intents, user preferences, or another module.
