@@ -78,7 +78,8 @@ public final class WorkSourceStatusActivity extends Activity {
     private Button versionOnly;
     private Button legacy;
     private Button legacyAuto;
-    private Button legacyHistory,saveWebHistory;
+    private Button legacyHistory,saveWebHistory,openWebPlot;
+    private WorkWebHistoryPlot webPlot;
     private record StagedHistory(long epoch,XdripSgvAdapter.HistoryReview review){}
     private StagedHistory stagedHistory;
     private boolean legacyPolling;
@@ -190,6 +191,8 @@ public final class WorkSourceStatusActivity extends Activity {
             legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
             legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
             legacyAuto.setOnClickListener(v->toggleLegacy());panel.addView(legacyAuto);
+            openWebPlot=new Button(this);openWebPlot.setText("График отдельной веб-истории");
+            openWebPlot.setOnClickListener(v->renderWebPlot());panel.addView(openWebPlot);
             if(canPreview && !WorkXdripPin.APK_SHA.isEmpty()){
                 legacyHistory=new Button(this);legacyHistory.setText("Проверить историю xDrip (V2)");
                 legacyHistory.setOnClickListener(v->beginHistory());panel.addView(legacyHistory);
@@ -201,6 +204,11 @@ public final class WorkSourceStatusActivity extends Activity {
         result=new TextView(this);result.setText(INITIAL);
         result.setSaveEnabled(false);
         result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(result);
+        if(openWebPlot!=null){
+            webPlot=new WorkWebHistoryPlot(this);
+            webPlot.setVisibility(android.view.View.GONE);
+            panel.addView(webPlot,new LinearLayout.LayoutParams(-1,Math.round(155*getResources().getDisplayMetrics().density)));
+        }
         outer.addView(panel);setContentView(outer);panel.requestApplyInsets();
     }
     @Override protected void onStart(){super.onStart();visible=true;}
@@ -377,8 +385,44 @@ public final class WorkSourceStatusActivity extends Activity {
 
     private void clearHistory(){
         stagedHistory=null;
+        if(webPlot!=null){webPlot.clear();webPlot.setVisibility(android.view.View.GONE);}
         if(saveWebHistory!=null)saveWebHistory.setVisibility(android.view.View.GONE);
     }
+    private void renderWebPlot(){
+        if(webPlot==null||!visible||!hasWindowFocus()||current!=null||legacyPolling||isFinishing()||isDestroyed())return;
+        clearHistory();main.removeCallbacks(expireRecent);
+        var signal=new CancellationSignal();current=signal;setButtons(false);
+        try{
+            worker.execute(()->{
+                long now=System.currentTimeMillis();
+                WorkWebHistoryArchive.Window loaded=null;
+                try(var ledger=new CoreFactLedger(getApplicationContext());
+                    var archive=new WorkWebHistoryArchive(getApplicationContext())){
+                    var owner=new WorkingOwnerState(getApplicationContext());
+                    var head=ledger.head(WorkingOwnerState.PROFILE);
+                    if(owner.ready()&&head!=null){
+                        var rows=archive.recent(head.epoch(),now,getApplicationContext());
+                        var after=ledger.head(WorkingOwnerState.PROFILE);
+                        if(after!=null&&after.epoch()==head.epoch()&&owner.ready())loaded=rows;
+                    }
+                }catch(RuntimeException unavailable){loaded=null;}
+                var window=loaded;
+                main.post(()->{
+                    if(current!=signal||!visible||isFinishing()||isDestroyed())return;
+                    finish(signal);
+                    if(!hasWindowFocus()||!new WorkingOwnerState(this).ready())return;
+                    if(window==null){result.setText("Веб-история недоступна.");return;}
+                    if(window.points().isEmpty()){
+                        result.setText("В отдельной веб-истории нет сохранённых точек за сутки.");return;
+                    }
+                    result.setText("Неподтверждённая веб-история: "+window.points().size()
+                        +" точек за сутки"+(window.clipped()?" (только последние 288).":".")+" Не для лечения.");
+                    webPlot.show(window.points(),now);webPlot.setVisibility(android.view.View.VISIBLE);
+                });
+            });
+        }catch(RejectedExecutionException busy){finish(signal);result.setText("Предыдущий запрос ещё завершается.");}
+    }
+
     private void persistHistory(){
         var pending=stagedHistory;
         if(pending==null||!visible||!hasWindowFocus()||current!=null||isFinishing()||isDestroyed())return;
@@ -536,6 +580,7 @@ public final class WorkSourceStatusActivity extends Activity {
         if(legacy!=null)legacy.setEnabled(enabled&&!legacyPolling);
         if(legacyHistory!=null)legacyHistory.setEnabled(enabled&&!legacyPolling);
         if(saveWebHistory!=null)saveWebHistory.setEnabled(enabled&&!legacyPolling);
+        if(openWebPlot!=null)openWebPlot.setEnabled(enabled&&!legacyPolling);
         if(versionOnly!=null)versionOnly.setEnabled(enabled&&!legacyPolling);
     }
     private void cancel(CancellationSignal signal){

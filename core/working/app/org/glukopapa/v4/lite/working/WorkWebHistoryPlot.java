@@ -1,0 +1,43 @@
+package org.glukopapa.v4.lite.working;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.view.View;
+import java.util.List;
+
+/** Detached point plot. No clinical bands, interpolation, forecast, or input to the working journal. */
+final class WorkWebHistoryPlot extends View {
+    private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private List<WorkWebHistoryArchive.Point> points=List.of();
+    private long now;
+    WorkWebHistoryPlot(Context c){
+        super(c);setContentDescription("График неподтверждённой веб-истории, мг/дл");
+        setSaveEnabled(false);
+    }
+    void show(List<WorkWebHistoryArchive.Point> p,long end){points=List.copyOf(p);now=end;invalidate();}
+    void clear(){points=List.of();now=0;invalidate();}
+    @Override protected void onDraw(Canvas canvas){
+        super.onDraw(canvas);
+        if(points.isEmpty())return;
+        float dp=getResources().getDisplayMetrics().density;
+        float l=37*dp,r=getWidth()-12*dp,t=14*dp,b=getHeight()-24*dp;
+        if(r<=l || b<=t)return;
+        int lo=points.stream().mapToInt(WorkWebHistoryArchive.Point::mgDl).min().orElseThrow();
+        int hi=points.stream().mapToInt(WorkWebHistoryArchive.Point::mgDl).max().orElseThrow();
+        if(hi-lo<20){lo=Math.max(0,lo-10);hi+=10;}
+        canvas.drawColor(Color.rgb(248,249,252));
+        ink.setColor(Color.GRAY);ink.setStrokeWidth(dp);
+        canvas.drawLine(l,t,l,b,ink);canvas.drawLine(l,b,r,b,ink);
+        ink.setColor(Color.DKGRAY);ink.setTextSize(11*dp);
+        canvas.drawText(Integer.toString(hi),2*dp,t+4*dp,ink);canvas.drawText(Integer.toString(lo),2*dp,b,ink);
+        canvas.drawText("−24 ч",l,b+16*dp,ink);canvas.drawText("сейчас",r-42*dp,b+16*dp,ink);
+        ink.setColor(Color.rgb(64,79,161));
+        for(var p:points){
+            float x=l+(r-l)*(1f-(now-p.measuredMs())/86_400_000f);
+            float y=b-(b-t)*(p.mgDl()-lo)/(hi-lo);
+            canvas.drawCircle(x,y,3*dp,ink);
+        }
+    }
+}

@@ -309,6 +309,8 @@ def check_legacy_history(adb,out):
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         adb("reverse","tcp:17580","tcp:17580")
         try:
+            u.click(u.CORE,"График отдельной веб-истории")
+            u.node(u.CORE,"В отдельной веб-истории нет сохранённых точек за сутки.")
             for kind,status in (
                 ("match","История совпала с опорой: 1. Источник истории не подтверждён, журнал не изменён."),
                 ("mismatch","История не совпала с опорным показанием. Записи не приняты."),
@@ -322,6 +324,9 @@ def check_legacy_history(adb,out):
                     u.click(u.CORE,"Проверить историю xDrip (V2)");u.node(u.CORE,status)
                     u.click(u.CORE,"Сохранить отдельно, без журнала")
                     u.node(u.CORE,"Сохранено отдельно: 0, повторов: 1. Журнал не изменён.")
+                    u.click(u.CORE,"График отдельной веб-истории")
+                    u.node(u.CORE,"Неподтверждённая веб-история: 1 точек за сутки. Не для лечения.")
+                    u.node(u.CORE,"График неподтверждённой веб-истории, мг/дл")
             if paths!=["/sgv.json?count=288"]*4: raise AssertionError("Unexpected retrospective transport")
             print("PASS native V4 history inspection: exact APK anchor, count=288, unverified explicit archival and replay, mismatches and conflicts",flush=True)
         finally:

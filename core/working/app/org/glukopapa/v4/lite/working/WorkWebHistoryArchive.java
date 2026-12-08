@@ -13,6 +13,26 @@ import org.glukopapa.v4.lite.cgm.XdripSgvAdapter;
 final class WorkWebHistoryArchive extends SQLiteOpenHelper {
     private static final String TABLE="isolated_web_sgv";
     record Save(boolean conflict,int added,int same){}
+    record Point(long measuredMs,int mgDl){}
+    record Window(java.util.List<Point> points,boolean clipped){
+        Window {points=java.util.List.copyOf(points);}
+    }
+    Window recent(long epoch,long now,Context context){
+        if(epoch<0||now<=86_400_000L)throw new IllegalArgumentException("Invalid history cut");
+        if(!new File(context.getNoBackupFilesDir(),"isolated-web-sgv-v1.sqlite").isFile())
+            return new Window(java.util.List.of(),false);
+        var points=new java.util.ArrayList<Point>();
+        try(var q=getReadableDatabase().query(TABLE,new String[]{"measured_ms","mgdl"},
+                "profile=? AND epoch=? AND measured_ms>=? AND measured_ms<=?",
+                new String[]{WorkingOwnerState.PROFILE,Long.toString(epoch),Long.toString(now-86_400_000L),Long.toString(now)},
+                null,null,"measured_ms DESC","289")){
+            while(q.moveToNext()){
+                if(points.size()==288)return new Window(points,true);
+                points.add(new Point(q.getLong(0),q.getInt(1)));
+            }
+        }
+        return new Window(points,false);
+    }
     WorkWebHistoryArchive(Context c){
         super(c,new File(c.getNoBackupFilesDir(),"isolated-web-sgv-v1.sqlite").getAbsolutePath(),null,1);
     }
