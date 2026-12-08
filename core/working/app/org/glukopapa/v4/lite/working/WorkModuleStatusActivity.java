@@ -1,6 +1,8 @@
 package org.glukopapa.v4.lite.working;
 
 import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -11,10 +13,14 @@ import android.widget.TextView;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 
-/** Local inventory only: no permission changes, install actions, or journal data. */
+/** Local inventory and verified launch only; no permission changes, installation or journal data. */
 public final class WorkModuleStatusActivity extends Activity {
     private WorkingOwnerState owner;
-    private TextView journal,meal,injection;
+    private static final String MEAL_ACTIVITY="org.glukopapa.v4.lite.working.WorkMealEntryActivity";
+    private static final String INJECTION_ACTIVITY="org.glukopapa.v4.lite.working.WorkInjectionEntryActivity";
+    private TextView journal,meal,injection,launchStatus;
+    private Button openMeal,openInjection;
+    private boolean resumed;
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -28,6 +34,9 @@ public final class WorkModuleStatusActivity extends Activity {
         var title=label(panel,"Модули V4 Lite");title.setTextSize(22);title.setAccessibilityHeading(true);
         label(panel,"Подпись и выданный доступ проверяются отдельно. Это не проверка обмена данными.");
         journal=label(panel,"");meal=label(panel,"");injection=label(panel,"");
+        openMeal=launchButton(panel,"Открыть «Мою тарелку»",ConfirmedFactWriter.Role.M02,WorkingOwnerState.M02,MEAL_ACTIVITY);
+        openInjection=launchButton(panel,"Открыть «Инсулин»",ConfirmedFactWriter.Role.M03,WorkingOwnerState.M03,INJECTION_ACTIVITY);
+        launchStatus=label(panel,"");
         var refresh=new Button(this);refresh.setText("Обновить список модулей");refresh.setOnClickListener(v->update());panel.addView(refresh);
         var verify=new Button(this);verify.setText("Сверить APK модуля");verify.setEnabled(owner.ready());
         verify.setOnClickListener(v->startActivity(new android.content.Intent(this,WorkModuleInspectionActivity.class)
@@ -37,13 +46,47 @@ public final class WorkModuleStatusActivity extends Activity {
     private TextView label(LinearLayout panel,String text){
         var label=new TextView(this);label.setPadding(0,8,0,12);label.setText(text);panel.addView(label);return label;
     }
-    @Override protected void onResume(){super.onResume();update();}
+    @Override protected void onResume(){super.onResume();resumed=true;update();}
+    @Override protected void onPause(){resumed=false;super.onPause();}
+    private Button launchButton(LinearLayout panel,String title,ConfirmedFactWriter.Role role,String pkg,String activity){
+        var button=new Button(this);button.setText(title);button.setEnabled(false);
+        button.setFilterTouchesWhenObscured(true);
+        button.setOnClickListener(v->openModule(role,pkg,activity));panel.addView(button);return button;
+    }
+    private ComponentName launchTarget(ConfirmedFactWriter.Role role,String pkg,String activity){
+        try {
+            long grant=owner.recordGrant(role);
+            if(grant==0)return null;
+            var stamp=WorkModuleArchive.currentStamp(this,pkg);
+            if(stamp==null || !stamp.enabled() || !WorkModuleArchive.installedMatches(this,pkg,stamp.version()))return null;
+            var pm=getPackageManager();
+            var forUid=pm.getPackagesForUid(stamp.uid());
+            if(forUid==null || forUid.length!=1 || !pkg.equals(forUid[0]))return null;
+            var target=new ComponentName(pkg,activity);
+            var info=pm.getActivityInfo(target,PackageManager.ComponentInfoFlags.of(0));
+            if(!info.enabled || !info.exported || !pkg.equals(info.packageName) || !activity.equals(info.name)
+                || info.applicationInfo==null || info.applicationInfo.uid!=stamp.uid())return null;
+            return owner.recordGrant(role)==grant && stamp.equals(WorkModuleArchive.currentStamp(this,pkg))?target:null;
+        }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return null;}
+    }
+    private void openModule(ConfirmedFactWriter.Role role,String pkg,String activity){
+        if(!resumed || !hasWindowFocus() || isFinishing())return;
+        var target=launchTarget(role,pkg,activity);
+        if(target!=null){
+            try {startActivity(new Intent().setComponent(target));return;}
+            catch(android.content.ActivityNotFoundException|SecurityException unavailable){/* re-read state */}
+        }
+        update();launchStatus.setText("Модуль недоступен: проверьте установку и разрешение в CORE.");
+    }
     private void update(){
         journal.setText("Журнал: "+status(WorkingOwnerState.M01,WorkPairPins.M01,owner.enabled()));
         meal.setText("Моя тарелка: "+status(WorkingOwnerState.M02,WorkPairPins.M02,
             owner.recordGrant(ConfirmedFactWriter.Role.M02)>0));
         injection.setText("Инсулин: "+status(WorkingOwnerState.M03,WorkPairPins.M03,
             owner.recordGrant(ConfirmedFactWriter.Role.M03)>0));
+        openMeal.setEnabled(launchTarget(ConfirmedFactWriter.Role.M02,WorkingOwnerState.M02,MEAL_ACTIVITY)!=null);
+        openInjection.setEnabled(launchTarget(ConfirmedFactWriter.Role.M03,WorkingOwnerState.M03,INJECTION_ACTIVITY)!=null);
+        launchStatus.setText("");
     }
     private String status(String pkg,String expected,boolean granted){
         var pm=getPackageManager();
