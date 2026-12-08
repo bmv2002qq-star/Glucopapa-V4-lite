@@ -339,8 +339,82 @@ def refresh_journal_and_plate(out):
             adb("uninstall", pkg, check=False)
 
 
+def refresh_calendar(out):
+    """WORK-201: midnight and coverage notice on the exact technical APKs."""
+    import time
+    adb = u.adb
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
+        raise RuntimeError("Requires disposable Android 16")
+    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in e.PKGS.values()):
+        raise RuntimeError("Refusing existing apps")
+    mspec = importlib.util.spec_from_file_location(
+        "midnight", pathlib.Path(__file__).with_name("journal-midnight-probe.py"))
+    midnight = importlib.util.module_from_spec(mspec)
+    mspec.loader.exec_module(midnight)
+    old_zone = adb("shell", "getprop", "persist.sys.timezone") or "UTC"
+    old_auto = adb("shell", "settings", "get", "global", "auto_time")
+    base_epoch = int(adb("shell", "date", "+%s"))
+    started = time.monotonic()
+    installed = []
+    clock_changed = False
+    try:
+        today = midnight.zone.change_zone("Etc/UTC")
+        adb("shell", "settings", "put", "global", "auto_time", "0")
+        adb("shell", "input", "keyevent", "82")
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
+        for role, pkg in e.PKGS.items():
+            install(out / ("functional/core.apk" if role == "core" else role + ".apk"))
+            installed.append(pkg)
+        u.launch(e.ACTS["core"])
+        for label in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды",
+                      "Разрешить предложения инъекций"):
+            e.tap("core", label)
+        e.expect("core", "Техническая схема журнала: 2")
+        u.launch(e.ACTS["m03"])
+        e.expect("m03", "Записать уже сделанную инъекцию")
+        e.journal("Нет записей за этот день.")
+        e.expect("m01", "Журнал · " + str(today))
+        e.tap("m01", "Только инъекции")
+        e.tap("m01", "О данных")
+        e.expect("m01", "Что показывает журнал")
+        e.expect("m01", "В журнале показываются подтверждённые записи еды и инъекций. История глюкозы сюда не поступает. Пустой журнал не означает, что показаний нет.")
+        e.tap("m01", "Закрыть")
+        e.expect("m01", "Нет записей выбранного типа.")
+        clock_changed = True
+        tomorrow = midnight.advance_through_midnight(adb, today)
+        e.expect("m01", "Журнал · " + str(tomorrow))
+        e.expect("m01", "Нет записей выбранного типа.")
+        if u.node(u.M01, "Только инъекции").get("enabled") != "false":
+            raise AssertionError("Filter changed at midnight")
+        e.tap("m01", "Предыдущий день")
+        e.expect("m01", "Журнал · " + str(today))
+        midnight.advance_through_midnight(adb, tomorrow)
+        time.sleep(3)
+        e.expect("m01", "Журнал · " + str(today))
+        e.tap("m01", "Сегодня")
+        e.tap("m01", "Все записи")
+        e.write_form("m02", "FixtureCalendarMeal", "14", "Граммы")
+        e.approve()
+        e.receipt("m02")
+        e.journal("Показано записей: 1")
+        print("PASS exact kit preserves the archived day, advances Today, explains CGM coverage, and records one confirmed meal", flush=True)
+    finally:
+        if clock_changed:
+            midnight.set_epoch(adb, base_epoch + int(time.monotonic() - started), check=False)
+        adb("shell", "cmd", "alarm", "set-timezone", old_zone, check=False)
+        if old_auto in ("0", "1"):
+            adb("shell", "settings", "put", "global", "auto_time", old_auto, check=False)
+        else:
+            adb("shell", "settings", "delete", "global", "auto_time", check=False)
+        adb("shell", "rm", "-f", u.DUMP, check=False)
+        for pkg in reversed(installed):
+            adb("uninstall", pkg, check=False)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-journal-and-plate":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-calendar":
+        refresh_calendar(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-journal-and-plate":
         refresh_journal_and_plate(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-plate":
         refresh_plate(pathlib.Path(sys.argv[1]))
@@ -349,4 +423,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar]")
