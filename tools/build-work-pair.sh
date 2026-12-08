@@ -279,7 +279,7 @@ JAVA
   for source in core/working/app/org/glukopapa/v4/lite/working/*.java; do
     if [[ "$ledger_functional" == true ]]; then
       case "${source##*/}" in
-        WorkBackupActivity.java|WorkModuleInspectionActivity.java|WorkModuleInstallResult.java) continue ;;
+        WorkBackupActivity.java|WorkModuleArchive.java|WorkModuleInspectionActivity.java|WorkModuleInstallResult.java) continue ;;
       esac
     fi
     app_sources+=("$source")

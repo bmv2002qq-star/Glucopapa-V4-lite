@@ -59,8 +59,8 @@ public final class WorkModuleStatusActivity extends Activity {
         try {
             long grant=owner.recordGrant(role);
             if(grant==0)return null;
-            var stamp=WorkModuleArchive.currentStamp(this,pkg);
-            if(stamp==null || !stamp.enabled() || !WorkModuleArchive.installedMatches(this,pkg,stamp.version()))return null;
+            var stamp=WorkInstalledModule.currentStamp(this,pkg);
+            if(stamp==null || !stamp.enabled() || !WorkInstalledModule.installedMatches(this,pkg,stamp.version()))return null;
             var pm=getPackageManager();
             var forUid=pm.getPackagesForUid(stamp.uid());
             if(forUid==null || forUid.length!=1 || !pkg.equals(forUid[0]))return null;
@@ -68,7 +68,7 @@ public final class WorkModuleStatusActivity extends Activity {
             var info=pm.getActivityInfo(target,PackageManager.ComponentInfoFlags.of(0));
             if(!info.enabled || !info.exported || !pkg.equals(info.packageName) || !activity.equals(info.name)
                 || info.applicationInfo==null || info.applicationInfo.uid!=stamp.uid())return null;
-            return owner.recordGrant(role)==grant && stamp.equals(WorkModuleArchive.currentStamp(this,pkg))?target:null;
+            return owner.recordGrant(role)==grant && stamp.equals(WorkInstalledModule.currentStamp(this,pkg))?target:null;
         }catch(PackageManager.NameNotFoundException|RuntimeException unavailable){return null;}
     }
     private void openModule(ConfirmedFactWriter.Role role,String pkg,String activity){

@@ -38,10 +38,10 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
         return s.getBoolean("verifiedManaged",false) || s.getString("result","").startsWith(VERIFIED);
     }
 
-    private static WorkModuleArchive.InstallStamp stamp(SharedPreferences s) {
+    private static WorkInstalledModule.InstallStamp stamp(SharedPreferences s) {
         try {
             if(!s.contains("verifiedPath"))return null;
-            return new WorkModuleArchive.InstallStamp(WorkingOwnerState.M01,s.getLong("verifiedVersion",0),
+            return new WorkInstalledModule.InstallStamp(WorkingOwnerState.M01,s.getLong("verifiedVersion",0),
                 s.getString("verifiedSigner",""),s.getInt("verifiedUid",-1),s.getString("verifiedPath",""),
                 s.getLong("verifiedUpdateTime",0),s.getBoolean("verifiedEnabled",false));
         }catch(RuntimeException malformed){return null;}
@@ -50,7 +50,7 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
     static boolean blocked(Context c){
         if(!WorkBuildFeatures.INSTALL_UI)return false;
         try {
-            WorkModuleArchive.InstallStamp expected;
+            WorkInstalledModule.InstallStamp expected;
             synchronized(LOCK) {
                 var s=state(c);
                 if(persistenceFault || s.contains("session") || s.getBoolean("blocked",false))return true;
@@ -58,7 +58,7 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
                 expected=stamp(s);
             }
             // Never hash or stat an APK on Binder: verify the package generation with PackageManager.
-            if(expected==null || !expected.equals(WorkModuleArchive.currentStamp(c,WorkingOwnerState.M01)))return true;
+            if(expected==null || !expected.equals(WorkInstalledModule.currentStamp(c,WorkingOwnerState.M01)))return true;
             synchronized(LOCK) {
                 var s=state(c);
                 return persistenceFault || s.contains("session") || s.getBoolean("blocked",false)
@@ -134,7 +134,7 @@ public final class WorkModuleInstallResult extends BroadcastReceiver {
         finishLocked(c,uri,result,block,null);
     }
 
-    private static void finishLocked(Context c,String uri,String result,boolean block,WorkModuleArchive.InstallStamp verified) {
+    private static void finishLocked(Context c,String uri,String result,boolean block,WorkInstalledModule.InstallStamp verified) {
         var s=state(c);
         var retained=verified==null?stamp(s):verified;
         boolean managed=verified!=null || tracked(s);

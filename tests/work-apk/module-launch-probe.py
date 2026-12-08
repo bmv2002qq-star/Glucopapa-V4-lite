@@ -4,6 +4,7 @@ import pathlib
 import re
 import sys
 import time
+from xml.etree import ElementTree
 
 spec=importlib.util.spec_from_file_location("entry",pathlib.Path(__file__).with_name("entry-probe.py"))
 e=importlib.util.module_from_spec(spec)
@@ -40,7 +41,7 @@ def exact_app(role, class_name):
     raise AssertionError("Exact fixed module Activity did not open")
 
 
-def main(folder):
+def main(folder, functional=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Requires disposable Android 16")
@@ -48,7 +49,7 @@ def main(folder):
         raise RuntimeError("Refuses existing packages")
     installed=[]
     def install(role):
-        if "Success" not in adb("install",str(folder/(role+".apk"))):
+        if "Success" not in adb("install",str(folder/("functional/core.apk" if functional and role=="core" else role+".apk"))):
             raise RuntimeError("Install was not confirmed")
         installed.append(e.PKGS[role])
     try:
@@ -62,6 +63,11 @@ def main(folder):
         inventory()
         check_button(OPEN_MEAL,False);check_button(OPEN_SHOT,False)
         u.node(u.CORE,"Инсулин: не установлен.")
+        if functional:
+            root=ElementTree.fromstring(adb("shell","cat",u.DUMP))
+            if any(n.get("package")==u.CORE and n.get("text")=="Сверить APK модуля" for n in root.iter("node")):
+                raise AssertionError("Functional module inventory still offers archive inspection")
+            print("PASS functional CORE inventory is available without old archive inspector",flush=True)
         install("m03")
         inventory()
         check_button(OPEN_MEAL,False);check_button(OPEN_SHOT,False)
@@ -99,4 +105,6 @@ def main(folder):
 
 
 if __name__=="__main__":
-    main(pathlib.Path(sys.argv[1]))
+    if sys.argv[2:] not in ([],["--functional"]):
+        raise SystemExit("Expected ARTIFACTS [--functional]")
+    main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--functional"])
