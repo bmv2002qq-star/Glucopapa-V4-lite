@@ -71,6 +71,8 @@ public abstract class WorkingJournalActivity extends Activity {
     private LinearLayout rows;
     private ScrollView scroll;
     private TextView heading,status,totals,nutrition;
+    private LinearLayout nutritionPanel;
+    private android.app.AlertDialog nutritionDialog;
     private Button more,nextDay,today,coreHome;
     private boolean resumed;
     private long coreNavigationEpoch;
@@ -138,7 +140,17 @@ public abstract class WorkingJournalActivity extends Activity {
         status=new TextView(this); status.setTag("journal-status"); layout.addView(status);
         totals=new TextView(this);totals.setTag("journal-totals");layout.addView(totals);
         totals.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
-        nutrition=new TextView(this);nutrition.setTag("journal-nutrition");nutrition.setVisibility(View.GONE);layout.addView(nutrition);
+        nutritionPanel=new LinearLayout(this);nutritionPanel.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        nutritionPanel.setVisibility(View.GONE);layout.addView(nutritionPanel);
+        nutrition=new TextView(this);nutrition.setTag("journal-nutrition");
+        nutritionPanel.addView(nutrition,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        var config=getResources().getConfiguration();
+        if(config.screenWidthDp<380 || config.screenHeightDp<680){
+            nutrition.setMaxLines(2);nutrition.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            var details=button(nutritionPanel,"Подробнее",this::openNutrition);
+            details.setContentDescription("Подробнее об итогах питания");
+            details.setFilterTouchesWhenObscured(true);
+        }
         scroll=new ScrollView(this);
         rows=new LinearLayout(this); rows.setTag("journal-rows"); rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows); layout.addView(scroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
@@ -216,7 +228,9 @@ public abstract class WorkingJournalActivity extends Activity {
         super.onResume(); resumed=true;resumeReturn();updateCoreHome();
     }
     @Override protected final void onPause() {
-        resumed=false; coreNavigationEpoch++; updateCoreHome(); super.onPause();
+        resumed=false;coreNavigationEpoch++;updateCoreHome();
+        if(nutritionDialog!=null){var dialog=nutritionDialog;nutritionDialog=null;dialog.dismiss();}
+        super.onPause();
     }
     @Override public final void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
@@ -388,13 +402,26 @@ public abstract class WorkingJournalActivity extends Activity {
 
     private void showNutrition(WorkingJournalClient.Totals value) {
         if (value==null || (!value.tooMany() && value.meals()==0)) {
-            nutrition.setText("");nutrition.setVisibility(View.GONE);return;
+            nutrition.setText("");nutritionPanel.setVisibility(View.GONE);return;
         }
         String message=value.tooMany()?"Итоги питания: выберите более короткий период."
             :"Итоги записанного питания за период: углеводы "+nutrient(value.carbs(),"г",value.missingCarbs(),value.meals(),"не указаны")
             +", белки "+nutrient(value.protein(),"г",value.missingProtein(),value.meals(),"не указаны")+", жиры "+nutrient(value.fat(),"г",value.missingFat(),value.meals(),"не указаны")
             +", энергия "+nutrient(value.energy(),"ккал",value.missingEnergy(),value.meals(),"не указана")+".";
-        nutrition.setText(message);nutrition.setVisibility(View.VISIBLE);
+        nutrition.setText(message);nutritionPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void openNutrition(){
+        if(!visible || !resumed || !hasWindowFocus() || isFinishing() || nutritionDialog!=null
+            || nutritionPanel.getVisibility()!=View.VISIBLE || displayed==null || !displayed.equals(pairing()))return;
+        String full=nutrition.getText().toString();
+        if(full.isEmpty())return;
+        var dialog=new android.app.AlertDialog.Builder(this).setTitle("Итоги питания за период")
+            .setMessage(full).setPositiveButton("Закрыть итоги",null).create();
+        nutritionDialog=dialog;
+        dialog.setOnDismissListener(ignored->{if(nutritionDialog==dialog)nutritionDialog=null;});
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
     }
 
     private static String nutrient(String value,String unit,int missing,int meals,String unset) {

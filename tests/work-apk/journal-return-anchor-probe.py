@@ -25,7 +25,7 @@ def seek():
         views=[n for n in root.iter("node") if n.get("package")==u.M01 and n.get("class")=="android.widget.ScrollView"]
         if len(views)!=1:raise AssertionError("Expected one journal scroll area")
         x1,y1,x2,y2=map(int,re.findall(r"\d+",views[0].get("bounds","")))
-        if y2-y1<40:raise AssertionError("Journal scroll area too small: "+repr((x1,y1,x2,y2)))
+        if y2-y1<64:raise AssertionError("Journal scroll area too small: "+repr((x1,y1,x2,y2)))
         x=str((x1+x2)//2)
         u.adb("shell","input","swipe",x,str(y2-6),x,str(y1+6),"160")
     raise AssertionError("Could not reach the page-two row")
@@ -39,9 +39,8 @@ def main(folder):
         raise RuntimeError("Refusing existing apps")
     installed=[]
     try:
-        # Normalize the disposable viewport for this page-position test; the compact
-        # screen layout is a separate issue (long nutrition block can consume it).
-        adb("shell","wm","size","480x800")
+        # A fixed, small viewport must still expose both the list and full totals.
+        adb("shell","wm","size","320x640")
         adb("shell","wm","density","160")
         adb("shell","input","keyevent","82")
         for pkg,file in roles:
@@ -60,6 +59,14 @@ def main(folder):
         u.launch(u.M01_ACTIVITY)
         u.click(u.M01,"7 дней")
         u.node(u.M01,"Показано записей: 30")
+        u.click(u.M01,"Подробнее об итогах питания")
+        u.node(u.M01,"Итоги питания за период")
+        totals=u.adb("shell","cat",u.DUMP)
+        for field in ("углеводы не указаны в 36 из 36 записей","белки не указаны в 36 из 36 записей",
+                      "жиры не указаны в 36 из 36 записей","энергия не указана в 36 из 36 записей"):
+            if field not in totals:raise AssertionError("Full nutrition totals were truncated: "+field)
+        u.click(u.M01,"Закрыть итоги")
+        u.node(u.M01,"Показано записей: 30")
         u.click(u.M01,"Следующая страница")
         u.node(u.M01,"Показано записей: 36")
         action=seek()
@@ -69,7 +76,7 @@ def main(folder):
         u.node(u.M01,"Показано записей: 36")
         returned=u.node(u.M01,action,True)
         if returned.get("clickable")!="true":raise AssertionError("Expected the same row in the viewport")
-        print("PASS return to exact row on fresh page two without manual paging or scrolling",flush=True)
+        print("PASS compact totals remain available and leave room to scroll; return shows the exact row on fresh page two",flush=True)
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
         for pkg in reversed(installed):adb("uninstall",pkg,check=False)
