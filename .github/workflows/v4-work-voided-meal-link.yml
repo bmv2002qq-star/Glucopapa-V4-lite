@@ -4,6 +4,7 @@ on:
     branches: [integration/v4-lite]
     paths:
       - '.github/workflows/v4-work-voided-meal-link.yml'
+      - 'tests/work-apk/voided-meal-link-probe.py'
 
 permissions:
   contents: read
