@@ -2,6 +2,7 @@
 import importlib.util
 import pathlib
 import sys
+from xml.etree import ElementTree
 
 spec = importlib.util.spec_from_file_location("linked", pathlib.Path(__file__).with_name("explicit-meal-link-probe.py"))
 link = importlib.util.module_from_spec(spec)
@@ -17,7 +18,17 @@ def preview(replacement):
     u.node(u.CORE, "Записано: 2 ЕД. Поправка записи: " + replacement + " ЕД. Исходная запись останется в истории.")
 
 
-def main(out):
+def open_journal_injection():
+    e.journal("Показано записей: 2")
+    tree=ElementTree.fromstring(u.adb("shell","cat",u.DUMP))
+    links=[n.get("content-desc","") for n in tree.iter("node")
+           if n.get("package")==u.M01 and n.get("content-desc","").startswith("Открыть в CORE · №")
+           and n.get("content-desc","").endswith(" · Инъекция")]
+    if len(links)!=1:raise AssertionError("Missing unique numbered injection")
+    e.tap("m01",links[0])
+
+
+def main(out, from_m01=False):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Requires disposable Android 16")
@@ -47,8 +58,17 @@ def main(out):
         link.fill_shot(code)
         e.expect("core", "Факт сохранён.")
         u.node(u.CORE, "Техническая схема журнала: 2")
-        u.click(u.CORE, "Журнал: поправки")
-        u.node(u.CORE, "Инъекция · №2")
+        if from_m01:
+            open_journal_injection()
+            e.expect("core","Записано: 2 ЕД")
+            e.expect("core","Код связанной еды: "+code)
+            e.tap("core","Начать поправку в CORE")
+            amount=u.node(u.CORE,"Уточнённое записанное количество")
+            if amount.get("enabled")!="true" or "Выбрать запись для поправки" in adb("shell","cat",u.DUMP):
+                raise AssertionError("Exact editor did not expose editable recorded quantity")
+        else:
+            u.click(u.CORE, "Журнал: поправки")
+            u.node(u.CORE, "Инъекция · №2")
         baseline = link.detail_button(ORIGINAL)
         lines = baseline.splitlines()
         assert len(lines) == 2 and lines[0] == ORIGINAL and lines[1].startswith("Класс: RAPID · Время: ")
@@ -57,7 +77,18 @@ def main(out):
         u.click(u.CORE, "Сохранить поправку")
         u.node(u.CORE, "Поправка сохранена.")
         projected = ORIGINAL + "\nИсправленное записанное количество: 4 ЕД\n" + lines[1]
-        u.node(u.CORE, projected)
+        if from_m01:
+            u.node(u.CORE,"Вернитесь в журнал, чтобы увидеть изменения.")
+            adb("shell","input","keyevent","KEYCODE_BACK")
+            e.expect("m01","Показано записей: 2")
+            open_journal_injection()
+            e.expect("core","Записано: 4 ЕД")
+            e.expect("core","Код связанной еды: "+code)
+            if "Начать поправку в CORE" in adb("shell","cat",u.DUMP):
+                raise AssertionError("Already corrected injection offered another exact edit")
+            e.tap("core","Закрыть")
+        else:
+            u.node(u.CORE, projected)
         adb("shell", "am", "force-stop", u.CORE)
         u.launch(u.CORE_ACTIVITY)
         u.click(u.CORE, "Журнал: поправки")
@@ -82,4 +113,5 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]))
+    if sys.argv[2:] not in ([],["--from-m01"]):raise SystemExit("Unexpected injection probe mode")
+    main(pathlib.Path(sys.argv[1]),len(sys.argv)==3)

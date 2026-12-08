@@ -41,13 +41,15 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 recorded injection correction retaining exact meal link
+        env:
+          M01_REQUEST: "${{ startsWith(github.event.head_commit.message, 'ci: check injection correction from M01') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/functional-injection-correction-probe.py artifacts 2>&1 | tee artifacts/functional-injection-correction.txt'
+          script: bash -o pipefail -c 'args=(); if [[ "$M01_REQUEST" == true ]]; then args+=(--from-m01); fi; python3 tests/work-apk/functional-injection-correction-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/functional-injection-correction.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
