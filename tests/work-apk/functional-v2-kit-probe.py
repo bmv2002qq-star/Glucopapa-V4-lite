@@ -297,7 +297,8 @@ def refresh_journal_and_plate(out):
         refocus.focus_contains(u.M01)
         refocus.resumed_record(original)
         e.expect("m01", "Журнал · " + str(second))
-        e.expect("m01", "Показано записей: 1")
+        e.expect("m01", "Подходит записей: 1")
+        e.expect("m01", "Записи еды: 0 · записи инъекций: 1")
         if u.node(u.M01, "Только инъекции").get("enabled") != "false" or adb("shell", "pidof", u.M01) != pid:
             raise AssertionError("Refocus discarded the filter or restarted the process")
         e.tap("m01", "Все записи")
