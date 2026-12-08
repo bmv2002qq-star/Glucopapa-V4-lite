@@ -7,6 +7,7 @@ on:
       - 'modules/m01/working/android/org/glukopapa/v4/lite/m01/WorkingJournalActivity.java'
       - 'tests/work-apk/journal-zone-probe.py'
       - 'tests/work-apk/JournalLocalDayRolloverTest.java'
+      - 'tests/work-apk/journal-midnight-probe.py'
       - '.github/workflows/v4-work-journal-zone.yml'
 
 permissions:
@@ -47,14 +48,16 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 refreshes journal after a timezone change
+      - name: Android 16 journal calendar check
+        env:
+          MIDNIGHT: "${{ startsWith(github.event.head_commit.message, 'test: verify real midnight') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/journal-zone-probe.py artifacts 2>&1 | tee artifacts/journal-zone.txt'
+          script: bash -o pipefail -c 'probe=journal-zone-probe.py; if [[ "$MIDNIGHT" == true ]]; then probe=journal-midnight-probe.py; fi; python3 "tests/work-apk/$probe" artifacts 2>&1 | tee artifacts/journal-zone.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
