@@ -3,6 +3,7 @@ import importlib.util
 import pathlib
 import re
 import sys
+import time
 
 HERE = pathlib.Path(__file__).parent
 
@@ -25,6 +26,18 @@ def in_view(label, enabled):
     x1,y1,x2,y2=map(int,re.findall(r"\d+",row.get("bounds","")))
     if not (0<=x1<x2<=320 and 0<=y1<y2<=640 and y2-y1>=40):
         raise AssertionError(f"Clipped action: {label}: {(x1,y1,x2,y2)}")
+
+
+def enter_catalog(label, value):
+    e.tap("m02",label)
+    # On the emulator, wait for the exact input to be present after focus/IME changes.
+    u.node(e.PKGS["m02"],label,True)
+    time.sleep(0.35)
+    u.adb("shell","input","text",value)
+    e.expect("m02",value)
+    state=u.adb("shell","dumpsys","input_method",check=False)
+    if "mInputShown=true" in state or "mIsInputViewShown=true" in state:
+        u.adb("shell","input","keyevent","4")
 
 
 def run(folder):
@@ -50,13 +63,13 @@ def run(folder):
         e.expect("core", "Техническая схема журнала: 2")
         u.launch(e.ACTS["m02"])
         e.tap("m02", "Новый продукт")
-        e.enter("m02", "Название продукта", "FixtureKnown")
-        e.enter("m02", "Источник на этикетке", "FixtureLabel")
+        enter_catalog("Название продукта", "Seed")
+        enter_catalog("Источник на этикетке", "Label")
         e.tap("m02", "Единица каталога")
         volume.case.select("На 100 мл")
         for label, value in (("Углеводы на 100", "2"), ("Белки на 100", "0"),
                              ("Жиры на 100", "4"), ("ккал на 100", "8")):
-            e.enter("m02", label, value)
+            enter_catalog(label, value)
         e.tap("m02", "Сохранить продукт")
         e.expect("m02", "Выбран продукт из каталога. Укажите съеденное количество и время.")
         e.enter("m02", "Поле количества", "5")
