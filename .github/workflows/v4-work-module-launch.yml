@@ -1,4 +1,4 @@
-# WORK-169 R2: wait for the confirmed profile before cold-restarting the same fixture.
+# WORK-169 R3: return through Android Back after each actual module launch.
 name: V4 Lite CORE verified module launch
 on:
   push:
