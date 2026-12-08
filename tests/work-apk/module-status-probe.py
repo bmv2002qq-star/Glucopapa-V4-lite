@@ -33,19 +33,21 @@ try:
     u.node(u.CORE,"Открыть «Мою тарелку»",True)
     if "Success" not in adb("install","-r",str(folder/"incompatible/m02.apk")).splitlines():
         raise AssertionError("Same signer test replacement failed")
-    u.click(u.CORE,"Обновить список модулей")
     u.node(u.CORE,"Моя тарелка: версия 1, подпись совпадает, несовместим с CORE.")
     if u.node(u.CORE,"Открыть «Мою тарелку»").get("enabled")!="false":
         raise AssertionError("Incompatible module could launch despite correct signer")
     u.node(u.CORE,"Инсулин: не установлен.")
     adb("shell","pm","disable-user","--user","0",meal)
-    u.click(u.CORE,"Обновить список модулей")
     u.node(u.CORE,"Моя тарелка: отключён в Android.")
+    adb("shell","pm","enable","--user","0",meal)
+    u.node(u.CORE,"Моя тарелка: версия 1, подпись совпадает, несовместим с CORE.")
+    if u.node(u.CORE,"Открыть «Мою тарелку»").get("enabled")!="false":
+        raise AssertionError("Re-enabling Android did not keep incompatible module launch blocked")
     cls=u.CORE+"/org.glukopapa.v4.lite.working.WorkModuleStatusActivity"
     r=subprocess.run(["adb","shell","am","start","-W","-n",cls],capture_output=True,text=True,timeout=30)
     if "Permission Denial" not in r.stdout+r.stderr:
         raise AssertionError("Private module screen was not explicitly denied to shell")
-    print("PASS matching signer and grant do not admit an incompatible module; explicit status and disabled launch",flush=True)
+    print("PASS open CORE module inventory refreshes on replacement, disable and enable without a click; incompatible launch stays blocked",flush=True)
 finally:
     adb("shell","rm","-f",u.DUMP,check=False)
     for pkg in reversed(installed):adb("uninstall",pkg,check=False)

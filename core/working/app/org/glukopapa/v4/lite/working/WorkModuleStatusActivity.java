@@ -1,10 +1,14 @@
 package org.glukopapa.v4.lite.working;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.PatternMatcher;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -21,6 +25,14 @@ public final class WorkModuleStatusActivity extends Activity {
     private TextView journal,meal,injection,launchStatus;
     private Button openMeal,openInjection;
     private boolean resumed;
+    private final BroadcastReceiver modulePackageChanged=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            if(!resumed || isFinishing() || isDestroyed() || intent.getData()==null)return;
+            var pkg=intent.getData().getSchemeSpecificPart();
+            if(WorkingOwnerState.M01.equals(pkg) || WorkingOwnerState.M02.equals(pkg)
+                || WorkingOwnerState.M03.equals(pkg))update();
+        }
+    };
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -48,8 +60,23 @@ public final class WorkModuleStatusActivity extends Activity {
     private TextView label(LinearLayout panel,String text){
         var label=new TextView(this);label.setPadding(0,8,0,12);label.setText(text);panel.addView(label);return label;
     }
-    @Override protected void onResume(){super.onResume();resumed=true;update();}
-    @Override protected void onPause(){resumed=false;super.onPause();}
+    @Override protected void onResume(){
+        super.onResume();
+        var changed=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
+        changed.addAction(Intent.ACTION_PACKAGE_ADDED);
+        changed.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        changed.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        changed.addDataScheme("package");
+        for(var pkg:new String[]{WorkingOwnerState.M01,WorkingOwnerState.M02,WorkingOwnerState.M03})
+            changed.addDataSchemeSpecificPart(pkg,PatternMatcher.PATTERN_LITERAL);
+        registerReceiver(modulePackageChanged,changed,Context.RECEIVER_NOT_EXPORTED);
+        resumed=true;update();
+    }
+    @Override protected void onPause(){
+        resumed=false;
+        unregisterReceiver(modulePackageChanged);
+        super.onPause();
+    }
     private Button launchButton(LinearLayout panel,String title,ConfirmedFactWriter.Role role,String pkg,String activity){
         var button=new Button(this);button.setText(title);button.setEnabled(false);
         button.setFilterTouchesWhenObscured(true);
