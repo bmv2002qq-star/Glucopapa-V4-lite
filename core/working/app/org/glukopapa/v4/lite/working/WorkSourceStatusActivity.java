@@ -277,7 +277,10 @@ public final class WorkSourceStatusActivity extends Activity {
                     }else{
                         status=AndroidDisplayStatus.check(getApplicationContext(),signal,"local-owner",pin,WorkXdripPin.APK_SHA,clock,SOURCE_MAX_AGE,intake);
                     }
-                }catch(RuntimeException ignored){}
+                }catch(RuntimeException error){
+                    if(!WorkXdripPin.APK_SHA.isEmpty()&&"ranchu".equals(android.os.Build.HARDWARE)&&android.os.Build.VERSION.SDK_INT==36)
+                        android.util.Log.w("GP4SourceProof","status_exception_"+error.getClass().getSimpleName());
+                }
                 final var checked=status;
                 final long observedElapsed=SystemClock.elapsedRealtime();
                 final long initialBudget=checked.state()==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY

@@ -40,6 +40,10 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
         if(!apkSha256.isEmpty()&&(approvedPin==null||!apkSha256.matches("[a-f0-9]{64}")))
             throw new IllegalArgumentException("Strict source requires approved package and digest");
     }
+    private void trace(String step){
+        if(!apkSha256.isEmpty()&&"ranchu".equals(android.os.Build.HARDWARE)&&android.os.Build.VERSION.SDK_INT==36)
+            android.util.Log.w("GP4SourceProof",step);
+    }
     @Override public Observed observe(){
         cancellation.throwIfCanceled();
         PackageManager pm=context.getPackageManager();
@@ -63,13 +67,17 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
             var observed=new Observed(p.packageName,p.authority,cert,pkg.getLongVersionCode(),pkg.versionName,uid,p.exported,
                 exact&&baseOnly&&p.enabled&&providerApp.enabled,single,
                 baseOnly?new Installation(app.sourceDir,pkg.lastUpdateTime):null);
-            if(apkSha256.isEmpty()||!XdripDisplayContract.match(approvedPin,observed).matched())return observed;
-            if(exactApk(observed.installation()))return observed;
+            if(apkSha256.isEmpty())return observed;
+            if(!XdripDisplayContract.match(approvedPin,observed).matched()){trace("metadata_rejected");return observed;}
+            trace("metadata_matched");
+            if(exactApk(observed.installation())){trace("digest_matched");return observed;}
+            trace("digest_rejected");
             return new Observed(observed.packageName(),observed.authority(),observed.signerSha256(),
                 observed.versionCode(),observed.versionName(),observed.uid(),observed.exported(),false,
                 observed.singleSigner(),observed.installation());
         }catch(PackageManager.NameNotFoundException e){return null;}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException("Digest unavailable",e);}
+        catch(RuntimeException e){trace("observe_exception_"+e.getClass().getSimpleName());throw e;}
     }
     private boolean exactApk(Installation installation)throws java.security.NoSuchAlgorithmException {
         if(Looper.myLooper()==Looper.getMainLooper()||installation==null)return false;
@@ -82,6 +90,7 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
         FileDescriptor fd=null;
         try{
             fd=Os.open(path,OsConstants.O_RDONLY|OsConstants.O_CLOEXEC|OsConstants.O_NOFOLLOW,0);
+            trace("opened_base");
             var before=Os.fstat(fd);
             if(!OsConstants.S_ISREG(before.st_mode)||before.st_size<=0||before.st_size>MAX_BYTES)return false;
             long count=0;var sha=MessageDigest.getInstance("SHA-256");
@@ -98,7 +107,7 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
             exactBytes=count==before.st_size&&after.st_size==before.st_size&&after.st_ino==before.st_ino
                 &&after.st_dev==before.st_dev&&after.st_mtime==before.st_mtime&&after.st_ctime==before.st_ctime
                 &&apkSha256.equals(HexFormat.of().formatHex(sha.digest()));
-        }catch(IOException|ErrnoException|SecurityException unreadable){return false;}
+        }catch(IOException|ErrnoException|SecurityException unreadable){trace("base_exception_"+unreadable.getClass().getSimpleName());return false;}
         finally{if(fd!=null)try{Os.close(fd);}catch(ErrnoException ignored){}}
         return exactBytes;
     }
@@ -115,9 +124,10 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
     @Override public DisplayRow readDisplay(){
         if(Looper.myLooper()==Looper.getMainLooper())throw new IllegalStateException("Source query on main thread");
         cancellation.throwIfCanceled();
+        trace("query_start");
         try(Cursor c=context.getContentResolver().query(Uri.parse(XdripDisplayContract.URI),null,
                 XdripDisplayContract.SELECTION,null,null,cancellation)){
-            if(c==null||!c.moveToFirst())return null;
+            if(c==null||!c.moveToFirst()){trace("query_empty");return null;}
             int ti=required(c,"timestamp"),vi=required(c,"mgdl"),di=required(c,"delta_name");
             if(c.isNull(ti)||c.getType(ti)!=Cursor.FIELD_TYPE_INTEGER)throw new IllegalArgumentException("Missing timestamp");
             BigDecimal value=null;
@@ -137,6 +147,6 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
             DisplayRow row=new DisplayRow(c.getLong(ti),value,direction,flag(c,"isstale"),flag(c,"isreallystale"));
             if(c.moveToNext())throw new IllegalArgumentException("Unexpected extra display row");
             cancellation.throwIfCanceled();return row;
-        }
+        }catch(RuntimeException e){trace("query_exception_"+e.getClass().getSimpleName());throw e;}
     }
 }

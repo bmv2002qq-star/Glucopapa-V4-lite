@@ -54,6 +54,10 @@ def main(folder,wrong_digest=False):
             print("PASS publisher APK with matching release and signer is refused when the approved APK digest differs",flush=True)
         else:
             print("PASS official xDrip APK matches publisher bytes; clean Android 16 CORE receives no display value and writes no journal record",flush=True)
+    except Exception:
+        trace=adb("logcat","-d","-s","GP4SourceProof:W","*:S",check=False)
+        print(trace,flush=True)
+        raise
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
         for pkg in reversed(installed):adb("uninstall",pkg,check=False)
