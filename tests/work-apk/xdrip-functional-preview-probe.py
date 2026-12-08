@@ -48,7 +48,27 @@ def wait_resumed(adb, accept, failure):
     raise AssertionError(f"{failure}: resumed records {last!r}")
 
 
-def main(out):
+def near_expiry(adb, before):
+    for label, visible in (("Проверить источник", "xDrip вернул недавнее показание. История не проверена."),
+                           (PREVIEW, None)):
+        start = time.monotonic()
+        u.click(u.CORE, label)
+        if visible is None:
+            read_preview()
+        else:
+            u.node(u.CORE, visible)
+        u.node(u.CORE, "Проверка устарела. Проверьте источник снова.")
+        if time.monotonic() - start >= 19:
+            raise AssertionError("Near-age-limit display used the old 20 second lifetime")
+        if "123.5" in adb("shell", "cat", u.DUMP):
+            raise AssertionError("Expired value is still visible")
+        before += 1
+        if p.traces() != before:
+            raise AssertionError("Expiry changed the provider read count")
+    print("PASS xDrip near-age-limit status and preview expire early, no reread", flush=True)
+
+
+def main(out, boundary=False):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Disposable Android 16 only")
@@ -65,6 +85,9 @@ def main(out):
         u.click(u.CORE, "Состояние источника xDrip")
         u.node(u.CORE, INITIAL)
         before = p.traces()
+        if boundary:
+            near_expiry(adb, before)
+            return
         zone = ZoneInfo(adb("shell", "getprop", "persist.sys.timezone") or "UTC")
         lo = int(adb("shell", "date", "+%s"))
         u.click(u.CORE, PREVIEW)
@@ -92,4 +115,4 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]))
+    main(pathlib.Path(sys.argv[1]), sys.argv[2:] == ["--near-expiry"])

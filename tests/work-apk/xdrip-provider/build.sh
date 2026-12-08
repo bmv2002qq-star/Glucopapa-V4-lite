@@ -6,8 +6,8 @@ cd "$(dirname "$0")/../../.."
 case "${2:-pair}" in
   pair) modes=(trusted foreign); manifest=AndroidManifest.xml ;;
   --permission-only) modes=(trusted); manifest=PermissionManifest.xml ;;
-  --functional-preview) modes=(trusted); manifest=AndroidManifest.xml ;;
-  *) echo "Expected --permission-only, --functional-preview or no option" >&2; exit 2 ;;
+  --functional-preview|--near-expiry) modes=(trusted); manifest=AndroidManifest.xml ;;
+  *) echo "Expected --permission-only, --functional-preview, --near-expiry or no option" >&2; exit 2 ;;
 esac
 mkdir -p "$1"; out="$(realpath "$1")"
 tmp="$(mktemp -d)"
@@ -16,7 +16,14 @@ t="$ANDROID_SDK_ROOT/build-tools/34.0.0"
 api="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
 src=tests/work-apk/xdrip-provider
 mkdir -p "$tmp/classes" "$tmp/dex"
-"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" "$src/DisplayProvider.java"
+provider="$src/DisplayProvider.java"
+if [[ "${2:-}" == --near-expiry ]]; then
+  # Only the disposable simulator changes its synthetic timestamp.
+  sed 's/System.currentTimeMillis()-1000L/System.currentTimeMillis()-590000L/' "$provider" >"$tmp/DisplayProvider.java"
+  grep -q 'System.currentTimeMillis()-590000L' "$tmp/DisplayProvider.java"
+  provider="$tmp/DisplayProvider.java"
+fi
+"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" "$provider"
 "$JAVA_HOME/bin/jar" cf "$tmp/sim.jar" -C "$tmp/classes" .
 "$t/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/sim.jar"
 "$t/aapt2" link -I "$api" --manifest "$src/$manifest" --version-code 1 --version-name 0.1-sim -o "$tmp/unsigned.apk"
@@ -36,7 +43,7 @@ pin="$(cert "$out/sim-trusted.apk")"
 if [[ ${#modes[@]} == 2 ]]; then
   [[ "$pin" != "$(cert "$out/sim-foreign.apk")" ]]
 fi
-if [[ "${2:-}" == --functional-preview ]]; then
+if [[ "${2:-}" == --functional-preview || "${2:-}" == --near-expiry ]]; then
   WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 bash tests/work-apk/build-entry-probe.sh "$out" functional
 else
   WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 bash tests/work-apk/build-probe.sh "$out"

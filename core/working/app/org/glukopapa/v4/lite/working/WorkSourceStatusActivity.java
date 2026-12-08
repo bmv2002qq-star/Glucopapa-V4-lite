@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -12,6 +13,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.concurrent.RejectedExecutionException;
@@ -28,6 +30,7 @@ public final class WorkSourceStatusActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new SynchronousQueue<>());
     private static final long RECENT_STATUS_MS=20_000;
+    private static final Duration SOURCE_MAX_AGE=Duration.ofMinutes(10);
     private static final String EXPIRED="Проверка устарела. Проверьте источник снова.";
     private static final String INITIAL="Проверка ещё не выполнена.";
     private boolean visible;
@@ -91,31 +94,39 @@ public final class WorkSourceStatusActivity extends Activity {
         main.postDelayed(deadline,5_000);
         try {
             worker.execute(()->{
-                var state=DisplaySourceStatus.State.UNAVAILABLE;
+                var status=new DisplaySourceStatus.Status(DisplaySourceStatus.State.UNAVAILABLE,null);
                 String display=null;
                 try{
                     var clock=Clock.systemUTC();
-                    var age=Duration.ofMinutes(10);
                     var intake=new CgmIntake(Duration.ZERO);
                     if(show){
-                        var snapshot=AndroidDisplayStatus.preview(getApplicationContext(),signal,"local-owner",pin,clock,age,intake);
+                        var snapshot=AndroidDisplayStatus.preview(getApplicationContext(),signal,"local-owner",pin,clock,SOURCE_MAX_AGE,intake);
                         if(snapshot.displayMgDl()!=null){
                             var time=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(ZoneId.systemDefault());
                             display="xDrip: "+snapshot.displayMgDl().stripTrailingZeros().toPlainString()
                                 +" mg/dL · "+time.format(snapshot.status().measuredAt())+"\nТолько просмотр. Не для расчёта доз.";
                         }
-                        state=snapshot.status().state();
+                        status=snapshot.status();
                     }else{
-                        state=AndroidDisplayStatus.check(getApplicationContext(),signal,"local-owner",pin,clock,age,intake).state();
+                        status=AndroidDisplayStatus.check(getApplicationContext(),signal,"local-owner",pin,clock,SOURCE_MAX_AGE,intake);
                     }
                 }catch(RuntimeException ignored){}
-                final var checked=state;
+                final var checked=status;
+                final long observedElapsed=SystemClock.elapsedRealtime();
+                final long initialBudget=checked.state()==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY
+                    ?WorkSourcePreviewAge.remainingMillis(checked.measuredAt(),Instant.now(),SOURCE_MAX_AGE,RECENT_STATUS_MS):0;
                 final var previewText=display;
                 main.post(()->{
                     if(!visible || current!=signal || isFinishing())return;
-                    finish(signal);result.setText(previewText==null?message(checked):previewText);
-                    if(checked==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY)
-                        main.postDelayed(expireRecent,RECENT_STATUS_MS);
+                    finish(signal);
+                    long ttl=0;
+                    if(checked.state()==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY){
+                        ttl=WorkSourcePreviewAge.remainingAtHandoff(checked.measuredAt(),Instant.now(),SOURCE_MAX_AGE,
+                            RECENT_STATUS_MS,initialBudget,observedElapsed,SystemClock.elapsedRealtime());
+                        if(ttl<=0){result.setText(EXPIRED);return;}
+                    }
+                    result.setText(previewText==null?message(checked.state()):previewText);
+                    if(ttl>0)main.postDelayed(expireRecent,ttl);
                 });
             });
         }catch(RejectedExecutionException busy){finish(signal);result.setText("Предыдущий запрос ещё завершается.");}
