@@ -22,6 +22,9 @@ cut(){ sed -n 's/^INSTRUMENTATION_RESULT: cut=//p' "$1" | tr -d '\r'; }
 uid(){ sed -n 's/^INSTRUMENTATION_RESULT: clientUid=//p' "$1" | tr -d '\r'; }
 guard seedModelInput
 guard enableModelInput
+client m04 rows-off rows-off;client m05 rows-off rows-off
+guard enableModelRows
+client m04 rows-before rows-before;client m05 rows-before rows-before
 client m04 before before;client m05 before before
 old="$(cut artifacts/evidence/m04-before.txt)"
 test -n "$old" && test "$old" = "$(cut artifacts/evidence/m05-before.txt)"
@@ -34,8 +37,11 @@ client m04 stale stale;client m05 stale stale
 test "$(cut artifacts/evidence/m04-stale.txt)" = STALE_DENIED
 test "$(cut artifacts/evidence/m05-stale.txt)" = STALE_DENIED
 client m04 after after;client m05 after after
+client m04 rows-stale rows-stale;client m05 rows-stale rows-stale
+client m04 rows-mismatch rows-mismatch;client m05 rows-mismatch rows-mismatch
+client m04 rows-after rows-after;client m05 rows-after rows-after
 next="$(cut artifacts/evidence/m04-after.txt)"
 test -n "$next" && test "$next" = "$(cut artifacts/evidence/m05-after.txt)" && test "$old" != "$next"
 guard cleanup
 adb shell "run-as $CORE sh -c 'test ! -e databases/g0_typed_fixture.db'"
-printf 'PASS two Android client UIDs, matching TEST cut before and after restore; old epoch rejected; metadata UNKNOWN, no numerical output\n'
+printf 'PASS role-scoped synthetic TEST rows before and after restore; default-off, mismatched revision and old epoch denied; coverage UNPROVEN, no numerical result\n'

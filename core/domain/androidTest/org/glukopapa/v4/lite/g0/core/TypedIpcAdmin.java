@@ -86,6 +86,10 @@ final class TypedIpcAdmin {
                         }finally{backup.cleanup();}
                     }catch(java.io.IOException e){throw new IllegalStateException(e);}
                     return "model fixture restored";
+                case "enableModelRows":
+                    if(!prefs.edit().putBoolean(ModelInputProvider.ROWS_GATE,true).commit())
+                        throw new IllegalStateException("Fixture rows gate");
+                    return mode;
                 case "enableModelInput":
                 case "disableModelInput":
                     if(!prefs.edit().putBoolean("M04_INPUT",mode.equals("enableModelInput")).putBoolean("M05_INPUT",mode.equals("enableModelInput")).commit())throw new IllegalStateException("Model input gate");

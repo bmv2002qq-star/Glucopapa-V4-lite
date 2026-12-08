@@ -8,10 +8,11 @@ import java.time.*;
 import java.util.*;
 import org.glukopapa.v4.lite.contract.ResultStamp;
 import org.glukopapa.v4.lite.contract.Probe;
-/** Debug-only, least privilege, metadata-only snapshot. No clinical values or result publishing. */
+/** Debug-only, least privilege TEST inventory; staged synthetic amounts are separate, never model results. */
 public final class ModelInputProvider extends ContentProvider {
     static final String PERMISSION="org.glukopapa.v4.lite.g0.core.READ_TEST_MODEL_INPUT";
     static final String PROFILE="synthetic-p1";
+    static final String ROWS_GATE="MODEL_TEST_ROWS";
     @Override public boolean onCreate(){return true;}
     private static ResultStamp.Model caller(Context c){
         c.enforceCallingPermission(PERMISSION,"Model input permission denied");
@@ -53,9 +54,12 @@ public final class ModelInputProvider extends ContentProvider {
                 return SettingsMetadata.read(c);
             }
             boolean current="inventory-current-v1".equals(method);
-            if((!current&&!"inventory-v1".equals(method))||arg!=null||extras==null||
-               !extras.keySet().equals(current?Set.of("start","end"):Set.of("epoch","start","end")))return status("INVALID_INPUT");
+            boolean rows="fixture-rows-v1".equals(method);
+            if((!rows&&!current&&!"inventory-v1".equals(method))||arg!=null||extras==null||
+               !extras.keySet().equals(current?Set.of("start","end"):rows?Set.of("epoch","revision","settingsVersion","start","end"):
+                    Set.of("epoch","start","end")))return status("INVALID_INPUT");
             if(!c.getSharedPreferences(TypedFixtureProvider.PREFS,0).getBoolean(model==ResultStamp.Model.COB?"M04_INPUT":"M05_INPUT",false))return status("DISABLED");
+            if(rows&&!c.getSharedPreferences(TypedFixtureProvider.PREFS,0).getBoolean(ROWS_GATE,false))return status("DISABLED");
             if(!c.getDatabasePath(TypedFixtureStore.DB).isFile())return status("NOT_AVAILABLE");
             final long epoch;final Instant start,end,now=Instant.now();
             try{
@@ -65,12 +69,16 @@ public final class ModelInputProvider extends ContentProvider {
                     if(!(e instanceof Long n)||n<0||n>9007199254740991L)throw new IllegalArgumentException("Epoch");
                     epoch=n;
                 }
+                if(rows&&(!(extras.get("revision") instanceof Long rev)||rev<1||rev>9007199254740991L||
+                   !(extras.get("settingsVersion") instanceof Long ver)||ver<1||ver>9007199254740991L))
+                    throw new IllegalArgumentException("Fixture revision");
                 start=instant(extras,"start");end=instant(extras,"end");
                 if(!start.isBefore(end)||end.isAfter(now)||Duration.between(start,end).compareTo(Duration.ofDays(7))>0)throw new IllegalArgumentException("Period");
             }catch(RuntimeException e){return status("INVALID_INPUT");}
             try(var store=new TypedFixtureStore(c)){
                 // Registry lock also serializes fixture restore; stale explicit epochs remain rejected.
                 long actualEpoch=current?TypedFixtureStore.state(store.getReadableDatabase())[1]:epoch;
+                if(rows)return fixturePacket(store,model,actualEpoch,start,end,now,extras);
                 var input=ModelInputFixture.read(store,model,PROFILE,actualEpoch,start,end,now);
                 // Bounded metadata only; no payloads, medication, glucose, numeric settings or results.
                 Bundle out=status("UNKNOWN");out.putString("scope","TEST");out.putString("model",model.name());
@@ -82,6 +90,28 @@ public final class ModelInputProvider extends ContentProvider {
             }catch(UnifiedFixture.EpochChanged e){return status("UNKNOWN_OUTCOME");}
             catch(RuntimeException e){return status("NOT_AVAILABLE");}
         }
+    }
+    private static Bundle fixturePacket(TypedFixtureStore store,ResultStamp.Model model,long epoch,
+                                        Instant start,Instant end,Instant now,Bundle expected){
+        var p=ModelInputFixture.fixtureRows(store,model,PROFILE,epoch,start,end,now);var m=p.metadata();
+        if(m.revision()!=expected.getLong("revision")||m.settingsVersion()!=expected.getLong("settingsVersion"))
+            return status("SNAPSHOT_MISMATCH");
+        if(p.rows().isEmpty())return status("NOT_AVAILABLE");
+        Bundle out=status("FIXTURE_ROWS_ONLY");
+        out.putString("scope","TEST");out.putString("model",model.name());out.putString("profile",m.profile());
+        out.putLong("epoch",m.epoch());out.putLong("revision",m.revision());out.putLong("settingsVersion",m.settingsVersion());
+        out.putString("start",m.start().toString());out.putString("end",m.end().toString());
+        out.putString("coverage","UNPROVEN");
+        var rows=new java.util.ArrayList<Bundle>();
+        for(var row:p.rows()){
+            var item=new Bundle();
+            item.putString("id",row.id());item.putLong("version",row.version());item.putLong("revision",row.revision());
+            item.putString("occurred",row.occurred().toString());item.putString("confirmed",row.confirmed().toString());
+            item.putString("quantity",row.quantity());item.putString("unit",row.unit());
+            rows.add(item);
+        }
+        out.putParcelableArrayList("rows",rows);
+        return out;
     }
     @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){throw new UnsupportedOperationException();}
     @Override public String getType(Uri u){return null;}

@@ -12,7 +12,16 @@ final class ModelInputFixture {
     record Entry(String factId,long version,long revision,Instant occurred,String payloadDigest){}
     record Input(ResultStamp.Model model,String profile,long epoch,long revision,long settingsVersion,
                  Instant start,Instant end,List<Entry> available,List<Reason> reasons,ResultStamp.Status status){}
+    record FixtureRow(String id,long version,long revision,Instant occurred,Instant confirmed,String quantity,String unit){}
+    record Packet(Input metadata,List<FixtureRow> rows){}
     static Input read(TypedFixtureStore store,ResultStamp.Model model,String profile,long epoch,Instant start,Instant end,Instant now){
+        return collect(store,model,profile,epoch,start,end,now,false).metadata();
+    }
+    static Packet fixtureRows(TypedFixtureStore store,ResultStamp.Model model,String profile,long epoch,Instant start,Instant end,Instant now){
+        return collect(store,model,profile,epoch,start,end,now,true);
+    }
+    private static Packet collect(TypedFixtureStore store,ResultStamp.Model model,String profile,long epoch,
+                                  Instant start,Instant end,Instant now,boolean fixtureRows){
         Objects.requireNonNull(model);Objects.requireNonNull(start);Objects.requireNonNull(end);Objects.requireNonNull(now);
         if(model==ResultStamp.Model.CALC||!start.isBefore(end)||end.isAfter(now))
             throw new IllegalArgumentException("Unsupported input scope or period");
@@ -28,6 +37,7 @@ final class ModelInputFixture {
             // A clock rollback or future confirmation invalidates the current head for the query.
             boolean future=settings.effective()!=null&&settings.effective().confirmedAt().isAfter(now);
             var rows=new ArrayList<Entry>();
+            var payload=new ArrayList<FixtureRow>();
             boolean missing=false;
             for(var fact:current.facts()){
                 if(fact.confirmed().isAfter(now)){
@@ -36,14 +46,20 @@ final class ModelInputFixture {
                 }
                 if(fact.state()!=State.CONFIRMED||fact.occurred().isBefore(start)||!fact.occurred().isBefore(end))continue;
                 String digest;
+                java.math.BigDecimal amount=null;String unit=null;
                 if(model==ResultStamp.Model.COB&&fact.kind()==Kind.MEAL&&fact.payload() instanceof Meal m){
-                    if(m.payload().totals().carbsG()==null)missing=true;
+                    amount=m.payload().totals().carbsG();unit="fixture-g";
+                    if(amount==null)missing=true;
                     digest=FactCodec.mealDigest(m.payload(),fact.occurred());
                 }else if(model==ResultStamp.Model.IOB&&fact.kind()==Kind.INJECTION&&fact.payload() instanceof Injection i){
                     if(i.payload().insulinClass()!=FactCodec.InsulinClass.RAPID)continue;
+                    amount=i.payload().recordedUnits();unit="fixture-q";
                     digest=FactCodec.injectionDigest(i.payload(),fact.occurred());
                 }else continue;
                 rows.add(new Entry(fact.id(),fact.version(),fact.revision(),fact.occurred(),digest));
+                if(fixtureRows&&amount!=null&&payload.size()<33)
+                    payload.add(new FixtureRow(fact.id(),fact.version(),fact.revision(),fact.occurred(),fact.confirmed(),
+                        amount.stripTrailingZeros().toPlainString(),unit));
             }
             if(missing)reasons.add(Reason.UNKNOWN_NUTRIENT);
             if(future){
@@ -53,7 +69,8 @@ final class ModelInputFixture {
             }
             rows.sort(Comparator.comparing(Entry::occurred).thenComparing(Entry::factId));
             var input=new Input(model,profile,epoch,current.revision(),version,start,end,List.copyOf(rows),List.copyOf(reasons),ResultStamp.Status.UNKNOWN);
-            db.setTransactionSuccessful();return input;
+            if(!fixtureRows||missing||future||rows.size()!=payload.size()||payload.size()>32)payload.clear();
+            db.setTransactionSuccessful();return new Packet(input,List.copyOf(payload));
         }finally{db.endTransaction();}
     }
 }

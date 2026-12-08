@@ -14,10 +14,47 @@ public final class ModelCutProof {
         "settingsVersion","start","end","reasons","availableCount");
     private static final String START="2026-01-01T00:00:00Z",END="2026-01-01T00:01:00Z";
     private ModelCutProof(){}
+    private static Bundle rows(Context target,String model,String mode){
+        boolean after=mode.equals("rows-after")||mode.equals("rows-mismatch");
+        long epoch=after?1:0,revision=mode.equals("rows-after")?4:3;
+        var q=request(epoch);q.putLong("revision",revision);q.putLong("settingsVersion",1);
+        var b=target.getContentResolver().call(PORT,"fixture-rows-v1",null,q);
+        var result=new Bundle();
+        String denial=switch(mode){
+            case "rows-off" -> "DISABLED";
+            case "rows-stale" -> "UNKNOWN_OUTCOME";
+            case "rows-mismatch" -> "SNAPSHOT_MISMATCH";
+            case "rows-before","rows-after" -> null;
+            default -> throw new IllegalArgumentException("Proof mode");
+        };
+        if(denial!=null){
+            if(b==null||!b.keySet().equals(Set.of("status"))||!denial.equals(b.getString("status")))
+                throw new IllegalStateException("Fixture rows leaked in "+mode+": "+b);
+            result.putString("rowsProof",denial);return result;
+        }
+        if(b==null|| !b.keySet().equals(Set.of("status","scope","model","profile","epoch","revision","settingsVersion",
+            "start","end","coverage","rows"))||!"FIXTURE_ROWS_ONLY".equals(b.getString("status"))||
+            !"TEST".equals(b.getString("scope"))||!"UNPROVEN".equals(b.getString("coverage"))||
+            !model.equals(b.getString("model"))||!"synthetic-p1".equals(b.getString("profile"))||
+            b.getLong("epoch",-1)!=epoch||b.getLong("revision",-1)!=revision||b.getLong("settingsVersion",-1)!=1||
+            !START.equals(b.getString("start"))||!END.equals(b.getString("end")))
+            throw new IllegalStateException("Fixture packet "+b);
+        var list=b.getParcelableArrayList("rows",Bundle.class);
+        if(list==null||list.size()!=1)throw new IllegalStateException("Unexpected number of synthetic rows");
+        var row=list.get(0);var cob="COB".equals(model);
+        if(!row.keySet().equals(Set.of("id","version","revision","occurred","confirmed","quantity","unit"))||
+            row.getString("id")==null||row.getLong("version",0)<1||row.getLong("revision",0)<1||
+            row.getString("occurred")==null||row.getString("confirmed")==null||
+            !(cob?"fixture-g":"fixture-q").equals(row.getString("unit"))||
+            !(cob?"0.123456789":"1").equals(row.getString("quantity")))throw new IllegalStateException("Role/status mismatch");
+        result.putString("rowsProof",model+"|"+epoch+"|"+revision+"|UNPROVEN");
+        return result;
+    }
     private static Bundle request(long epoch){
         var b=new Bundle();b.putLong("epoch",epoch);b.putString("start",START);b.putString("end",END);return b;
     }
     public static Bundle run(Context target,String model,String mode){
+        if(mode.startsWith("rows-"))return rows(target,model,mode);
         var resolver=target.getContentResolver();
         var result=new Bundle();
         if("stale".equals(mode)){
