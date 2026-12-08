@@ -5,6 +5,7 @@ on:
     paths:
       - 'tests/work-apk/xdrip-functional-preview-probe.py'
       - '.github/workflows/v4-work-xdrip-functional-preview.yml'
+      - 'core/working/res/xml/local_xdrip_network.xml'
 
 permissions:
   contents: read
