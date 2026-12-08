@@ -14,7 +14,9 @@ permissions:
 
 jobs:
   diagnostic:
-    if: github.ref != 'refs/heads/integration/v4-lite' || startsWith(github.event.head_commit.message, 'test: require exact xDrip release name')
+    if: >-
+      github.ref != 'refs/heads/integration/v4-lite' ||
+      startsWith(github.event.head_commit.message, 'test: require exact xDrip release name')
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     steps:
