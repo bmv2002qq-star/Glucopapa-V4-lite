@@ -1149,3 +1149,8 @@
 - WORK-162 `d218d07979f3c0d5fcd4eef8278edb08b5b2d51d`: append another versioned catalog portion to the prepared recorded meal, explicit actual quantity in the declared g/ml unit, other rows frozen, max eight, stale/canceled dialog does not mutate, no recording until one CORE approval. CORE locally permits correction of one manual unknown-nutrition row with multiple frozen catalog portions; no catalog row fields can change. Exact transaction predicate 37 focused checks, normal/functional APK SDK build and probe AST PASS. Focused Android16 workflow-only `f401acac59120b50751a25e200f6e97b1660e280` verifies one receipt, unchanged catalog values and one manual amendment. No dosing and no change to delivered WORK-159; 31/80.
 
 - WORK-161 M02 Android16 PASS exact `94892a88632df51a8a7924739b14c4f41f517708`, run 47950772519 / job 147087962946 / evidence 16119625411. Local mixed meal readback retains both exact amounts/units and original timestamp after process restart; close removes readback and journal stays empty without CORE confirmation. Together with already verified M03, no repeat. 31/80; WORK-162 is separate and pending Android.
+
+### WORK-162 — Android 16: подтверждение нескольких каталожных порций
+- Точный исходный коммит d218d07979f3c0d5fcd4eef8278edb08b5b2d51d; проверенный CI-коммит f401acac59120b50751a25e200f6e97b1660e280, run 47951325443, job 147089861899, evidence 16119866703: PASS.
+- Две каталожные порции и одна ручная дали одну подтверждённую запись. После исправления ручной порции исходная квитанция, количество строк и обе каталожные порции сохранились. Изменение каталожной порции заблокировано. Проверка на эмуляторе, не клиническая валидация.
+- Формальный итог 31/80 без изменения.
