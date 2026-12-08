@@ -76,6 +76,15 @@ public final class WorkSourceStatusActivity extends Activity {
     private Button preview;
     private Button versionOnly;
     private Button legacy;
+    private Button legacyAuto;
+    private boolean legacyPolling;
+    private final Runnable legacyTick=new Runnable(){
+        @Override public void run(){
+            if(!legacyPolling || !visible || !hasWindowFocus() || isFinishing() || isDestroyed())return;
+            if(current==null)beginLegacy(true);
+            main.postDelayed(this,15_000);
+        }
+    };
     private Button viewZone;
     private record TimeView(long revision,boolean utc){}
     private static final Object VIEW_ZONE_LOCK=new Object();
@@ -172,7 +181,9 @@ public final class WorkSourceStatusActivity extends Activity {
         }
         if(functional && WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready()){
             legacy=new Button(this);legacy.setText("Проверить веб-службу xDrip (V1/V2)");
-            legacy.setOnClickListener(v->beginLegacy());panel.addView(legacy);
+            legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
+            legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
+            legacyAuto.setOnClickListener(v->toggleLegacy());panel.addView(legacyAuto);
         }
         result=new TextView(this);result.setText(INITIAL);
         result.setSaveEnabled(false);
@@ -214,13 +225,16 @@ public final class WorkSourceStatusActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
         // The notification shade can cover the screen without pausing the Activity.
-        if(!focused && hidesWhenCovered() && result!=null)forgetResult();
+        if(!focused && result!=null){
+            if(legacyPolling){stopLegacy();forgetResult();}
+            else if(hidesWhenCovered())forgetResult();
+        }
     }
     private boolean hidesWhenCovered(){
         return WorkLedgerMode.functional() && !WorkXdripPin.SHA.isEmpty();
     }
     private void clearVisibleResult(){
-        visible=false;forgetResult();
+        visible=false;stopLegacy();forgetResult();
     }
     private void forgetResult(){
         main.removeCallbacks(expireRecent);
@@ -251,7 +265,20 @@ public final class WorkSourceStatusActivity extends Activity {
         }
     }
 
-    private void beginLegacy(){
+    private void toggleLegacy(){
+        if(legacyPolling){stopLegacy();forgetResult();setButtons(true);return;}
+        if(!visible || !hasWindowFocus() || current!=null || !new WorkingOwnerState(this).ready())return;
+        legacyPolling=true;legacyAuto.setText("Остановить просмотр V2");
+        legacyTick.run();
+    }
+
+    private void stopLegacy(){
+        if(!legacyPolling)return;
+        legacyPolling=false;main.removeCallbacks(legacyTick);
+        legacyAuto.setText("Включить просмотр как в V2");setButtons(current==null);
+    }
+
+    private void beginLegacy(boolean auto){
         if(!visible || !hasWindowFocus() || current!=null || legacy==null
                 || !WorkLedgerMode.canStart(this) || !(new WorkingOwnerState(this)).ready()
                 || isFinishing() || isDestroyed())return;
@@ -259,10 +286,11 @@ public final class WorkSourceStatusActivity extends Activity {
         var sign=new CancellationSignal();current=sign;setButtons(false);
         result.setText("Проверяю локальную веб-службу…");
         deadline=()->{if(current==sign){cancel(sign);result.setText("Веб-служба не ответила вовремя.");}};
-        main.postDelayed(deadline,5_000);
+        main.postDelayed(deadline,auto?9_000:5_000);
         try{
             worker.execute(()->{
                 String status;
+                Instant measuredAt=null;
                 try{
                     var requested=Instant.now();
                     var batch=XdripHttpReader.readLatestV2("local-owner",requested,new CgmIntake(Duration.ofSeconds(5)));
@@ -278,17 +306,39 @@ public final class WorkSourceStatusActivity extends Activity {
                         }else if(Duration.between(measured,received).compareTo(Duration.ofMinutes(15))>0){
                             status="Локальная веб-служба вернула старую запись. Источник не подтверждён.";
                         }else{
-                            status="Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.";
+                            measuredAt=measured;
+                            if(auto){
+                                var timestamp=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
+                                status="Веб-служба: "+reading.raw().value().toPlainString()+" mg/dL · "+timestamp.format(measured)
+                                    +"\nИсточник не подтверждён. Только просмотр, без записи или расчёта доз.";
+                            }else status="Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.";
                         }
                     }
                 }catch(IOException|RuntimeException failed){status="Локальная веб-служба недоступна или ответ отклонён.";}
+                // V2 tried its normal provider if the web feed was absent, unusable or stale.
+                // V4 keeps the existing stricter APK-identity requirement for the fallback.
+                if(auto && measuredAt==null && !WorkXdripPin.APK_SHA.isEmpty() && !sign.isCanceled()){
+                    try{
+                        var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
+                            WorkXdripPin.SHA,WorkXdripPin.VERSION,WorkXdripPin.VERSION_NAME);
+                        var fb=AndroidDisplayStatus.check(getApplicationContext(),sign,"local-owner",pin,
+                            WorkXdripPin.APK_SHA,Clock.systemUTC(),SOURCE_MAX_AGE,new CgmIntake(Duration.ZERO));
+                        status+="\nЗапасной ContentProvider: "+message(fb.state());
+                    }catch(RuntimeException denied){status+="\nЗапасной ContentProvider недоступен.";}
+                }
                 String shown=status;
+                Instant measured=measuredAt;
                 main.post(()->{
                     if(current!=sign || !visible || isFinishing() || isDestroyed())return;
                     finish(sign);
-                    if(!hasWindowFocus() || !new WorkingOwnerState(this).ready())return;
-                    result.setText(shown);
-                    main.postDelayed(expireRecent,RECENT_STATUS_MS);
+                    if(!hasWindowFocus() || auto&&!legacyPolling || !new WorkingOwnerState(this).ready())return;
+                    if(auto && measured!=null){
+                        long ttl=WorkSourcePreviewAge.remainingMillis(measured,Instant.now(),Duration.ofMinutes(15),RECENT_STATUS_MS);
+                        if(ttl<=0){result.setText(EXPIRED);return;}
+                        result.setText(shown);main.postDelayed(expireRecent,ttl);
+                    }else{
+                        result.setText(shown);main.postDelayed(expireRecent,RECENT_STATUS_MS);
+                    }
                 });
             });
         }catch(RejectedExecutionException busy){
@@ -359,9 +409,10 @@ public final class WorkSourceStatusActivity extends Activity {
         current=null;main.removeCallbacks(deadline);deadline=null;setButtons(true);
     }
     private void setButtons(boolean enabled){
-        check.setEnabled(enabled);
-        if(preview!=null)preview.setEnabled(enabled);
-        if(legacy!=null)legacy.setEnabled(enabled);
+        check.setEnabled(enabled&&!legacyPolling);
+        if(preview!=null)preview.setEnabled(enabled&&!legacyPolling);
+        if(legacy!=null)legacy.setEnabled(enabled&&!legacyPolling);
+        if(versionOnly!=null)versionOnly.setEnabled(enabled&&!legacyPolling);
     }
     private void cancel(CancellationSignal signal){
         finish(signal);

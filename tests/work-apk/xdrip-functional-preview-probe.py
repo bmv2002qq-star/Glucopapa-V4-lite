@@ -251,7 +251,17 @@ def check_legacy_sgv(adb):
                 raise AssertionError("Unexpected request, retry, or redirect")
             if "121 mg/dL" in adb("shell","cat",u.DUMP):
                 raise AssertionError("Unverified loopback value leaked to the screen")
-            print("PASS CORE reads V1/V2 local SGV for status only; fresh, stale, empty, conflicting/future time, redirect",flush=True)
+            state["mode"]="fresh"
+            before=len(requests)
+            u.click(u.CORE,"Включить просмотр как в V2")
+            expect_rows=time.monotonic()+10
+            while len(requests)<before+1 and time.monotonic()<expect_rows: time.sleep(.1)
+            if len(requests)!=before+1 or requests[-1]!="/sgv.json?count=1":
+                raise AssertionError("V2 viewing did not start with the local Web Service")
+            u.node(u.CORE,"Источник не подтверждён. Только просмотр, без записи или расчёта доз.",True)
+            u.click(u.CORE,"Остановить просмотр V2")
+            u.node(u.CORE,"Проверка ещё не выполнена.")
+            print("PASS CORE reads V1/V2 local SGV; fresh, stale, empty, conflicting/future time, redirect and opt-in V2 viewing",flush=True)
         finally:
             adb("reverse","--remove","tcp:17580",check=False)
             server.shutdown()
