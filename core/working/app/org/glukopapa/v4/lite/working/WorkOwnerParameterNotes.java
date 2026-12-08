@@ -24,6 +24,13 @@ final class WorkOwnerParameterNotes {
     private final AtomicFile file;
     private record Values(String target,String carbRatio,String sensitivity){}
     private record Snapshot(long epoch,long revision,long savedAt,Values values){}
+    /** Owner-local accounting only; never carries CGM, an inference, or an IPC grant. */
+    private record AccountingCut(Snapshot notes,long factRevision,long correctionSequence){
+        String caption(){
+            return "Срез учёта: факты "+factRevision+" · поправки "+correctionSequence
+                +" · настройки "+notes.revision()+". CGM в этот срез не входит.";
+        }
+    }
     private static final Values EMPTY=new Values("","","");
 
     private WorkOwnerParameterNotes(Context context){
@@ -63,6 +70,24 @@ final class WorkOwnerParameterNotes {
             return head.epoch();
         }
     }
+    private AccountingCut readAccountingCut(Activity activity)throws IOException{
+        // Holding the notes lock through the ledger read rules out a mixed fact/settings cut.
+        // The journal reader pins facts and corrections in one SQLite transaction.
+        synchronized(LOCK){
+            var owner=new WorkingOwnerState(activity);
+            if(!WorkLedgerMode.functional()||!WorkLedgerMode.canStart(activity)||!owner.ready())
+                throw new IOException("Owner profile unavailable");
+            try(var ledger=new CoreFactLedger(activity)){
+                var initial=ledger.head(WorkingOwnerState.PROFILE);
+                if(initial==null)throw new IOException("Owner profile unavailable");
+                var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,initial.epoch());
+                var notes=load(initial.epoch());
+                var head=WorkLedgerMode.reader(ledger,()->owner.ready()?WorkingOwnerState.PROFILE:null).changeHead(scope);
+                if(head==null||!owner.ready())throw new IOException("Accounting cut unavailable");
+                return new AccountingCut(notes,head.revision(),head.correctionSequence());
+            }
+        }
+    }
     private Snapshot save(Activity activity,Snapshot shown,Values values)throws IOException{
         synchronized(LOCK){
             long epoch=activeEpoch(activity);
@@ -98,16 +123,18 @@ final class WorkOwnerParameterNotes {
     static void open(Activity activity){
         if(!activity.hasWindowFocus())return;
         var notes=new WorkOwnerParameterNotes(activity);
-        final Snapshot snapshot;
-        try{synchronized(LOCK){snapshot=notes.load(activeEpoch(activity));}}
+        final AccountingCut cut;
+        try{cut=notes.readAccountingCut(activity);}
         catch(RuntimeException|IOException unavailable){
             new AlertDialog.Builder(activity).setMessage("Ручная запись недоступна. Существующие данные не изменены.")
                 .setPositiveButton("Закрыть",null).show();return;
         }
+        var snapshot=cut.notes();
         var panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(32,8,32,8);
         var status=new TextView(activity);
         status.setText("Ревизия "+snapshot.revision()+". Только запись. Расчёты не используют эти данные.");
         panel.addView(status);
+        var accounting=new TextView(activity);accounting.setText(cut.caption());panel.addView(accounting);
         var target=field(activity,panel,"Цель, ммоль/л",snapshot.values().target());
         var ratio=field(activity,panel,"УК, г/ЕД",snapshot.values().carbRatio());
         var sensitivity=field(activity,panel,"ФЧИ, ммоль/л/ЕД",snapshot.values().sensitivity());
@@ -122,6 +149,7 @@ final class WorkOwnerParameterNotes {
                     var next=notes.save(activity,snapshot,new Values(decimal(target.getText().toString()),
                         decimal(ratio.getText().toString()),decimal(sensitivity.getText().toString())));
                     status.setText("Ревизия "+next.revision()+". Сохранено как запись, без расчётов.");
+                    accounting.setText("Срез изменился. Откройте экран снова для проверки версий.");
                     save.setEnabled(false);target.setEnabled(false);ratio.setEnabled(false);sensitivity.setEnabled(false);
                 }catch(IllegalArgumentException invalid){
                     status.setText("Проверьте запись: пусто или положительное десятичное число.");

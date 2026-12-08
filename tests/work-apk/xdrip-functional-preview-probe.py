@@ -212,6 +212,7 @@ def check_owner_notes(adb):
     u.click(u.CORE,"Создать локальный профиль")
     u.click(u.CORE,"Ручные настройки")
     u.node(u.CORE,"Ревизия 0. Только запись. Расчёты не используют эти данные.")
+    u.node(u.CORE,"Срез учёта: факты 0 · поправки 0 · настройки 0. CGM в этот срез не входит.")
     raw=u.node(u.CORE,label).get("text","")
     if raw not in ("",label):
         raise AssertionError("Unexpected default in manual note")
@@ -220,15 +221,17 @@ def check_owner_notes(adb):
     adb("shell","input","keyevent","KEYCODE_BACK")
     u.click(u.CORE,"Сохранить")
     u.node(u.CORE,"Ревизия 1. Сохранено как запись, без расчётов.")
+    u.node(u.CORE,"Срез изменился. Откройте экран снова для проверки версий.")
     adb("shell","am","force-stop",u.CORE)
     u.launch(u.CORE_ACTIVITY)
     u.click(u.CORE,"Ручные настройки")
     u.node(u.CORE,"Ревизия 1. Только запись. Расчёты не используют эти данные.")
+    u.node(u.CORE,"Срез учёта: факты 0 · поправки 0 · настройки 1. CGM в этот срез не входит.")
     if u.node(u.CORE,label).get("text")!="1.25":
         raise AssertionError("Fixture note was not restored exactly")
     if u.node(u.CORE,"Цель, ммоль/л").get("text","") not in ("","Цель, ммоль/л"):
         raise AssertionError("An unspecified field was filled")
-    print("PASS owner note persists across CORE restart, blank stays unset and no calculation runs",flush=True)
+    print("PASS CORE shows exact accounting versions, invalidates the captured cut after a note change, and reopens notes without CGM or calculation",flush=True)
 
 
 def readonly_module_picker(adb,out,update=False):
