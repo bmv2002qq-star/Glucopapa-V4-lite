@@ -1154,3 +1154,6 @@
 - Точный исходный коммит d218d07979f3c0d5fcd4eef8278edb08b5b2d51d; проверенный CI-коммит f401acac59120b50751a25e200f6e97b1660e280, run 47951325443, job 147089861899, evidence 16119866703: PASS.
 - Две каталожные порции и одна ручная дали одну подтверждённую запись. После исправления ручной порции исходная квитанция, количество строк и обе каталожные порции сохранились. Изменение каталожной порции заблокировано. Проверка на эмуляторе, не клиническая валидация.
 - Формальный итог 31/80 без изменения.
+
+- WORK-163: clean API 36 kit from exact `509b86afd9ca4eba70115d3bfceea0f1b911235b`, run 47955060133. Bundles tested improvements WORK-160–162; no code from WORK-164. Separate named packaging check, no broad regression or clinical functionality.
+- WORK-164: `dab49d50b0f48cd9fefa3670e4ae238b713e14a9`, tree `095aabdc5d2d9d814463e25a93ca12c40bffb85a`; add an owner-confirmed void for a single-row original meal, functional Android 16 CORE only. Unchanged guarded writer excludes linked entries, keeps original and receipt, and filters void in the active journal. No injection void, receipt, migration, or formula change. Local ordinary and functional SDK build, Python AST and YAML/Bash PASS. Narrow confirmation/cancel/link/persistence proof CI commit `4e6a4796bd9d5cf1f545295fed559775d51986d7`, Android 16 run 47955407246; pending. 31/80 unchanged.
