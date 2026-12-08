@@ -40,11 +40,13 @@ final class WorkingCgmHistoryView extends View {
             case LOCAL_ROWS -> {
                 graph=result.graph().orElseThrow();start=from;end=until;
                 var recent=graph.latest();
-                var stale=recent!=null&&recent.freshness()==CgmIntake.Freshness.STALE
-                    ? " Последнее показание устарело." : "";
+                String latestStatus=recent==null ? " Последняя запись недоступна."
+                    : recent.quality()!=CgmIntake.Quality.VALID || recent.mmolL()==null
+                        ? " Последняя запись непригодна. На графике только более ранние точки."
+                    : recent.freshness()==CgmIntake.Freshness.STALE ? " Последнее показание устарело." : "";
                 int n=graph.segments().stream().mapToInt(List::size).sum();
                 setContentDescription(TITLE+". Точек: "+n+". Разрывов: "+graph.gaps().size()
-                    +". Полнота истории не подтверждена."+stale);
+                    +". Полнота истории не подтверждена."+latestStatus);
             }
         }
         invalidate();

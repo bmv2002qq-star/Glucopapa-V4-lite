@@ -33,7 +33,7 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
             check("org.glukopapa.v4.lite.core.ledgerprobe".equals(context.getPackageName())
                 && android.os.Build.VERSION.SDK_INT==36 && "ranchu".equals(android.os.Build.HARDWARE),"Disposable API36 only");
             var source=new WorkingCgmStore.Source("fixture.source","fixture.data","a".repeat(64),12);
-            WorkingCgmProjection.Result data,blocked,empty,unusable;
+            WorkingCgmProjection.Result data,blocked,empty,unusable,mixed;
             try(var store=new WorkingCgmStore(context)){
                 for(long time:new long[]{2000,3000,7000,8000})store.remember("render",source,new WorkingCgmStore.Sample(
                     "sample-"+time,new BigDecimal("5"),WorkingCgmStore.Unit.MMOL_L,time,time+300));
@@ -48,6 +48,13 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
                 check(unusable.status()==WorkingCgmProjection.Status.LOCAL_ROWS_UNUSABLE && unusable.graph().isEmpty(),
                     "Only conflicting rows must not expose a graph");
                 check(empty.status()==WorkingCgmProjection.Status.NO_LOCAL_ROWS,"Different status for a genuinely empty local window");
+                for(long at:new long[]{2000,3000})store.remember("mixed",source,new WorkingCgmStore.Sample(
+                    "prior-"+at,new BigDecimal("5"),WorkingCgmStore.Unit.MMOL_L,at,at+300));
+                for(String id:new String[]{"last-a","last-b"})store.remember("mixed",source,new WorkingCgmStore.Sample(
+                    id,new BigDecimal("5"),WorkingCgmStore.Unit.MMOL_L,7000,7300));
+                mixed=WorkingCgmProjection.read(store,"mixed",Optional.of(source),FROM,TO,now,Duration.ofMillis(1500),Duration.ofMillis(1000),16);
+                check(mixed.graph().orElseThrow().latest().mmolL()==null,
+                    "An earlier valid sample must not substitute for the latest conflicting sample");
             }
             Throwable[] error={null};
             runOnMainSync(()->{
@@ -60,6 +67,11 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
                     // Same value on both segments: interior pixels are present only inside a segment.
                     check(colorNear(bitmap,111,141) && colorNear(bitmap,321,141),"Both segments render");
                     check(!colorNear(bitmap,216,141),"No line is drawn across the gap");
+                    bitmap.recycle();
+                    view.showHistory(mixed,FROM,TO);
+                    check(view.getContentDescription().toString().contains("Последняя запись непригодна"),"Latest conflict is explained");
+                    bitmap=render(view);
+                    check(colorNear(bitmap,111,141) && !colorNear(bitmap,321,141),"Earlier segment only, no conflicting point");
                     bitmap.recycle();
                     view.showHistory(unusable,FROM,TO);
                     check(view.getContentDescription().toString().contains("ни одна не пригодна"),"Explicit unusable history status");
@@ -77,7 +89,7 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
             });
             if(error[0]!=null)throw new AssertionError("Native view",error[0]);
             result.putString("result","PASS");
-            result.putString("detail","SQLite history rendered on Android Canvas; separate segments, no connecting pixels across gap, accessible stale state, unusable, unapproved or detached view clears prior data; empty and unusable are distinct");
+            result.putString("detail","SQLite history rendered on Android Canvas; separate segments, no connecting pixels across gap, accessible stale state, unusable, unapproved or detached view clears prior data; empty and unusable are distinct; latest conflict is explicit and not replaced with an older value");
             finish(Activity.RESULT_OK,result);
         }catch(Exception|AssertionError e){
             result.putString("result","FAIL");result.putString("reason",android.util.Log.getStackTraceString(e));
