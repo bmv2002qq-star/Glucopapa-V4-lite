@@ -334,6 +334,57 @@ def check_legacy_history(adb,out):
             server.shutdown();thread.join(timeout=5)
 
 
+def check_legacy_fallback(adb):
+    import http.server
+    import json
+    import threading
+    paths=[]
+    mode={"stale":False}
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_GET(self):
+            paths.append(self.path)
+            if self.path!="/sgv.json?count=1":
+                self.send_error(404);return
+            time_ms=int((time.time()-(1800 if mode["stale"] else 10))*1000)
+            body=json.dumps([{"date":time_ms,"sgv":121}]).encode("ascii")
+            self.send_response(200);self.send_header("Content-Length",str(len(body)))
+            self.end_headers();self.wfile.write(body)
+    def wait_text(*needles):
+        deadline=time.monotonic()+12
+        while time.monotonic()<deadline:
+            adb("shell","rm","-f",u.DUMP,check=False)
+            adb("shell","uiautomator","dump",u.DUMP,check=False)
+            try:
+                nodes=ET.fromstring(adb("shell","cat",u.DUMP,check=False)).iter("node")
+                if any(n.get("package")==u.CORE and all(x in (n.get("text") or "") for x in needles) for n in nodes):
+                    return
+            except ET.ParseError: pass
+        raise AssertionError("Missing browser source order or fallback result")
+    u.click(u.CORE,"Создать локальный профиль")
+    u.click(u.CORE,"Состояние источника xDrip")
+    with http.server.ThreadingHTTPServer(("127.0.0.1",17580),Handler) as server:
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        adb("reverse","tcp:17580","tcp:17580")
+        try:
+            before=p.traces()
+            u.click(u.CORE,"Включить просмотр как в V2")
+            wait_text("Веб-служба: 121 mg/dL","Источник не подтверждён")
+            u.click(u.CORE,"Остановить просмотр V2")
+            if p.traces()!=before or paths!=["/sgv.json?count=1"]:
+                raise AssertionError("Preferred fresh source did not suppress fallback")
+            mode["stale"]=True
+            u.click(u.CORE,"Включить просмотр как в V2")
+            wait_text("Веб-служба вернула старую запись","Запасной ContentProvider: xDrip вернул недавнее показание")
+            u.click(u.CORE,"Остановить просмотр V2")
+            u.node(u.CORE,"Проверка ещё не выполнена.")
+            if p.traces()!=before+1 or paths!=["/sgv.json?count=1"]*2:
+                raise AssertionError("V2 source-selection count differs")
+            print("PASS V2 source order: fresh web suppresses fallback, stale web reads exactly one pinned APK provider",flush=True)
+        finally:
+            adb("reverse","--remove","tcp:17580",check=False);server.shutdown();thread.join(timeout=5)
+
+
 def check_owner_notes(adb):
     label="УК, г/ЕД"
     u.click(u.CORE,"Создать локальный профиль")
@@ -439,6 +490,9 @@ def main(out, mode=None):
         if mode in ("--module-picker","--module-update"):
             readonly_module_picker(adb,out,update=mode=="--module-update")
             return
+        if mode == "--legacy-fallback":
+            check_legacy_fallback(adb)
+            return
         if mode == "--legacy-history":
             check_legacy_history(adb,out)
             return
@@ -497,6 +551,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--legacy-sgv"], ["--legacy-history"], ["--module-picker"], ["--module-update"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--legacy-sgv"], ["--legacy-history"], ["--legacy-fallback"], ["--module-picker"], ["--module-update"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))
