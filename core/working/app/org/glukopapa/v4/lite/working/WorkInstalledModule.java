@@ -77,9 +77,13 @@ final class WorkInstalledModule {
             var info=context.getPackageManager().getPackageInfo(pkg,FLAGS);
             var value=identity(info);
             if(value==null || value.version()!=version || !info.applicationInfo.enabled)return false;
-            var pins=new WorkModuleUpdatePolicy.Pins(WorkPairPins.M01,WorkPairPins.M02,WorkPairPins.M03);
-            return WorkModuleUpdatePolicy.check(value,null,pins,Build.VERSION.SDK_INT)==WorkModuleUpdatePolicy.Decision.ACCEPT;
+            return compatible(value);
         } catch(PackageManager.NameNotFoundException | RuntimeException e) {return false;}
+    }
+
+    static boolean compatible(WorkModuleUpdatePolicy.Identity value) {
+        var pins=new WorkModuleUpdatePolicy.Pins(WorkPairPins.M01,WorkPairPins.M02,WorkPairPins.M03);
+        return WorkModuleUpdatePolicy.check(value,null,pins,Build.VERSION.SDK_INT)==WorkModuleUpdatePolicy.Decision.ACCEPT;
     }
 
     private static Integer integer(Bundle bundle,String key) {

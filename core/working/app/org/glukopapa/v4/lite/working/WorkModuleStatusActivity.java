@@ -32,7 +32,7 @@ public final class WorkModuleStatusActivity extends Activity {
             view.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return insets;
         });
         var title=label(panel,"Модули V4 Lite");title.setTextSize(22);title.setAccessibilityHeading(true);
-        label(panel,"Подпись и выданный доступ проверяются отдельно. Это не проверка обмена данными.");
+        label(panel,"Подпись, совместимость и выданный доступ проверяются отдельно. Это не проверка обмена данными.");
         journal=label(panel,"");meal=label(panel,"");injection=label(panel,"");
         openMeal=launchButton(panel,"Открыть «Мою тарелку»",ConfirmedFactWriter.Role.M02,WorkingOwnerState.M02,MEAL_ACTIVITY);
         openInjection=launchButton(panel,"Открыть «Инсулин»",ConfirmedFactWriter.Role.M03,WorkingOwnerState.M03,INJECTION_ACTIVITY);
@@ -93,7 +93,7 @@ public final class WorkModuleStatusActivity extends Activity {
     private String status(String pkg,String expected,boolean granted){
         var pm=getPackageManager();
         try {
-            var info=pm.getPackageInfo(pkg,PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
+            var info=pm.getPackageInfo(pkg,WorkInstalledModule.FLAGS);
             var app=info.applicationInfo;
             if(app==null || !pkg.equals(info.packageName))return "состояние недоступно.";
             var setting=pm.getApplicationEnabledSetting(pkg);
@@ -106,7 +106,10 @@ public final class WorkModuleStatusActivity extends Activity {
             if(signers==null || signers.length!=1 || packages==null || packages.length!=1 || !pkg.equals(packages[0])
                 || !expected.equals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray()))))
                 return "подпись или пакет не подтверждены.";
-            return "версия "+info.getLongVersionCode()+", подпись совпадает, "+(granted?"разрешение выдано.":"разрешение не выдано.");
+            String prefix="версия "+info.getLongVersionCode()+", подпись совпадает, ";
+            if(!WorkInstalledModule.compatible(WorkInstalledModule.identity(info)))
+                return prefix+"несовместим с CORE.";
+            return prefix+(granted?"разрешение выдано.":"разрешение не выдано.");
         }catch(PackageManager.NameNotFoundException absent){return "не установлен.";}
         catch(SecurityException|java.security.GeneralSecurityException|IllegalArgumentException unavailable){return "состояние недоступно.";}
     }

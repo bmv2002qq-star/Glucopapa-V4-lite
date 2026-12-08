@@ -17,16 +17,26 @@ if any(adb("shell","pm","list","packages",p) for p in (u.CORE,u.M01,meal)):
 installed=[]
 try:
     for role,pkg in (("core",u.CORE),("m01",u.M01),("m02",meal)):
-        adb("install",str(folder/(role+".apk")));installed.append(pkg)
+        apk=folder/("functional/core.apk" if role=="core" else role+".apk")
+        if "Success" not in adb("install",str(apk)).splitlines():raise AssertionError("Install failed")
+        installed.append(pkg)
     adb("shell","input","keyevent","82")
     u.launch(u.CORE_ACTIVITY)
     u.click(u.CORE,"Создать локальный профиль")
     u.click(u.CORE,"Разрешить журнал")
     u.node(u.CORE,"Доступ к журналу разрешён.")
+    u.click(u.CORE,"Разрешить предложения еды")
     adb("shell","input","swipe","160","560","160","260","350")
     u.click(u.CORE,"Модули V4 Lite")
     u.node(u.CORE,"Журнал: версия 1, подпись совпадает, разрешение выдано.")
-    u.node(u.CORE,"Моя тарелка: версия 1, подпись совпадает, разрешение не выдано.")
+    u.node(u.CORE,"Моя тарелка: версия 1, подпись совпадает, разрешение выдано.")
+    u.node(u.CORE,"Открыть «Мою тарелку»",True)
+    if "Success" not in adb("install","-r",str(folder/"incompatible/m02.apk")).splitlines():
+        raise AssertionError("Same signer test replacement failed")
+    u.click(u.CORE,"Обновить список модулей")
+    u.node(u.CORE,"Моя тарелка: версия 1, подпись совпадает, несовместим с CORE.")
+    if u.node(u.CORE,"Открыть «Мою тарелку»").get("enabled")!="false":
+        raise AssertionError("Incompatible module could launch despite correct signer")
     u.node(u.CORE,"Инсулин: не установлен.")
     adb("shell","pm","disable-user","--user","0",meal)
     u.click(u.CORE,"Обновить список модулей")
@@ -35,7 +45,7 @@ try:
     r=subprocess.run(["adb","shell","am","start","-W","-n",cls],capture_output=True,text=True,timeout=30)
     if "Permission Denial" not in r.stdout+r.stderr:
         raise AssertionError("Private module screen was not explicitly denied to shell")
-    print("PASS exact installed signatures and distinct grants, missing module and OS-disabled module; external launch denied",flush=True)
+    print("PASS matching signer and grant do not admit an incompatible module; explicit status and disabled launch",flush=True)
 finally:
     adb("shell","rm","-f",u.DUMP,check=False)
     for pkg in reversed(installed):adb("uninstall",pkg,check=False)
