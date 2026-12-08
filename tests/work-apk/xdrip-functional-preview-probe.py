@@ -231,7 +231,7 @@ def check_owner_notes(adb):
     print("PASS owner note persists across CORE restart, blank stays unset and no calculation runs",flush=True)
 
 
-def readonly_module_picker(adb):
+def readonly_module_picker(adb,out):
     u.click(u.CORE,"Создать локальный профиль")
     u.click(u.CORE,"Модули V4 Lite")
     u.click(u.CORE,"Сверить APK модуля")
@@ -245,7 +245,32 @@ def readonly_module_picker(adb):
     raw=adb("shell","cat",u.DUMP)
     if "Запросить установку" in raw:
         raise AssertionError("Read-only inspector exposed installation")
-    print("PASS functional CORE manager opens read-only APK picker; cancellation installs nothing",flush=True)
+    spec=importlib.util.spec_from_file_location("documents_probe",pathlib.Path(__file__).with_name("backup-file-probe.py"))
+    documents=importlib.util.module_from_spec(spec);spec.loader.exec_module(documents)
+    candidates=(
+        ("gp4-readonly-module-fixture.apk",out/"m01.apk","Файл подходит: M01, версия 1. Установка не запущена."),
+        ("gp4-readonly-not-module.apk",out/"functional/core.apk","Файл не является допустимым рабочим модулем."),
+    )
+    paths=["/sdcard/Download/"+name for name,_,_ in candidates]
+    if any(adb("shell","ls",path,check=False)==path for path in paths):
+        raise RuntimeError("Refusing to overwrite a file")
+    try:
+        for (name,apk,message),path in zip(candidates,paths):
+            adb("push",str(apk),path)
+            u.click(u.CORE,"Выбрать APK")
+            entry=documents.doc_find({name},seconds=7,optional=True)
+            if entry is None:
+                documents.downloads()
+                entry=documents.doc_find({name})
+            documents.tap(entry)
+            u.node(u.CORE,message)
+        if adb("shell","pm","list","packages",u.M01):
+            raise AssertionError("Read-only inspector changed the installed package set")
+        if "Запросить установку" in adb("shell","cat",u.DUMP):
+            raise AssertionError("Read-only inspector exposed installation")
+        print("PASS functional manager accepted signed module file and refused CORE archive without installation",flush=True)
+    finally:
+        adb("shell","rm","-f",*paths,check=False)
 
 
 def main(out, mode=None):
@@ -263,7 +288,7 @@ def main(out, mode=None):
             installed.append(pkg)
         u.launch(u.CORE_ACTIVITY)
         if mode == "--module-picker":
-            readonly_module_picker(adb)
+            readonly_module_picker(adb,out)
             return
         if mode == "--owner-notes":
             check_owner_notes(adb)
