@@ -501,8 +501,57 @@ def refresh_catalog_plate_time(out):
             adb("uninstall", pkg, check=False)
 
 
+def refresh_timezone(out):
+    """Exercise a single exact kit across two Android time zones."""
+    spec = importlib.util.spec_from_file_location(
+        "m02_rotation", pathlib.Path(__file__).with_name("m02-rotation-probe.py"))
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    adb = u.adb
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
+        raise RuntimeError("Requires a clean Android 16 emulator")
+    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in e.PKGS.values()):
+        raise RuntimeError("Refusing existing apps")
+    installed = []
+    initial_zone = adb("shell", "getprop", "persist.sys.timezone") or "UTC"
+    try:
+        adb("shell", "input", "keyevent", "82")
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
+        adb("shell", "cmd", "window", "user-rotation", "lock", "0")
+        for role, pkg in e.PKGS.items():
+            install(out / ("functional/core.apk" if role == "core" else role + ".apk"))
+            installed.append(pkg)
+        u.launch(e.ACTS["core"])
+        for label in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды",
+                      "Разрешить предложения инъекций"):
+            e.tap("core", label)
+        e.expect("core", "Техническая схема журнала: 2")
+        u.launch(e.ACTS["m02"])
+        e.expect("m02", "Подтверждение проходит в CORE.")
+        probe.form_zone(adb)
+        e.journal("Показано записей: 1")
+        now = int(adb("shell", "date", "+%s"))
+        old_day = probe.datetime.fromtimestamp(now,probe.ZoneInfo("Pacific/Honolulu")).date()
+        e.expect("m01","Журнал · "+str(old_day))
+        adb("shell","cmd","alarm","set-timezone","Pacific/Kiritimati")
+        new_day = probe.datetime.fromtimestamp(now,probe.ZoneInfo("Pacific/Kiritimati")).date()
+        if new_day <= old_day:
+            raise AssertionError("Fixture did not cross a local date")
+        e.expect("m01","Журнал · "+str(new_day))
+        e.expect("m01","Показано записей: 1")
+        print("PASS exact Android 16 kit follows timezone in open journal and keeps one recorded meal",flush=True)
+    finally:
+        adb("shell","cmd","alarm","set-timezone",initial_zone,check=False)
+        adb("shell", "cmd", "window", "user-rotation", "free", check=False)
+        adb("shell", "rm", "-f", u.DUMP, check=False)
+        for pkg in reversed(installed):
+            adb("uninstall", pkg, check=False)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-catalog-plate-time":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-timezone":
+        refresh_timezone(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-catalog-plate-time":
         refresh_catalog_plate_time(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-injection-links":
         refresh_injection_links(pathlib.Path(sys.argv[1]))
@@ -519,4 +568,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links|--refresh-catalog-plate-time]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links|--refresh-catalog-plate-time|--refresh-timezone]")
