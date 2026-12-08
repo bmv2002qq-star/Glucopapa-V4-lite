@@ -4,6 +4,8 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'tests/work-apk/official-xdrip/**'
+      - 'core/source/android/org/glukopapa/v4/lite/source/AndroidXdripPort.java'
+      - 'core/source/src/main/java/org/glukopapa/v4/lite/source/XdripDisplayContract.java'
       - '.github/workflows/v4-core-official-xdrip.yml'
 
 permissions:
@@ -19,6 +21,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Check source installation continuity on Java 17
+        shell: bash
+        run: |
+          set -euo pipefail
+          classes="$(mktemp -d)"
+          trap 'rm -rf "$classes"' EXIT
+          javac --release 17 -d "$classes" \
+            core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java \
+            core/source/src/main/java/org/glukopapa/v4/lite/source/{XdripDisplayContract,ProviderReadGate}.java \
+            tests/work-apk/official-xdrip/InstallationContinuityTest.java
+          java -cp "$classes" org.glukopapa.v4.lite.source.InstallationContinuityTest
       - name: Install Android build tools
         shell: bash
         run: |

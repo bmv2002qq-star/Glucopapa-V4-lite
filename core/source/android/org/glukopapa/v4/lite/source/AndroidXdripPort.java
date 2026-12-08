@@ -36,13 +36,20 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
             String cert=single?HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray())):"";
             int uid=p.applicationInfo.uid;
             String[] uidPackages=pm.getPackagesForUid(uid);
+            var app=pkg.applicationInfo;
+            var providerApp=p.applicationInfo;
+            boolean baseOnly=app!=null && app.sourceDir!=null && !app.sourceDir.isBlank()
+                && app.sourceDir.equals(providerApp.sourceDir)
+                && noSplits(app.splitSourceDirs) && noSplits(providerApp.splitSourceDirs) && pkg.lastUpdateTime>0;
             boolean exact=uidPackages!=null&&uidPackages.length==1&&p.packageName.equals(uidPackages[0])
                 &&pkg.applicationInfo!=null&&pkg.applicationInfo.uid==uid;
             return new Observed(p.packageName,p.authority,cert,pkg.getLongVersionCode(),pkg.versionName,uid,p.exported,
-                exact&&p.enabled&&p.applicationInfo.enabled,single);
+                exact&&baseOnly&&p.enabled&&providerApp.enabled,single,
+                baseOnly?new Installation(app.sourceDir,pkg.lastUpdateTime):null);
         }catch(PackageManager.NameNotFoundException e){return null;}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException("Digest unavailable",e);}
     }
+    private static boolean noSplits(String[] paths){return paths==null||paths.length==0;}
     private static int required(Cursor c,String name){return c.getColumnIndexOrThrow(name);}
     private static Boolean flag(Cursor c,String name){
         int i=required(c,name);

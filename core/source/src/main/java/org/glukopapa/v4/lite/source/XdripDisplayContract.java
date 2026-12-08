@@ -15,8 +15,15 @@ public final class XdripDisplayContract {
     public record Pin(String packageName,String authority,String signerSha256,long versionCode,String versionName){
         public Pin{identity(packageName,authority,signerSha256,versionCode,versionName);}
     }
+    /** Local continuity marker only; not proof of APK bytes or source trust. */
+    public record Installation(String basePath,long updatedAtMillis){}
     public record Observed(String packageName,String authority,String signerSha256,long versionCode,String versionName,int uid,
-                           boolean exported,boolean enabled,boolean singleSigner){}
+                           boolean exported,boolean enabled,boolean singleSigner,Installation installation){
+        public Observed(String packageName,String authority,String signerSha256,long versionCode,String versionName,int uid,
+                        boolean exported,boolean enabled,boolean singleSigner){
+            this(packageName,authority,signerSha256,versionCode,versionName,uid,exported,enabled,singleSigner,null);
+        }
+    }
     public record IdentityMatch(boolean matched,String status){}
     public record DisplayRow(long timestampMs,BigDecimal mgdl,String direction,Boolean upstreamStale,Boolean upstreamReallyStale){}
     public record Observation(CgmIntake.Reading reading,IdentityMatch identity,Boolean upstreamStale,
