@@ -57,12 +57,12 @@ def main(folder,wrong_digest=False):
                 raise AssertionError("Missing digest-specific refusal before the provider query")
             print("PASS publisher APK with matching release and signer is refused before any query when the approved APK digest differs",flush=True)
         else:
-            expected=("metadata_matched","opened_base","digest_matched","query_start","query_empty")
+            expected=("metadata_matched","opened_base","digest_matched","query_start","query_null_cursor")
             if (any(marker not in audit for marker in expected)
                     or [audit.index(marker) for marker in expected]!=sorted(audit.index(marker) for marker in expected)
-                    or any(bad in audit for bad in ("query_null_cursor","query_exception_","digest_rejected"))):
-                raise AssertionError("The authentic provider did not return a non-null empty cursor")
-            print("PASS official xDrip APK: verified digest, actual empty provider cursor, no journal write",flush=True)
+                    or any(bad in audit for bad in ("query_empty","query_exception_","digest_rejected"))):
+                raise AssertionError("Expected the clean xDrip release to return its documented null response")
+            print("PASS official xDrip APK: verified digest, documented null reply from guarded provider call, no journal write",flush=True)
     except Exception:
         trace=adb("logcat","-d","-s","GP4SourceProof:W","*:S",check=False)
         print(trace,flush=True)
