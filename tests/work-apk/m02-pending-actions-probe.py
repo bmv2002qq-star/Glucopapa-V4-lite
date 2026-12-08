@@ -73,6 +73,9 @@ def run(folder):
         e.expect("core", "Подтвердить запись")
         e.tap("core", "Сохранить факт")
         e.expect("core", "Факт сохранён.")
+        # CORE was opened inside M02’s task; leave it via Back before restarting M02.
+        adb("shell","input","keyevent","4")
+        e.expect("m02", "Предложение отправлено. Откройте CORE и подтвердите факт.")
         adb("shell", "am", "force-stop", e.PKGS["m02"])
         u.launch(e.ACTS["m02"])
         for label in ("Открыть CORE", "Проверить квитанцию"):
