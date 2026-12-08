@@ -70,10 +70,14 @@ public final class WorkSourceStatusActivity extends Activity {
         var title=new TextView(this);title.setText("Состояние источника xDrip");title.setTextSize(22);
         panel.addView(title);
         var note=new TextView(this);
-        boolean canPreview=WorkLedgerMode.functional() && WorkLedgerMode.canStart(this);
+        boolean functional=WorkLedgerMode.functional();
+        boolean hasConfiguredSource=!WorkXdripPin.SHA.isEmpty();
+        boolean canPreview=functional && hasConfiguredSource && WorkLedgerMode.canStart(this);
         note.setText(canPreview
             ? "Технический просмотр. Значение не проверено, не сохраняется и не предназначено для лечебных решений."
-            : "Только проверка источника. Значения не показываются, история не ведётся.");
+            : functional && !hasConfiguredSource
+                ? "Источник xDrip не настроен в этой сборке."
+                : "Только проверка источника. Значения не показываются, история не ведётся.");
         panel.addView(note);
         check=new Button(this);check.setText("Проверить источник");check.setOnClickListener(v->begin(false));panel.addView(check);
         if(canPreview){
