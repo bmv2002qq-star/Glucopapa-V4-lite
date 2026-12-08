@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.glukopapa.v4.lite.webphonecheck">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:label="Проверка xDrip · V2" android:allowBackup="false"
+        android:networkSecurityConfig="@xml/local_xdrip_network">
+        <activity android:name=".PhoneCheck" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity>
+    </application>
+</manifest>
