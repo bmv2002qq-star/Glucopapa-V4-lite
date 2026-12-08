@@ -24,7 +24,8 @@ fi
 for role in m02 m03; do
   WORK_ENTRY_KEYSTORE="$tmp/$role.p12" WORK_ENTRY_VERSION_CODE=1 bash tools/build-work-entry.sh "$role" "$1"
 done
-if [[ "${2:-}" == upgrade || "${2:-}" == module-verify ]]; then
+if [[ "${2:-}" == upgrade || "${2:-}" == module-verify ||
+      ( "${2:-}" == functional && "${WORK_READONLY_UPDATE_FIXTURE:-false}" == true ) ]]; then
   WORK_M01_KEYSTORE="$tmp/m01.p12" WORK_M01_ALIAS="$WORK_ENTRY_ALIAS" WORK_M01_PASS="$WORK_ENTRY_PASS" \
     WORK_PEER_SIGNER_SHA256="$WORK_CORE_SIGNER_SHA256" WORK_M01_VERSION_CODE=2 bash tools/build-work-pair.sh "$1/upgrade" m01
 fi

@@ -231,7 +231,7 @@ def check_owner_notes(adb):
     print("PASS owner note persists across CORE restart, blank stays unset and no calculation runs",flush=True)
 
 
-def readonly_module_picker(adb,out):
+def readonly_module_picker(adb,out,update=False):
     u.click(u.CORE,"Создать локальный профиль")
     u.click(u.CORE,"Модули V4 Lite")
     u.click(u.CORE,"Сверить APK модуля")
@@ -247,14 +247,25 @@ def readonly_module_picker(adb,out):
         raise AssertionError("Read-only inspector exposed installation")
     spec=importlib.util.spec_from_file_location("documents_probe",pathlib.Path(__file__).with_name("backup-file-probe.py"))
     documents=importlib.util.module_from_spec(spec);spec.loader.exec_module(documents)
-    candidates=(
+    candidates=[
         ("gp4-readonly-module-fixture.apk",out/"m01.apk","Файл подходит: M01, версия 1. Установка не запущена."),
         ("gp4-readonly-not-module.apk",out/"functional/core.apk","Файл не является допустимым рабочим модулем."),
-    )
+    ]
+    if update:
+        if adb("shell","pm","list","packages",u.M01):
+            raise RuntimeError("Refusing an already installed journal")
+        candidates[0]=("gp4-readonly-current.apk",out/"m01.apk","Версия файла не новее установленной.")
+        candidates.insert(1,("gp4-readonly-update.apk",out/"upgrade/m01.apk",
+                    "Файл подходит: M01, версия 2. Установка не запущена."))
     paths=["/sdcard/Download/"+name for name,_,_ in candidates]
     if any(adb("shell","ls",path,check=False)==path for path in paths):
         raise RuntimeError("Refusing to overwrite a file")
+    base_installed=False
     try:
+        if update:
+            if "Success" not in adb("install",str(out/"m01.apk")).splitlines():
+                raise AssertionError("Disposable v1 baseline install failed")
+            base_installed=True
         for (name,apk,message),path in zip(candidates,paths):
             adb("push",str(apk),path)
             u.click(u.CORE,"Выбрать APK")
@@ -264,13 +275,21 @@ def readonly_module_picker(adb,out):
                 entry=documents.doc_find({name})
             documents.tap(entry)
             u.node(u.CORE,message)
-        if adb("shell","pm","list","packages",u.M01):
+        if update:
+            installed=set(re.findall(r"\bversionCode=(\d+)",adb("shell","dumpsys","package",u.M01)))
+            if installed!={"1"}:
+                raise AssertionError("Read-only inspector changed installed version")
+        elif adb("shell","pm","list","packages",u.M01):
             raise AssertionError("Read-only inspector changed the installed package set")
         if "Запросить установку" in adb("shell","cat",u.DUMP):
             raise AssertionError("Read-only inspector exposed installation")
-        print("PASS functional manager accepted signed module file and refused CORE archive without installation",flush=True)
+        detail=("signed update v2 accepted, installed v1 rejected and stays installed" if update
+                else "signed module accepted, CORE archive rejected, nothing installed")
+        print("PASS functional read-only manager: "+detail,flush=True)
     finally:
         adb("shell","rm","-f",*paths,check=False)
+        if base_installed:
+            adb("uninstall",u.M01,check=False)
 
 
 def main(out, mode=None):
@@ -287,8 +306,8 @@ def main(out, mode=None):
                 raise AssertionError("Fixture installation failed")
             installed.append(pkg)
         u.launch(u.CORE_ACTIVITY)
-        if mode == "--module-picker":
-            readonly_module_picker(adb,out)
+        if mode in ("--module-picker","--module-update"):
+            readonly_module_picker(adb,out,update=mode=="--module-update")
             return
         if mode == "--owner-notes":
             check_owner_notes(adb)
@@ -342,6 +361,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--module-picker"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--module-picker"], ["--module-update"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))
