@@ -144,6 +144,8 @@ public final class WorkCoreActivity extends Activity {
         }),result->{
             box.dismissFromNativeUi(offer);
             status.setText(result.code()==WorkingFactIntake.Code.OK?"Факт сохранён.":
+                result.code()==WorkingFactIntake.Code.CONFLICT?
+                    "Новая запись не создана: по этому запросу уже есть запись. Проверьте исходную квитанцию в модуле.":
                 result.code()==WorkingFactIntake.Code.UNAVAILABLE?"Сохранение не подтверждено. Проверьте Журнал.":
                 result.code()==WorkingFactIntake.Code.INVALID
                     && offer.draft().data() instanceof WorkingFactPayload.InjectionFact i && i.injection().mealFactId()!=null
