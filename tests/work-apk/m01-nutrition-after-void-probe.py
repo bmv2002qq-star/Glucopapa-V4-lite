@@ -57,10 +57,15 @@ def run(folder):
         e.tap("m02", "Отправить на подтверждение")
         e.expect("m02", "Предложение отправлено. Откройте CORE и подтвердите факт.")
         e.approve()
-        e.receipt("m02")
+        u.launch(e.ACTS["m02"])
+        # Catalog UI plus CORE shortcut put receipt actions below the emulator viewport.
+        adb("shell","input","swipe","160","575","160","270","360")
+        e.tap("m02", "Проверить квитанцию")
+        e.expect("m02", "Для этой попытки найдена квитанция CORE. Запись проверяйте в Журнале.")
         e.tap("m02", "Закрыть попытку")
         e.tap("m02", "Закрыть")
         e.expect("m02", "Локальная попытка закрыта.")
+        adb("shell","am","force-stop",e.PKGS["m02"])
 
         e.write_form("m02", "FixtureUnknown", "7", "Граммы")
         e.approve()
