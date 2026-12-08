@@ -142,8 +142,12 @@ final class CoreFactLedger extends SQLiteOpenHelper {
             if (prior.status() == Status.COMMITTED)
                 return prior.digest().equals(hash) ? prior : Receipt.absent(Status.CONFLICT);
             if (cmd.mealFactId() != null) {
-                try (var q = d.rawQuery("SELECT 1 FROM core_fact WHERE profile_id=? AND fact_id=? AND kind='MEAL'",
-                        new String[]{k.profile(), cmd.mealFactId()})) {
+                // The original meal is retained for audit. Reject a voided target in the same
+                // write transaction as the new link, without changing repeat receipt lookup.
+                String activeMeal="SELECT 1 FROM core_fact f WHERE f.profile_id=? AND f.fact_id=? AND f.kind='MEAL'";
+                if (d.getVersion()==2) activeMeal+=" AND NOT EXISTS (SELECT 1 FROM core_correction_event c"
+                    +" WHERE c.profile_id=f.profile_id AND c.fact_id=f.fact_id AND c.state='VOIDED')";
+                try (var q = d.rawQuery(activeMeal,new String[]{k.profile(),cmd.mealFactId()})) {
                     if (!q.moveToFirst()) return Receipt.absent(Status.INVALID_MEAL_LINK);
                 }
             }
