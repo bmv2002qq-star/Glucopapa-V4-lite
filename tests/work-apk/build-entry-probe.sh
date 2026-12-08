@@ -97,7 +97,7 @@ if [[ "${2:-}" == module-verify ]]; then
     bash tools/build-work-entry.sh m02 "$1/bound"
 fi
 out="$(realpath "$1")"
-if [[ "${2:-}" == functional-meal-picker ]]; then
+if [[ "${2:-}" == functional-meal-picker || "${2:-}" == functional-journal-head ]]; then
   (cd "$out"; sha256sum functional/core.apk m01.apk m02.apk m03.apk > SHA256SUMS)
 else
   (cd "$out"; sha256sum core.apk m01.apk m02.apk m03.apk > SHA256SUMS)

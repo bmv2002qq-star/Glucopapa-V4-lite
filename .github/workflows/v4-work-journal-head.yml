@@ -6,6 +6,7 @@ on:
       - 'tests/work-apk/journal-head-fixture/**'
       - 'tests/work-apk/journal-head-probe.py'
       - '.github/workflows/v4-work-journal-head.yml'
+      # Shared build script changes are checked by the targeted entry workflow when selected.
 
 permissions:
   contents: read
