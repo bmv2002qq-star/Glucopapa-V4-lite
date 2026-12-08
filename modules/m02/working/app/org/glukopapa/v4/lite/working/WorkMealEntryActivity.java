@@ -57,6 +57,8 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     private void openPlate(){
         if(!inputUnlocked())return;
         var initial=prepared;
+        // Editing an existing composition is still the same unconfirmed meal.
+        final boolean preserveTime=selected==null;
         var manualInput=initial==null && selected==null
             ?new ManualPlateDialog.ManualInput(enteredLabel(),enteredAmountText(),enteredUnit()):null;
         if(selected!=null){
@@ -71,7 +73,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         show(ManualPlateDialog.build(this,initial,manualInput,meal->{
             if(!inputUnlocked())return;
             selected=null;prepared=meal;clearEnteredAmount();
-            if(manualInput==null)resetEnteredTime();
+            if(!preserveTime)resetEnteredTime();
             replaceNameAndUnit("Состав тарелки: "+meal.items().size(),0);
             setModuleMessage("Состав внесён в форму. Проверьте время и отправьте на подтверждение.");
         }));
