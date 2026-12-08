@@ -163,7 +163,7 @@ public final class WorkSourceStatusActivity extends Activity {
             result.setText("Источник не настроен. Чтение не выполнялось.");return;
         }
         var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
-            WorkXdripPin.SHA,WorkXdripPin.VERSION);
+            WorkXdripPin.SHA,WorkXdripPin.VERSION,WorkXdripPin.VERSION_NAME);
         var signal=new CancellationSignal();current=signal;setButtons(false);
         result.setText("Проверяю соединение…");
         deadline=()->{if(current==signal){cancel(signal);result.setText("xDrip не ответил вовремя.");}};

@@ -51,6 +51,11 @@ def main(folder, expiry_only=False):
         if any(value in dump for value in ("123.5","123,5")):
             raise AssertionError("Synthetic value unexpectedly shown")
         adb("uninstall",SIM);installed.remove(SIM)
+        adb("install",str(folder/"sim-other-name.apk"));installed.append(SIM)
+        begin();u.node(u.CORE,"Версия или подпись xDrip не совпадает. Чтение запрещено.")
+        if traces()!=start+1:raise AssertionError("A different release name with the same code and certificate was queried")
+        print("PASS different release name with same package, code, and certificate makes no query",flush=True)
+        adb("uninstall",SIM);installed.remove(SIM)
         adb("install",str(folder/"sim-foreign.apk"));installed.append(SIM)
         begin();u.node(u.CORE,"Версия или подпись xDrip не совпадает. Чтение запрещено.")
         if traces()!=start+1:raise AssertionError("Untrusted provider was queried")

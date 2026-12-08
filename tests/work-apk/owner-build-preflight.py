@@ -53,12 +53,12 @@ def main():
         assert got["V4_M03_KEYSTORE"]==str(folder/"m03.p12")
         assert b.xdrip_bindings(None,folder)=={}
         source=folder/"approved.apk";source.touch()
-        assert b.xdrip_bindings(source,folder,lambda p,d,sdk:(5,"c"*64))=={
-            "WORK_XDRIP_SIGNER_SHA256":"c"*64,"WORK_XDRIP_VERSION_CODE":"5"}
-        rejects(lambda:b.xdrip_bindings(source,folder,lambda p,d,sdk:(0,"d"*64)),"Invalid xDrip identity")
+        assert b.xdrip_bindings(source,folder,lambda p,d,sdk:(5,"c"*64,"release-v1"))=={
+            "WORK_XDRIP_SIGNER_SHA256":"c"*64,"WORK_XDRIP_VERSION_CODE":"5","WORK_XDRIP_VERSION_NAME":"release-v1"}
+        rejects(lambda:b.xdrip_bindings(source,folder,lambda p,d,sdk:(0,"d"*64,"release-v1")),"Invalid xDrip identity")
         def replaced(p,d,sdk):
             p.write_bytes(b"changed")
-            return 5,"e"*64
+            return 5,"e"*64,"release-v1"
         rejects(lambda:b.xdrip_bindings(source,folder,replaced),"changed while checking")
     rejects(lambda:b.owner_keys(approved,{},pathlib.Path("/unused")),"Missing local signing settings")
     print("PASS owner-build preflight: forbidden trial flags, QA purpose, wrong source, in-repo path, symlink and absent credentials; hidden interactive flow; no xDrip trust on omission or changed APK")

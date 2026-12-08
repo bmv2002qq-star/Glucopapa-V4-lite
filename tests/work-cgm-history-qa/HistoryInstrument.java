@@ -54,8 +54,8 @@ public final class HistoryInstrument extends Instrumentation {
             long t = now.toEpochMilli();
             var intake = new CgmIntake(Duration.ZERO);
             String pack = XdripDisplayContract.DEFAULT_PACKAGE, auth = XdripDisplayContract.AUTHORITY;
-            var display = XdripDisplayContract.decode(PROFILE, new XdripDisplayContract.Pin(pack, auth, CERT, 1),
-                    new XdripDisplayContract.Observed(pack, auth, CERT, 1, 12345, true, true, true),
+            var display = XdripDisplayContract.decode(PROFILE, new XdripDisplayContract.Pin(pack, auth, CERT, 1, "fixture-release"),
+                    new XdripDisplayContract.Observed(pack, auth, CERT, 1, "fixture-release", 12345, true, true, true),
                     new XdripDisplayContract.DisplayRow(t-2000, new BigDecimal("125.50"), "Flat", false, false), now, intake);
             var web = XdripSgvAdapter.decode(PROFILE, List.<Map<String, ?>>of(Map.of(
                     "type", "sgv", "_id", "web-only", "date", t-2000, "sgv", new BigDecimal("125.50"), "verified", true)), now, intake);

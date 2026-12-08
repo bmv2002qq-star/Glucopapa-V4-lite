@@ -38,7 +38,7 @@ for mode in "${modes[@]}"; do
   "$t/apksigner" verify "$out/sim-$mode.apk"
 done
 if [[ "${2:-}" == --metadata-only ]]; then
-  env -u WORK_XDRIP_SIGNER_SHA256 -u WORK_XDRIP_VERSION_CODE bash tests/work-apk/build-entry-probe.sh "$out" functional
+  env -u WORK_XDRIP_SIGNER_SHA256 -u WORK_XDRIP_VERSION_CODE -u WORK_XDRIP_VERSION_NAME bash tests/work-apk/build-entry-probe.sh "$out" functional
   exit 0
 fi
 cert() { "$t/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
@@ -46,9 +46,15 @@ pin="$(cert "$out/sim-trusted.apk")"
 [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
 if [[ ${#modes[@]} == 2 ]]; then
   [[ "$pin" != "$(cert "$out/sim-foreign.apk")" ]]
+  "$t/aapt2" link -I "$api" --manifest "$src/$manifest" --version-code 1 --version-name 0.1-other -o "$tmp/other-name.apk"
+  (cd "$tmp/dex" && zip -q "$tmp/other-name.apk" classes*.dex)
+  "$t/zipalign" -f 4 "$tmp/other-name.apk" "$tmp/other-name-aligned.apk"
+  "$t/apksigner" sign --ks "$tmp/trusted.p12" --ks-key-alias synthetic --ks-pass env:GP4_TEST_KEY_PASS \
+    --out "$out/sim-other-name.apk" "$tmp/other-name-aligned.apk"
+  [[ "$pin" == "$(cert "$out/sim-other-name.apk")" ]]
 fi
 if [[ "${2:-}" == --functional-preview || "${2:-}" == --near-expiry ]]; then
-  WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 bash tests/work-apk/build-entry-probe.sh "$out" functional
+  WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 WORK_XDRIP_VERSION_NAME=0.1-sim bash tests/work-apk/build-entry-probe.sh "$out" functional
 else
-  WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 bash tests/work-apk/build-probe.sh "$out"
+  WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 WORK_XDRIP_VERSION_NAME=0.1-sim bash tests/work-apk/build-probe.sh "$out"
 fi

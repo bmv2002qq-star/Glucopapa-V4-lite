@@ -41,7 +41,7 @@ jobs:
           if [[ "$VERSION_ONLY" == true ]]; then
             bash tests/work-apk/xdrip-provider/build.sh artifacts --metadata-only
           else
-            env -u WORK_XDRIP_SIGNER_SHA256 -u WORK_XDRIP_VERSION_CODE bash tests/work-apk/build-entry-probe.sh artifacts functional
+            env -u WORK_XDRIP_SIGNER_SHA256 -u WORK_XDRIP_VERSION_CODE -u WORK_XDRIP_VERSION_NAME bash tests/work-apk/build-entry-probe.sh artifacts functional
           fi
       - name: Enable KVM
         run: |

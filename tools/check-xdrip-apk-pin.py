@@ -21,7 +21,7 @@ def pin(badging, certificates, approved, installed_version, installed_name):
         raise ValueError("package is not xDrip+")
     if not re.fullmatch(r"[1-9][0-9]{0,17}", version) or version != installed_version:
         raise ValueError("APK versionCode does not match the installed version")
-    if release != installed_name:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,79}", release) or release != installed_name:
         raise ValueError("APK versionName does not match the installed release")
     signers = re.findall(r"(?mi)^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", certificates)
     if len(signers) != 1 or signers[0].lower() != approved:
@@ -61,6 +61,7 @@ def main():
         return 1
     print("WORK_XDRIP_VERSION_CODE=" + version)
     print("WORK_XDRIP_SIGNER_SHA256=" + cert)
+    print("WORK_XDRIP_VERSION_NAME=" + args.installed_version_name)
     return 0
 
 

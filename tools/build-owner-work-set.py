@@ -116,14 +116,14 @@ def xdrip_bindings(path,tools,verify_apk=None):
     if not pinned.is_file() or pinned.suffix.lower()!=".apk":
         raise ValueError("Expected the independently trusted local xDrip APK")
     before=pinned.stat()
-    version,signer=parser(pinned,tools,"36")
+    version,signer,name=parser(pinned,tools,"36")
     after=pinned.stat()
     if (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns,before.st_ctime_ns)!=(
         after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns):
         raise ValueError("Trusted xDrip APK changed while checking")
-    if type(version) is not int or not 1<=version<=9_007_199_254_740_991 or not isinstance(signer,str) or not verify.gate.SHA.fullmatch(signer):
+    if type(version) is not int or not 1<=version<=9_007_199_254_740_991 or not isinstance(signer,str) or not verify.gate.SHA.fullmatch(signer) or not isinstance(name,str) or not xdrip.VERSION_NAME.fullmatch(name):
         raise ValueError("Invalid xDrip identity")
-    return {"WORK_XDRIP_SIGNER_SHA256":signer,"WORK_XDRIP_VERSION_CODE":str(version)}
+    return {"WORK_XDRIP_SIGNER_SHA256":signer,"WORK_XDRIP_VERSION_CODE":str(version),"WORK_XDRIP_VERSION_NAME":name}
 
 
 def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=None,*,functional_v2_fresh_install=False):

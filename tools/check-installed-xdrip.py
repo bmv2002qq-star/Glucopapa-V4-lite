@@ -16,6 +16,7 @@ BASE=re.compile(r"/data/app/[A-Za-z0-9_=~.+/\-]+/base\.apk")
 USER_ID=re.compile(r"(?:0|[1-9][0-9]{0,8})")
 APK_BYTES=re.compile(r"[1-9][0-9]{0,8}")
 MAX_APK_BYTES=256*1024*1024
+VERSION_NAME=re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,79}")
 DIGEST=re.compile(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$",re.M)
 
 
@@ -28,20 +29,20 @@ def parse_base(raw):
 
 
 def identity_with_manifest(badging,manifest,signatures):
-    ids=re.findall(r"^package: name='([^']+)' versionCode='([0-9]+)'",badging,re.M)
+    ids=re.findall(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'",badging,re.M)
     certs=DIGEST.findall(signatures)
-    if len(ids)!=1 or ids[0][0]!=PACKAGE or not 1<=int(ids[0][1])<=9_007_199_254_740_991:
+    if len(ids)!=1 or ids[0][0]!=PACKAGE or not 1<=int(ids[0][1])<=9_007_199_254_740_991 or not VERSION_NAME.fullmatch(ids[0][2]):
         raise ValueError("Unexpected xDrip package or version")
     if len(certs)!=1:
         raise ValueError("Expected one current APK signing certificate")
-    return (int(ids[0][1]),certs[0]),manifest_advisory(manifest)
+    return (int(ids[0][1]),certs[0],ids[0][2]),manifest_advisory(manifest)
 
 
 def parse_identity(badging,manifest,signatures):
     return identity_with_manifest(badging,manifest,signatures)[0]
 
 
-ELEMENT = re.compile(r"^( *)E: ([A-Za-z-]+)(?:\s|$)")
+ELEMENT = re.compile(r"^( *)E: ([A-Za-z_][A-Za-z0-9_.:-]*)(?:\s|$)")
 ATTR = re.compile(r"^( *)A: (?:android:|http://schemas\.android\.com/apk/res/android:)([A-Za-z]+)\([^)]*\)=(.*)$")
 
 
@@ -97,8 +98,8 @@ def declared_access(fields):
 
 
 def offline(a):
-    (version, cert), digest, fields = checked_apk(a.trusted_apk, a.build_tools, "36")
-    print(json.dumps({"packageName": PACKAGE, "authority": AUTHORITY, "versionCode": version,
+    (version, cert, name), digest, fields = checked_apk(a.trusted_apk, a.build_tools, "36")
+    print(json.dumps({"packageName": PACKAGE, "authority": AUTHORITY, "versionCode": version, "versionName": name,
         "signerSha256": cert, "apkSha256": digest, "verification": "OFFLINE_APK_MANIFEST_ONLY",
         "deviceVerified": False, "runtimeReadChecked": False,
         "manifestAccess": declared_access(fields), **fields}, sort_keys=True, indent=2))
@@ -206,7 +207,7 @@ def run(a):
     compare(expected,installed)
     if trusted_digest!=installed_digest:
         raise ValueError("Installed xDrip APK has different bytes from the trusted APK")
-    print(json.dumps({"packageName":PACKAGE,"authority":AUTHORITY,"versionCode":installed[0],
+    print(json.dumps({"packageName":PACKAGE,"authority":AUTHORITY,"versionCode":installed[0],"versionName":installed[2],
         "signerSha256":installed[1],"androidApi":36,"verification":"INSTALLED_APK_IDENTITY_ONLY",
         "exactApkBytesMatched":True,"runtimeReadChecked":False,
         "manifestAccess":declared_access(fields),**fields},

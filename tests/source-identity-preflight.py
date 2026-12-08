@@ -46,14 +46,18 @@ print("PASS six manifest-only compatibility assessments")
 signed="Signer #1 certificate SHA-256 digest: "+"a"*64
 good=x.parse_identity(badging,xml,signed)
 assert x.parse_identity(badging,full,signed)==good
-assert good==(124,"a"*64)
+numbered_permission="\n  E: uses-permission\n    A: android:name(0x01010003)=\"android.permission.FLASHLIGHT\"\n  E: uses-permission-sdk-23\n    A: android:name(0x01010003)=\"android.permission.CAMERA\""
+assert x.parse_identity(badging,xml.replace("  E: application",numbered_permission+"\n  E: application",1),signed)==good
+assert good==(124,"a"*64,"1")
 assert x.compare(good,good) is None
 reject(lambda:x.parse_identity(badging.replace("124","0"),xml,signed))
 reject(lambda:x.parse_identity(badging.replace("dexdrip","other"),xml,signed))
 reject(lambda:x.parse_identity(badging,xml.replace("contentprovider","private"),signed))
 reject(lambda:x.parse_identity(badging,xml,signed+"\n"+signed.replace("#1","#2")))
-reject(lambda:x.compare(good,(124,"b"*64)))
-reject(lambda:x.compare(good,(125,"a"*64)))
+reject(lambda:x.compare(good,(124,"b"*64,"1")))
+reject(lambda:x.compare(good,(125,"a"*64,"1")))
+reject(lambda:x.compare(good,(124,"a"*64,"2")))
+reject(lambda:x.parse_identity(badging.replace("versionName", "other"),xml,signed))
 print("PASS installed xDrip identity preflight: constrained paths, single certificate, exact provider/version and independent pin")
 
 # Exercise the complete read-only flow with an independent fake device.

@@ -38,7 +38,7 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
             String[] uidPackages=pm.getPackagesForUid(uid);
             boolean exact=uidPackages!=null&&uidPackages.length==1&&p.packageName.equals(uidPackages[0])
                 &&pkg.applicationInfo!=null&&pkg.applicationInfo.uid==uid;
-            return new Observed(p.packageName,p.authority,cert,pkg.getLongVersionCode(),uid,p.exported,
+            return new Observed(p.packageName,p.authority,cert,pkg.getLongVersionCode(),pkg.versionName,uid,p.exported,
                 exact&&p.enabled&&p.applicationInfo.enabled,single);
         }catch(PackageManager.NameNotFoundException e){return null;}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException("Digest unavailable",e);}

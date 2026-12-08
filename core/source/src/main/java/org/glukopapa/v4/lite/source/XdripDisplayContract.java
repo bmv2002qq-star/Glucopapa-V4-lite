@@ -12,25 +12,26 @@ public final class XdripDisplayContract {
     public static final String URI="content://"+AUTHORITY+"/bg";
     public static final String SELECTION="bg";
     public static final String SOURCE="xdrip-provider-display-v1";
-    public record Pin(String packageName,String authority,String signerSha256,long versionCode){
-        public Pin{identity(packageName,authority,signerSha256,versionCode);}
+    public record Pin(String packageName,String authority,String signerSha256,long versionCode,String versionName){
+        public Pin{identity(packageName,authority,signerSha256,versionCode,versionName);}
     }
-    public record Observed(String packageName,String authority,String signerSha256,long versionCode,int uid,
+    public record Observed(String packageName,String authority,String signerSha256,long versionCode,String versionName,int uid,
                            boolean exported,boolean enabled,boolean singleSigner){}
     public record IdentityMatch(boolean matched,String status){}
     public record DisplayRow(long timestampMs,BigDecimal mgdl,String direction,Boolean upstreamStale,Boolean upstreamReallyStale){}
     public record Observation(CgmIntake.Reading reading,IdentityMatch identity,Boolean upstreamStale,
                               Boolean upstreamReallyStale,boolean historyProven){}
-    private static void identity(String pkg,String authority,String cert,long version){
+    private static void identity(String pkg,String authority,String cert,long version,String name){
         if(!DEFAULT_PACKAGE.equals(pkg)||!AUTHORITY.equals(authority)||cert==null||
-           !cert.matches("[a-f0-9]{64}")||version<1)throw new IllegalArgumentException("Unsupported provider identity");
+           !cert.matches("[a-f0-9]{64}")||version<1||name==null||!name.matches("[A-Za-z0-9][A-Za-z0-9._+-]{0,79}"))throw new IllegalArgumentException("Unsupported provider identity");
     }
     public static IdentityMatch match(Pin pin,Observed seen){
         if(pin==null)return new IdentityMatch(false,"NO_APPROVED_PIN");
         if(seen==null)return new IdentityMatch(false,"PROVIDER_ABSENT");
         if(!seen.enabled()||!seen.exported()||!seen.singleSigner()||seen.uid()<=0||
            !pin.packageName().equals(seen.packageName())||!pin.authority().equals(seen.authority())||
-           !pin.signerSha256().equals(seen.signerSha256())||pin.versionCode()!=seen.versionCode())
+           !pin.signerSha256().equals(seen.signerSha256())||pin.versionCode()!=seen.versionCode()
+           ||!pin.versionName().equals(seen.versionName()))
             return new IdentityMatch(false,"IDENTITY_OR_VERSION_MISMATCH");
         return new IdentityMatch(true,"IDENTITY_MATCH_ONLY");
     }
