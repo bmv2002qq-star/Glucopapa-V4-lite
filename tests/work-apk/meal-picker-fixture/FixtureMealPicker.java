@@ -11,13 +11,14 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** Same-signer, separately installed test instrumentation; no classes bundled in CORE. */
 public final class FixtureMealPicker extends Instrumentation {
-    private boolean returnJournal,revokeJournal;
+    private boolean returnJournal,revokeJournal,appendJournal;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         String mode=args==null?"":args.getString("fixture","");
         returnJournal="GP4JOURNALRETURN".equals(mode);
         revokeJournal="GP4JOURNALREVOKE".equals(mode);
-        if (!returnJournal && !revokeJournal && !"GP4MEALPICKER".equals(mode)) {
+        appendJournal="GP4JOURNALAPPEND".equals(mode);
+        if (!returnJournal && !revokeJournal && !appendJournal && !"GP4MEALPICKER".equals(mode)) {
             finish(Activity.RESULT_CANCELED, new Bundle());
             return;
         }
@@ -41,6 +42,17 @@ public final class FixtureMealPicker extends Instrumentation {
                     if(!fixtureOwner.enabled() || !fixtureOwner.toggle() || fixtureOwner.enabled())
                         throw new IllegalStateException("Expected disposable journal grant revocation");
                     var output=new Bundle();output.putString("journal_revoked","true");
+                    finish(Activity.RESULT_OK,output);return;
+                }
+                if(appendJournal){
+                    if(head==null || head.epoch()!=0 || head.revision()!=36)
+                        throw new IllegalStateException("Expected the disposable multi-page seed");
+                    var writer=new ConfirmedFactWriter(ledger);
+                    var owner=new ConfirmedFactWriter.VerifiedScope("local-owner",0,ConfirmedFactWriter.Role.M02);
+                    var now=Instant.now();
+                    var added=writer.confirmMeal(owner,"fixture-journal-next-row",now.minusSeconds(1),now,meal("FixtureJournalReturn37"));
+                    if(added.revision()!=37)throw new IllegalStateException("Expected one new row");
+                    var output=new Bundle();output.putString("return_rows","37");
                     finish(Activity.RESULT_OK,output);return;
                 }
                 if (head == null || head.epoch() != 0 || head.revision() != 0)

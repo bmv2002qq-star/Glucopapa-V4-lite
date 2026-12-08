@@ -70,10 +70,22 @@ def main(folder):
         u.click(u.M01,"Следующая страница")
         u.node(u.M01,"Показано записей: 36")
         action=seek()
+        pid=adb("shell","pidof",u.M01)
+        if not pid.isdecimal():raise AssertionError("Missing journal process")
+        if "Success" not in adb("install",str(folder/"functional/fixture-meal-picker.apk")).splitlines():
+            raise AssertionError("Install disposable append fixture failed")
+        installed.append(FIXTURE)
+        result=adb("shell","am","instrument","-w","-e","fixture","GP4JOURNALAPPEND",RUNNER)
+        if "return_rows=37" not in result or "INSTRUMENTATION_CODE: -1" not in result:
+            raise AssertionError("Disposable append failed")
+        u.node(u.M01,"Показано записей: 37")
+        if u.node(u.M01,action,True).get("clickable")!="true" or adb("shell","pidof",u.M01)!=pid:
+            raise AssertionError("Auto-refresh lost the visible page-two row")
+        print("PASS automatic refresh preserves the visible row on page two after one new fact",flush=True)
         u.click(u.M01,action)
         u.node(u.CORE,"Продукт: FixtureJournalReturn34")
         u.click(u.CORE,"Закрыть")
-        u.node(u.M01,"Показано записей: 36")
+        u.node(u.M01,"Показано записей: 37")
         returned=u.node(u.M01,action,True)
         if returned.get("clickable")!="true":raise AssertionError("Expected the same row in the viewport")
         print("PASS compact totals remain available and leave room to scroll; return shows the exact row on fresh page two",flush=True)

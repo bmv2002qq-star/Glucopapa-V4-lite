@@ -470,12 +470,28 @@ public abstract class WorkingJournalActivity extends Activity {
                 if(!paired.equals(pairing()) || refreshCalendar(Instant.now())){load(false);return;}
                 switch(state){
                     case UNCHANGED -> scheduleChangeCheck();
-                    case CHANGED -> load(false);
+                    case CHANGED -> refreshAtVisibleRow();
                     case DENIED -> show(WorkingJournalClient.Page.empty(WorkingJournalClient.State.DENIED));
                     case UNAVAILABLE -> show(WorkingJournalClient.Page.empty(WorkingJournalClient.State.UNAVAILABLE));
                 }
             });
         });
+    }
+
+    private void refreshAtVisibleRow(){
+        int top=scroll.getScrollY();
+        int bottom=top+scroll.getHeight();
+        // Revalidate a bounded number of pages; never reuse views or cursors from the old snapshot.
+        for(int i=0;displayed!=null && i<rows.getChildCount();i++){
+            var candidate=rows.getChildAt(i);
+            if(candidate.getTop()<bottom && candidate.getBottom()>top
+                && candidate.getTag() instanceof String id){
+                returnAnchor=new ReturnAnchor(displayed,day,zone,period,filter,id);
+                returnPages=RETURN_PAGE_LIMIT;returnSearching=true;
+                break;
+            }
+        }
+        load(false);
     }
 
     private void clearPages(){
@@ -560,6 +576,7 @@ public abstract class WorkingJournalActivity extends Activity {
                 +" · "+(type?"Еда":"Инъекция");
             String visibleLabel=exact?"№"+matched+" · "+title:title;
             label.setText(visibleLabel);
+            label.setTag(row.id());
             label.setTextSize(18);
             if(exact){
                 label.setContentDescription("Открыть в CORE · "+visibleLabel);
