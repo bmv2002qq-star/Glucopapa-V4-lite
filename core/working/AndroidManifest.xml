@@ -8,8 +8,7 @@
         <package android:name="org.glukopapa.v4.lite.m02"/>
         <package android:name="org.glukopapa.v4.lite.m03"/>
     </queries>
-    <application android:name="org.glukopapa.v4.lite.working.WorkCoreApplication" android:label="ГлюкоПапа · CORE" android:allowBackup="false"
-        android:networkSecurityConfig="@xml/local_xdrip_network">
+    <application android:name="org.glukopapa.v4.lite.working.WorkCoreApplication" android:label="ГлюкоПапа · CORE" android:allowBackup="false" android:networkSecurityConfig="@xml/local_xdrip_network">
         <activity android:name="org.glukopapa.v4.lite.working.WorkCoreActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
