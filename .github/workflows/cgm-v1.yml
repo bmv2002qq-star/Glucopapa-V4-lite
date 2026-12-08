@@ -2,7 +2,7 @@ name: CGM V1 synthetic intake proof
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, integration/v4-lite]
     paths:
       - 'core/cgm/**'
       - 'tests/cgm-v1/**'

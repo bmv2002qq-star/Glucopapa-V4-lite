@@ -317,16 +317,14 @@ public final class WorkSourceStatusActivity extends Activity {
                 java.math.BigDecimal originalMgDl=null;
                 Instant alternateTime=null;
                 try{
-                    var requested=Instant.now();
-                    var batch=XdripHttpReader.readLatestV2("local-owner",requested,new CgmIntake(Duration.ofSeconds(5)));
-                    var received=Instant.now();
+                    var batch=XdripHttpReader.readLatestV2("local-owner",Clock.systemUTC(),new CgmIntake(Duration.ZERO));
                     if(batch.readings().isEmpty()){
                         status="Локальная веб-служба ответила, но записей нет.";
                     }else{
                         var reading=batch.readings().get(0);
                         var measured=reading.raw().measured();
-                        if(reading.quality()!=CgmIntake.Quality.UNVERIFIED_SOURCE || received.isBefore(requested)
-                                || measured.isAfter(received)){
+                        var received=reading.received();
+                        if(reading.quality()!=CgmIntake.Quality.UNVERIFIED_SOURCE || measured.isAfter(received)){
                             status="Ответ веб-службы не прошёл проверку формата или времени.";
                         }else if(Duration.between(measured,received).compareTo(Duration.ofMinutes(15))>0){
                             status="Локальная веб-служба вернула старую запись. Источник не подтверждён.";

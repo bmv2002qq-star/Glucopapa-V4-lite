@@ -13,6 +13,35 @@ public final class XdripHttpReaderTest{
     record Reply(int status,byte[] body){}
     static Reply reply(int status,String body){return new Reply(status,body.getBytes(StandardCharsets.UTF_8));}
     static void check(boolean b,String s){if(!b)throw new AssertionError(s);count++;}
+    static Clock twoReads(Instant begin,Instant end){
+        return new Clock(){
+            private int index;
+            @Override public ZoneId getZone(){return ZoneOffset.UTC;}
+            @Override public Clock withZone(ZoneId zone){throw new UnsupportedOperationException();}
+            @Override public Instant instant(){
+                return switch(index++){case 0 -> begin;case 1 -> end;
+                    default -> throw new AssertionError("Unexpected test clock read");};
+            }
+        };
+    }
+    static String at(Instant stamp){return "["+ROW.replace("180.125","180").replace(Long.toString(T.toEpochMilli()),Long.toString(stamp.toEpochMilli()))+"]";}
+    static void receiptTimes(AtomicReference<Reply> reply)throws Exception{
+        Instant sample=T.plusMillis(800),received=T.plusMillis(1200);
+        reply.set(reply(200,at(sample)));
+        var b=XdripHttpReader.readLatestV2("synthetic-p1",twoReads(T,received),INTAKE);
+        check(b.readings().size()==1&&b.readings().get(0).quality()==CgmIntake.Quality.UNVERIFIED_SOURCE
+            &&b.readings().get(0).received().equals(received),"sample arriving during GET can be shown as unverified");
+        reply.set(reply(200,at(received.plusMillis(1))));
+        var future=XdripHttpReader.readLatestV2("synthetic-p1",twoReads(T,received),INTAKE);
+        check(future.readings().size()==1&&future.readings().get(0).quality()==CgmIntake.Quality.INVALID,
+            "measurement later than receipt remains invalid");
+        reply.set(reply(200,"[]"));
+        try{
+            XdripHttpReader.readLatestV2("synthetic-p1",twoReads(T,T.minusMillis(1)),INTAKE);
+            throw new AssertionError("clock rollback accepted");
+        }catch(IOException expected){count++;}
+        System.out.println("PASS live xDrip receipt time: in-flight point, future point and backwards clock");
+    }
     static void reject(AtomicReference<Reply> r,Reply v)throws Exception{
         r.set(v);try{XdripHttpReader.read("synthetic-p1",1,T,INTAKE);}catch(IOException e){count++;return;}
         throw new AssertionError("Invalid response accepted");
@@ -48,6 +77,7 @@ public final class XdripHttpReaderTest{
             reject(response,reply(200," ".repeat(XdripHttpReader.MAX_BYTES+1)));
             response.set(reply(200,"[]"));
             check(XdripHttpReader.read("synthetic-p1",1,T,INTAKE).readings().isEmpty(),"empty response");
+            receiptTimes(response);
             System.out.println("PASS XdripHttpReader "+count+"/"+count);
         }finally{server.stop(0);}
     }

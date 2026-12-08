@@ -20,6 +20,19 @@ public final class XdripHttpReader {
     public static XdripSgvAdapter.Batch readLatestV2(String profile,Instant received,CgmIntake intake)throws IOException{
         return read(profile,1,received,intake,true);
     }
+    /** Timestamp this live read at receipt, not at the start of the HTTP request. */
+    public static XdripSgvAdapter.Batch readLatestV2(String profile,Clock clock,CgmIntake intake)throws IOException{
+        Objects.requireNonNull(clock);Objects.requireNonNull(intake);
+        Instant started=clock.instant();
+        var rows=fetchRows(1);
+        Instant received=clock.instant();
+        if(received.isBefore(started))throw new IOException("Clock moved backwards during local SGV fetch");
+        try{
+            return XdripSgvAdapter.decodeLatestV2(profile,rows,received,intake);
+        }catch(IllegalArgumentException|ArithmeticException e){
+            throw new IOException("Invalid local SGV response",e);
+        }
+    }
     private static XdripSgvAdapter.Batch read(String profile,int count,Instant received,CgmIntake intake,
                                               boolean legacyLatest)throws IOException{
         Objects.requireNonNull(received);Objects.requireNonNull(intake);
