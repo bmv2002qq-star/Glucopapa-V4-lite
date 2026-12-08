@@ -4,6 +4,9 @@ import java.net.*;
 import java.nio.ByteBuffer;
 import java.nio.charset.*;
 import java.time.Instant;
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Read-only loopback transport. Does not authenticate a source or schedule polling. */
@@ -19,8 +22,28 @@ public final class XdripHttpReader {
     }
     private static XdripSgvAdapter.Batch read(String profile,int count,Instant received,CgmIntake intake,
                                               boolean legacyLatest)throws IOException{
-        if(count<1||count>1000)throw new IllegalArgumentException("Count limit");
         Objects.requireNonNull(received);Objects.requireNonNull(intake);
+        var rows=fetchRows(count);
+        try{
+            return legacyLatest ? XdripSgvAdapter.decodeLatestV2(profile,rows,received,intake)
+                                : XdripSgvAdapter.decode(profile,rows,received,intake);
+        }catch(IllegalArgumentException|ArithmeticException e){throw new IOException("Invalid local SGV response",e);}
+    }
+    /** V2 retrospective request, kept separate from current polling and persistence. */
+    public static XdripSgvAdapter.HistoryReview readHistoryV2(String profile,XdripSgvAdapter.HistoryAnchor anchor,
+                                                              Clock clock,CgmIntake intake)throws IOException{
+        Objects.requireNonNull(clock);Objects.requireNonNull(intake);
+        var started=clock.instant();
+        if(!XdripSgvAdapter.validHistoryAnchor(anchor,started))
+            return XdripSgvAdapter.HistoryReview.refuse(XdripSgvAdapter.HistoryState.NEEDS_ANCHOR);
+        var rows=fetchRows(XdripSgvAdapter.V2_HISTORY_COUNT);
+        var finished=clock.instant();
+        if(finished.isBefore(started))
+            return XdripSgvAdapter.HistoryReview.refuse(XdripSgvAdapter.HistoryState.NEEDS_ANCHOR);
+        return XdripSgvAdapter.reviewHistoryV2(profile,rows,anchor,finished,intake);
+    }
+    private static List<Map<String,?>> fetchRows(int count)throws IOException{
+        if(count<1||count>1000)throw new IllegalArgumentException("Count limit");
         URL endpoint=URI.create(XdripSgvAdapter.LOCAL_ENDPOINT+"?count="+count).toURL();
         HttpURLConnection c=(HttpURLConnection)endpoint.openConnection(Proxy.NO_PROXY);
         c.setInstanceFollowRedirects(false);c.setConnectTimeout(2000);c.setReadTimeout(2000);
@@ -47,8 +70,7 @@ public final class XdripHttpReader {
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
             var rows=SgvJson.rows(json);
             if(rows.size()>count)throw new IOException("Unexpected row count");
-            return legacyLatest ? XdripSgvAdapter.decodeLatestV2(profile,rows,received,intake)
-                                : XdripSgvAdapter.decode(profile,rows,received,intake);
+            return rows;
         }catch(IllegalArgumentException|ArithmeticException e){throw new IOException("Invalid local SGV response",e);}
         finally{c.disconnect();}
     }

@@ -1,6 +1,7 @@
 package org.glukopapa.v4.lite.cgm;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -56,6 +57,69 @@ public final class XdripSgvAdapter {
         var raw=new CgmIntake.Raw("local-web-"+stamp,sgv,CgmIntake.Unit.MG_DL,ts,null);
         var source=new CgmIntake.Source(profile,SOURCE,false);
         return new Batch(List.of(intake.normalize(source,raw,received)),false);
+    }
+    static final int V2_HISTORY_COUNT=288;
+    private static final Duration HISTORY_WINDOW=Duration.ofHours(24);
+    private static final Duration ANCHOR_RECEIPT_WINDOW=Duration.ofMinutes(1);
+    private static final Instant FIRST=Instant.parse("2000-01-01T00:00:00Z");
+    private static final Set<String> DIRECTIONS=Set.of("DoubleUp","SingleUp","FortyFiveUp","Flat","FortyFiveDown","SingleDown","DoubleDown");
+    public enum HistoryState { NEEDS_ANCHOR,EMPTY,INVALID,ANCHOR_MISMATCH,CONFLICT,MATCHED_UNVERIFIED }
+
+    /** Metadata from a separate candidate observation. A timestamp/value match does not authenticate HTTP. */
+    public record HistoryAnchor(Instant measured,Instant received,BigDecimal originalMgDl) {}
+    public record HistoryReview(HistoryState state,List<CgmIntake.Reading> readings){
+        public HistoryReview {
+            Objects.requireNonNull(state);readings=List.copyOf(readings);
+            if(state!=HistoryState.MATCHED_UNVERIFIED&&!readings.isEmpty())
+                throw new IllegalArgumentException("Refused history cannot return rows");
+            if(readings.stream().anyMatch(x->x.quality()!=CgmIntake.Quality.UNVERIFIED_SOURCE||x.normalizedMmolL()!=null))
+                throw new IllegalArgumentException("History review cannot confer source trust");
+        }
+        static HistoryReview refuse(HistoryState state){return new HistoryReview(state,List.of());}
+        public boolean historyProven(){return false;}
+    }
+    static boolean validHistoryAnchor(HistoryAnchor a,Instant now){
+        return a!=null&&now!=null&&a.measured()!=null&&a.received()!=null&&a.originalMgDl()!=null
+            &&!a.measured().isBefore(FIRST)&&!a.measured().isBefore(now.minus(HISTORY_WINDOW))
+            &&!a.measured().isAfter(a.received())&&!a.received().isAfter(now)
+            &&Duration.between(a.received(),now).compareTo(ANCHOR_RECEIPT_WINDOW)<=0
+            &&a.originalMgDl().compareTo(BigDecimal.valueOf(28))>=0&&a.originalMgDl().compareTo(BigDecimal.valueOf(540))<=0;
+    }
+    private record HistoryWire(int mgDl,String trend){}
+    static HistoryReview reviewHistoryV2(String profile,List<Map<String,?>> rows,HistoryAnchor a,
+                                         Instant now,CgmIntake intake){
+        if(!validHistoryAnchor(a,now))return HistoryReview.refuse(HistoryState.NEEDS_ANCHOR);
+        if(rows==null||rows.size()>V2_HISTORY_COUNT)return HistoryReview.refuse(HistoryState.INVALID);
+        if(rows.isEmpty())return HistoryReview.refuse(HistoryState.EMPTY);
+        try{
+            var ordered=new TreeMap<Instant,HistoryWire>();
+            int expected=a.originalMgDl().intValue();
+            boolean matched=false;
+            for(var row:rows){
+                if(row==null)return HistoryReview.refuse(HistoryState.INVALID);
+                var stamp=number(row.get("date"));var value=number(row.get("sgv"));
+                if(stamp.scale()!=0||value.scale()!=0)return HistoryReview.refuse(HistoryState.INVALID);
+                var ts=Instant.ofEpochMilli(stamp.longValueExact());int mgDl=value.intValueExact();
+                if(ts.isBefore(FIRST)||ts.isAfter(now)||mgDl<27||mgDl>540)
+                    return HistoryReview.refuse(HistoryState.INVALID);
+                if(ts.equals(a.measured())){
+                    if(mgDl!=expected)return HistoryReview.refuse(HistoryState.ANCHOR_MISMATCH);
+                    matched=true;continue;
+                }
+                if(ts.isBefore(now.minus(HISTORY_WINDOW))||!ts.isBefore(a.measured())||mgDl==27)continue;
+                Object trend=row.get("direction");
+                var wire=new HistoryWire(mgDl,trend instanceof String s&&DIRECTIONS.contains(s)?s:null);
+                var old=ordered.putIfAbsent(ts,wire);
+                if(old!=null&&!old.equals(wire))return HistoryReview.refuse(HistoryState.CONFLICT);
+            }
+            if(!matched)return HistoryReview.refuse(HistoryState.ANCHOR_MISMATCH);
+            var source=new CgmIntake.Source(profile,SOURCE,false);
+            var output=new ArrayList<CgmIntake.Reading>();
+            ordered.forEach((ts,w)->output.add(intake.normalize(source,
+                new CgmIntake.Raw("local-web-"+ts.toEpochMilli(),BigDecimal.valueOf(w.mgDl()),
+                    CgmIntake.Unit.MG_DL,ts,w.trend()),now)));
+            return new HistoryReview(HistoryState.MATCHED_UNVERIFIED,output);
+        }catch(IllegalArgumentException|ArithmeticException invalid){return HistoryReview.refuse(HistoryState.INVALID);}
     }
     public static Batch decode(String profile,List<Map<String,?>> rows,Instant received,CgmIntake intake){
         Objects.requireNonNull(received);Objects.requireNonNull(intake);

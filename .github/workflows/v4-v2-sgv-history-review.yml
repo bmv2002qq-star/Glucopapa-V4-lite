@@ -1,0 +1,27 @@
+name: V4 V2-style CGM history review
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - 'tests/cgm-v1/V2LoopbackHistoryReviewTest.java'
+      - '.github/workflows/v4-v2-sgv-history-review.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check the exact fixed loopback route and anchored history rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          cgm=core/cgm/src/main/java/org/glukopapa/v4/lite/cgm
+          out="$(mktemp -d)"
+          javac --release 17 --add-modules jdk.httpserver -d "$out" "$cgm"/{CgmIntake,SgvJson,XdripSgvAdapter,XdripHttpReader}.java tests/cgm-v1/V2LoopbackHistoryReviewTest.java
+          java --add-modules jdk.httpserver -cp "$out" V2LoopbackHistoryReviewTest
