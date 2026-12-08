@@ -11,6 +11,8 @@ on:
       - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java'
       - 'tests/m0[456]-research/**'
       - 'tests/model-seams/**'
+      - 'tests/work-apk/check.py'
+      - 'tests/work-apk/research-boundary-test.py'
 
 permissions:
   contents: read
@@ -39,3 +41,5 @@ jobs:
         run: bash tests/m06-research/run-cob-input.sh
       - name: Cross-module UNKNOWN boundaries
         run: bash tests/model-seams/run.sh
+      - name: Packaging policy keeps research outside WORK APKs
+        run: python3 tests/work-apk/research-boundary-test.py

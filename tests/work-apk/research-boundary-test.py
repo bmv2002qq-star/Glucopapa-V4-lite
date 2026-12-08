@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import check
 
 
-def verify(entries, expected=None):
+def verify(entries, expected=None, role="core"):
     with TemporaryDirectory() as d:
         apk = Path(d) / "core.apk"
         with ZipFile(apk, "w") as z:
@@ -17,11 +17,11 @@ def verify(entries, expected=None):
         signer = "1" * 64
         outputs = [
             f"Signer #1 certificate SHA-256 digest: {signer}\nVerified using v2 scheme (APK Signature Scheme v2): true\n",
-            ' A: package="org.glukopapa.v4.lite.core"\n A: allowBackup(0x01010280)=false\n',
+            f' A: package="org.glukopapa.v4.lite.{role}"\n A: allowBackup(0x01010280)=false\n',
         ]
         try:
             with patch.object(check, "cmd", side_effect=outputs):
-                check.check(apk, "core", signer, Path(d))
+                check.check(apk, role, signer, Path(d))
         except ValueError as e:
             assert expected is not None and str(e) == expected, str(e)
         else:
@@ -51,3 +51,11 @@ for name,dex in (("QaLedgerBackup","classes.dex"),("QaLedgerRestore$Review","cla
 verify({"classes.dex":clean,"classes2.dex":b"CREATE TABLE qa_restore_receipt(epoch INTEGER PRIMARY KEY)"},
        "QA restore receipt table marker is forbidden in WORK DEX")
 print("PASS 5 QA receipt leakage cases")
+
+# Current test-only M05 -> M06 boundary must stay outside every recording package.
+iob_status = b"Lorg/glukopapa/v4/lite/research/calc/SyntheticIobAvailability;"
+for role in ("core", "m01", "m02", "m03"):
+    verify({"classes.dex": clean}, role=role)
+    verify({"classes.dex": clean, "classes2.dex": clean + b"\0" + iob_status},
+           "research application class is forbidden in WORK DEX", role)
+print("PASS 8 per-role model isolation controls")
