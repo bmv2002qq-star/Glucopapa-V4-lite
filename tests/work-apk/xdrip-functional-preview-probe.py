@@ -222,9 +222,9 @@ def check_legacy_sgv(adb):
             if state["mode"]=="redirect":
                 self.send_response(302);self.send_header("Location","/must-not-follow");self.end_headers();return
             delta=1200 if state["mode"]=="stale" else 10
-            stamp=(int(time.time())-delta)*1000
+            stamp=state["live_stamp"] if state["mode"] in ("auto_live","auto_conflict") else (int(time.time())-delta)*1000
             iso=dt.datetime.fromtimestamp(stamp/1000,dt.timezone(dt.timedelta(hours=3))).strftime("%Y-%m-%dT%H:%M:%S.000%z")
-            row={"sgv":121,"dateString":iso}
+            row={"sgv":122 if state["mode"]=="auto_conflict" else 121,"dateString":iso}
             if state["mode"] in ("fresh","mismatch"): row["date"]=stamp+(1000 if state["mode"]=="mismatch" else 0)
             if state["mode"]=="future": row={"sgv":121,"date":int((time.time()+60)*1000)}
             payload=[] if state["mode"]=="empty" else [row]
@@ -251,7 +251,8 @@ def check_legacy_sgv(adb):
                 raise AssertionError("Unexpected request, retry, or redirect")
             if "121 mg/dL" in adb("shell","cat",u.DUMP):
                 raise AssertionError("Unverified loopback value leaked to the screen")
-            state["mode"]="fresh"
+            state["live_stamp"]=(int(time.time())-10)*1000
+            state["mode"]="auto_live"
             before=len(requests)
             u.click(u.CORE,"Включить просмотр как в V2")
             expect_rows=time.monotonic()+10
@@ -272,6 +273,8 @@ def check_legacy_sgv(adb):
                 except ET.ParseError:
                     pass
             if not rendered: raise AssertionError("Legacy viewing omitted its source warning or original unit")
+            state["mode"]="auto_conflict"
+            u.node(u.CORE,"Несовпадающие показания с одинаковым временем. Просмотр отклонён.")
             u.click(u.CORE,"Остановить просмотр V2")
             u.node(u.CORE,"Проверка ещё не выполнена.")
             print("PASS CORE reads V1/V2 local SGV; fresh, stale, empty, conflicting/future time, redirect and opt-in V2 viewing",flush=True)

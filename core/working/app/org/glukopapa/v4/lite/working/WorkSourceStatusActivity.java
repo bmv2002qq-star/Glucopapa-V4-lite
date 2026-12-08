@@ -78,6 +78,8 @@ public final class WorkSourceStatusActivity extends Activity {
     private Button legacy;
     private Button legacyAuto;
     private boolean legacyPolling;
+    private record LegacySeen(Instant measured,java.math.BigDecimal mgDl){}
+    private LegacySeen lastLegacy;
     private final Runnable legacyTick=new Runnable(){
         @Override public void run(){
             if(!legacyPolling || !visible || !hasWindowFocus() || isFinishing() || isDestroyed())return;
@@ -268,13 +270,13 @@ public final class WorkSourceStatusActivity extends Activity {
     private void toggleLegacy(){
         if(legacyPolling){stopLegacy();forgetResult();setButtons(true);return;}
         if(!visible || !hasWindowFocus() || current!=null || !new WorkingOwnerState(this).ready())return;
-        legacyPolling=true;legacyAuto.setText("Остановить просмотр V2");
+        legacyPolling=true;lastLegacy=null;legacyAuto.setText("Остановить просмотр V2");
         legacyTick.run();
     }
 
     private void stopLegacy(){
         if(!legacyPolling)return;
-        legacyPolling=false;main.removeCallbacks(legacyTick);
+        legacyPolling=false;lastLegacy=null;main.removeCallbacks(legacyTick);
         legacyAuto.setText("Включить просмотр как в V2");setButtons(current==null);
     }
 
@@ -291,6 +293,7 @@ public final class WorkSourceStatusActivity extends Activity {
             worker.execute(()->{
                 String status;
                 Instant measuredAt=null;
+                java.math.BigDecimal originalMgDl=null;
                 try{
                     var requested=Instant.now();
                     var batch=XdripHttpReader.readLatestV2("local-owner",requested,new CgmIntake(Duration.ofSeconds(5)));
@@ -307,6 +310,7 @@ public final class WorkSourceStatusActivity extends Activity {
                             status="Локальная веб-служба вернула старую запись. Источник не подтверждён.";
                         }else{
                             measuredAt=measured;
+                            originalMgDl=reading.raw().value();
                             if(auto){
                                 var timestamp=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
                                 status="Веб-служба: "+reading.raw().value().toPlainString()+" mg/dL · "+timestamp.format(measured)
@@ -328,11 +332,23 @@ public final class WorkSourceStatusActivity extends Activity {
                 }
                 String shown=status;
                 Instant measured=measuredAt;
+                var incoming=measured==null?null:new LegacySeen(measured,originalMgDl);
                 main.post(()->{
                     if(current!=sign || !visible || isFinishing() || isDestroyed())return;
                     finish(sign);
                     if(!hasWindowFocus() || auto&&!legacyPolling || !new WorkingOwnerState(this).ready())return;
-                    if(auto && measured!=null){
+                    if(auto && incoming!=null){
+                        // The V2 live route keyed observation identity by time, not by receipt time.
+                        // This is only a screen-session watermark, not a journal write.
+                        if(lastLegacy!=null){
+                            int order=incoming.measured().compareTo(lastLegacy.measured());
+                            if(order<0 || order==0&&incoming.mgDl().compareTo(lastLegacy.mgDl())!=0){
+                                result.setText(order<0?"Получена более ранняя запись. Текущий просмотр не обновлён."
+                                    :"Несовпадающие показания с одинаковым временем. Просмотр отклонён.");
+                                return;
+                            }
+                        }
+                        lastLegacy=incoming;
                         long ttl=WorkSourcePreviewAge.remainingMillis(measured,Instant.now(),Duration.ofMinutes(15),RECENT_STATUS_MS);
                         if(ttl<=0){result.setText(EXPIRED);return;}
                         result.setText(shown);main.postDelayed(expireRecent,ttl);
