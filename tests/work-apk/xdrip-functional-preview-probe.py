@@ -52,11 +52,14 @@ def wait_focus(adb, accept):
     until = time.monotonic() + 8
     focus = ""
     while time.monotonic() < until:
-        match = re.search(r"(?m)^\s*mCurrentFocus=(.*)$", adb("shell", "dumpsys", "window", "windows"))
-        if match:
-            focus = match.group(1)
-            if accept(focus):
-                return
+        # Full WM dump includes the display focus fields; the windows-only selector omits them.
+        raw = adb("shell", "dumpsys", "window")
+        candidates = re.findall(r"(?m)^\s*mCurrentFocus=(.*)$", raw)
+        if not candidates:
+            candidates = re.findall(r"(?m)^\s*mFocusedWindow=(.*)$", raw)
+        focus = " | ".join(candidates)
+        if any(accept(window) for window in candidates):
+            return
         time.sleep(0.25)
     raise AssertionError("Unexpected Android window focus: " + focus)
 
