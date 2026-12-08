@@ -1,0 +1,2 @@
+# Public analytical Gamma reference
+Compares the static Q14 Gamma shape to Apache Commons Math 3.6.1 on fictional values using a pinned temporary JAR. Time scaling is derived independently from the public Q function, not from constants in the archival source. Zero and tail cases are included. Archived source, patient data, and clinical code are not included. This is parity evidence for the static Gamma component, not full TC-COB, Android acceptance or clinical validity.

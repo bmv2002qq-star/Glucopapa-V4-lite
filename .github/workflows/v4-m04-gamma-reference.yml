@@ -1,0 +1,21 @@
+name: V4 Lite pinned Apache Commons Gamma reference
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - 'tests/m04-gamma-reference/**'
+      - '.github/workflows/v4-m04-gamma-reference.yml'
+permissions:
+  contents: read
+jobs:
+  static-shape:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compare public Gamma tail with synthetic Q14 reference
+        run: bash tests/m04-gamma-reference/run.sh
