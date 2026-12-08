@@ -18,7 +18,7 @@ public final class HistoryInstrument extends Instrumentation {
     private static final String APP = "org.glukopapa.v4.lite.qa.history";
     private static final String PROFILE = "synthetic-history-only";
     private static final String CERT = "ab".repeat(32);
-    private static final Source SYNTHETIC = new Source("org.glukopapa.synthetic", "org.glukopapa.synthetic.history", CERT, 1);
+    private static final Source SYNTHETIC = new Source("org.glukopapa.synthetic", "org.glukopapa.synthetic.history", CERT, 1,"fixture-release-1","1".repeat(64));
     private record Fixture(Sample sample) {}
 
     @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }

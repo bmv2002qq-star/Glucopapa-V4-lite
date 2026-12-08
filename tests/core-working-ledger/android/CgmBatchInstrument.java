@@ -21,7 +21,7 @@ public final class CgmBatchInstrument extends Instrumentation {
         var result=new Bundle();
         try {
             check("org.glukopapa.v4.lite.core.ledgerprobe".equals(context.getPackageName()),"Disposable package only");
-            var source=new Source("fixture.source","fixture.source.storage","a".repeat(64),1);
+            var source=new Source("fixture.source","fixture.source.storage","a".repeat(64),1,"fixture-release-1","1".repeat(64));
             var existing=sample("first","123",1000,1100);
             var newRow=sample("second","121.5",1200,1350);
             var conflict=sample("first","122",1000,1150);

@@ -6,6 +6,7 @@ on:
       - 'core/working/java/org/glukopapa/v4/lite/working/WorkingCgmStore.java'
       - 'core/working/history/org/glukopapa/v4/lite/working/WorkingCgmProjection.java'
       - 'tests/core-working-ledger/android/CgmProjectionInstrument.java'
+      - 'tests/core-working-ledger/android/CgmStoreInstrument.java'
       - '.github/workflows/v4-work-cgm-store.yml'
 
 permissions:
@@ -48,9 +49,11 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash tests/core-working-ledger/android/run.sh test artifacts CgmProjectionInstrument
+          script: bash -o pipefail -c 'test "$(adb shell getprop ro.kernel.qemu)" = 1; bash tests/core-working-ledger/android/run.sh test artifacts CgmStoreInstrument; mv artifacts/android-ledger-evidence.txt artifacts/cgm-scope.txt; adb uninstall org.glukopapa.v4.lite.core.ledgerprobe; bash tests/core-working-ledger/android/run.sh test artifacts CgmProjectionInstrument'
       - uses: actions/upload-artifact@v4
         with:
           name: v4-work-cgm-store-api36-evidence
-          path: artifacts/android-ledger-evidence.txt
+          path: |
+            artifacts/cgm-scope.txt
+            artifacts/android-ledger-evidence.txt
           if-no-files-found: error

@@ -17,18 +17,21 @@ import java.util.Objects;
  * Display-only readings and unauthenticated loopback replies are not raw-history inputs.
  */
 final class WorkingCgmStore extends SQLiteOpenHelper {
-    static final String DB="core-cgm-raw-v1.sqlite";
+    // Old files lack a full source identity. Leave them untouched and never adopt their rows.
+    static final String DB="core-cgm-raw-v2.sqlite";
     static final int MAX_ROWS=256;
-    private static final String CHANNEL="verified-sgv-history-v1";
+    private static final String CHANNEL="verified-sgv-history-v2";
     enum Unit { MG_DL, MMOL_L }
     enum Disposition { INSERTED, DUPLICATE, CONFLICT }
     enum BatchState { APPLIED, INVALID_BATCH, CONFLICT }
     record BatchResult(BatchState state,int inserted,int duplicates) {}
-    record Source(String pkg,String authority,String certificate,long version) {
+    record Source(String pkg,String authority,String certificate,long version,String release,String apkDigest) {
         Source {
             if(pkg==null || !pkg.matches("[a-zA-Z0-9_.]{3,180}")
                 || authority==null || !authority.matches("[a-zA-Z0-9_.]{3,200}")
-                || certificate==null || !certificate.matches("[a-f0-9]{64}") || version<=0)
+                || certificate==null || !certificate.matches("[a-f0-9]{64}") || version<=0
+                || release==null || !release.matches("[A-Za-z0-9][A-Za-z0-9._+-]{0,79}")
+                || apkDigest==null || !apkDigest.matches("[a-f0-9]{64}"))
                 throw new IllegalArgumentException("Incomplete bound source");
         }
     }
@@ -44,15 +47,15 @@ final class WorkingCgmStore extends SQLiteOpenHelper {
         }
     }
     private static final String[] COLUMNS={"event_id","raw_value","unit","measured_ms","received_ms","package_name",
-        "authority","certificate","source_version"};
-    WorkingCgmStore(Context c){super(c.getApplicationContext(),DB,null,1);}
+        "authority","certificate","source_version","source_release","source_apk"};
+    WorkingCgmStore(Context c){super(c.getApplicationContext(),DB,null,2);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE cgm_reading (profile TEXT NOT NULL, channel TEXT NOT NULL, event_id TEXT NOT NULL,"
             +" raw_value TEXT NOT NULL, unit TEXT NOT NULL CHECK(unit IN ('MG_DL','MMOL_L')), measured_ms INTEGER NOT NULL,"
             +" received_ms INTEGER NOT NULL CHECK(received_ms>=measured_ms AND measured_ms>0), package_name TEXT NOT NULL,"
-            +" authority TEXT NOT NULL, certificate TEXT NOT NULL CHECK(length(certificate)=64), source_version INTEGER NOT NULL,"
+            +" authority TEXT NOT NULL, certificate TEXT NOT NULL CHECK(length(certificate)=64), source_version INTEGER NOT NULL, source_release TEXT NOT NULL, source_apk TEXT NOT NULL CHECK(length(source_apk)=64),"
             +" PRIMARY KEY(profile,channel,package_name,authority,event_id)) WITHOUT ROWID");
-        db.execSQL("CREATE INDEX cgm_window ON cgm_reading(profile,channel,package_name,authority,certificate,source_version,measured_ms DESC,event_id DESC)");
+        db.execSQL("CREATE INDEX cgm_window ON cgm_reading(profile,channel,package_name,authority,certificate,source_version,source_release,source_apk,measured_ms DESC,event_id DESC)");
         db.execSQL("CREATE TRIGGER cgm_immutable BEFORE UPDATE ON cgm_reading BEGIN SELECT RAISE(ABORT,'immutable CGM fact'); END");
     }
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
@@ -116,6 +119,7 @@ final class WorkingCgmStore extends SQLiteOpenHelper {
         row.put("measured_ms",sample.measuredMs());row.put("received_ms",sample.receivedMs());
         row.put("package_name",source.pkg());row.put("authority",source.authority());
         row.put("certificate",source.certificate());row.put("source_version",source.version());
+        row.put("source_release",source.release());row.put("source_apk",source.apkDigest());
         db.insertOrThrow("cgm_reading",null,row);
         return Disposition.INSERTED;
     }
@@ -129,10 +133,10 @@ final class WorkingCgmStore extends SQLiteOpenHelper {
         if(fromInclusive<=0 || toExclusive<=fromInclusive || limit<1 || limit>MAX_ROWS)
             throw new IllegalArgumentException("Invalid history window");
         var args=new String[]{profile,CHANNEL,source.pkg(),source.authority(),source.certificate(),
-            Long.toString(source.version()),Long.toString(fromInclusive),Long.toString(toExclusive)};
+            Long.toString(source.version()),source.release(),source.apkDigest(),Long.toString(fromInclusive),Long.toString(toExclusive)};
         var readings=new ArrayList<Sample>();
         try(var c=getReadableDatabase().query("cgm_reading",COLUMNS,
-            "profile=? AND channel=? AND package_name=? AND authority=? AND certificate=? AND source_version=?"
+            "profile=? AND channel=? AND package_name=? AND authority=? AND certificate=? AND source_version=? AND source_release=? AND source_apk=?"
             +" AND measured_ms>=? AND measured_ms<?",args,null,null,"measured_ms DESC,event_id DESC",Integer.toString(limit+1))){
             while(c.moveToNext()){
                 if(readings.size()==limit)return new LocalWindow(readings,true);
@@ -143,7 +147,7 @@ final class WorkingCgmStore extends SQLiteOpenHelper {
     }
     private record Saved(Source source,Sample sample){}
     private static Saved fromCursor(Cursor c){
-        return new Saved(new Source(c.getString(5),c.getString(6),c.getString(7),c.getLong(8)),
+        return new Saved(new Source(c.getString(5),c.getString(6),c.getString(7),c.getLong(8),c.getString(9),c.getString(10)),
             new Sample(c.getString(0),new BigDecimal(c.getString(1)),Unit.valueOf(c.getString(2)),c.getLong(3),c.getLong(4)));
     }
     private static void checkText(String text) {

@@ -26,8 +26,8 @@ public final class CgmProjectionInstrument extends Instrumentation {
             check("org.glukopapa.v4.lite.core.ledgerprobe".equals(context.getPackageName())
                 && android.os.Build.VERSION.SDK_INT==36 && "ranchu".equals(android.os.Build.HARDWARE),
                 "Disposable API 36 only");
-            var exact=new WorkingCgmStore.Source("fixture.source","fixture.data","a".repeat(64),10);
-            var wrong=new WorkingCgmStore.Source("fixture.source","fixture.data","b".repeat(64),10);
+            var exact=new WorkingCgmStore.Source("fixture.source","fixture.data","a".repeat(64),10,"fixture-release-10","1".repeat(64));
+            var wrong=new WorkingCgmStore.Source("fixture.source","fixture.data","b".repeat(64),10,"fixture-release-10","1".repeat(64));
             var mg=WorkingCgmStore.Unit.MG_DL;var mmol=WorkingCgmStore.Unit.MMOL_L;
             try(var store=new WorkingCgmStore(context)){
                 check(project(store,"chart",Optional.of(exact),16).status()==WorkingCgmProjection.Status.NO_LOCAL_ROWS,"No sample by default");

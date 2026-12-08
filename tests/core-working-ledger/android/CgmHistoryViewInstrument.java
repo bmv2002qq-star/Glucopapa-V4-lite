@@ -32,7 +32,7 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
         try {
             check("org.glukopapa.v4.lite.core.ledgerprobe".equals(context.getPackageName())
                 && android.os.Build.VERSION.SDK_INT==36 && "ranchu".equals(android.os.Build.HARDWARE),"Disposable API36 only");
-            var source=new WorkingCgmStore.Source("fixture.source","fixture.data","a".repeat(64),12);
+            var source=new WorkingCgmStore.Source("fixture.source","fixture.data","a".repeat(64),12,"fixture-release-12","1".repeat(64));
             WorkingCgmProjection.Result data,blocked,empty,unusable,mixed;
             try(var store=new WorkingCgmStore(context)){
                 for(long time:new long[]{2000,3000,7000,8000})store.remember("render",source,new WorkingCgmStore.Sample(
@@ -76,7 +76,7 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
                     view.showHistory(empty,new WorkingCgmProjection.Request("empty",Optional.of(source),FROM,TO.plusMillis(1)));
                     check(view.getContentDescription().toString().contains("для этого периода не загружена"),
                         "An old empty result cannot classify a new period");
-                    var changed=new WorkingCgmStore.Source("fixture.source","fixture.data","b".repeat(64),12);
+                    var changed=new WorkingCgmStore.Source("fixture.source","fixture.data","b".repeat(64),12,"fixture-release-12","1".repeat(64));
                     view.showHistory(data,new WorkingCgmProjection.Request("render",Optional.of(changed),FROM,TO));
                     check(view.getContentDescription().toString().contains("Источник или профиль изменился"),"Different signer rejected");
                     bitmap=render(view);check(!colorNear(bitmap,111,141),"No points after source switch");bitmap.recycle();
