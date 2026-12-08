@@ -1,6 +1,7 @@
 """Verify presentation of an amended meal from its exact linked injection."""
 import importlib.util
 import pathlib
+import re
 import sys
 
 spec = importlib.util.spec_from_file_location("linked", pathlib.Path(__file__).with_name("explicit-meal-link-probe.py"))
@@ -38,6 +39,12 @@ def main(out):
         e.expect("core", "Факт сохранён.")
         u.node(u.CORE, "Техническая схема журнала: 2")
         u.click(u.CORE, "Журнал: поправки")
+        e.tap("core", "Выбрать запись для поправки")
+        choice=u.node(u.CORE, "Еда · №1")
+        x1,y1,x2,y2=map(int,re.findall(r"\d+",choice.get("bounds","")))
+        if x1>=x2 or y1>=y2:
+            raise AssertionError("Meal picker row has no bounds")
+        adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
         u.node(u.CORE, "Еда · №1")
         u.node(u.CORE, "Исходная порция: 7 г")
         e.enter("core", "Уточнённая порция", "5")
