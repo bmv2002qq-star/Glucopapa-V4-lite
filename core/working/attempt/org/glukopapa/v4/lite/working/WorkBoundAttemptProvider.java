@@ -112,7 +112,7 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
                 };
             }
         }catch(BadParcelableException|DateTimeException|IllegalArgumentException e){return code("INVALID");}
-        catch(GeneralSecurityException|IOException|SQLiteException|java.security.ProviderException e){return code("UNAVAILABLE");}
+        catch(SQLiteException|java.security.ProviderException e){return code("UNAVAILABLE");}
     }
     private WorkingFactIntake.Lease receiptScope(WorkFactStageProvider stage,String profile){
         return AndroidWorkingCaller.lookupScope(getContext(),stage.registry(),stage.boundTrialOwner(),profile,1);
