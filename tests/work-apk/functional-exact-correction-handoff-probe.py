@@ -2,23 +2,52 @@
 import importlib.util
 import pathlib
 import sys
+import time
 from xml.etree import ElementTree
 
 spec = importlib.util.spec_from_file_location("linked", pathlib.Path(__file__).with_name("explicit-meal-link-probe.py"))
 link = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(link)
 e, u = link.e, link.u
+def journal_row(kind, expected_amended):
+    until=time.monotonic()+15
+    visible=[]
+    while time.monotonic()<until:
+        u.adb("shell","rm","-f",u.DUMP,check=False)
+        u.adb("shell","uiautomator","dump",u.DUMP,check=False)
+        try:
+            root=ElementTree.fromstring(u.adb("shell","cat",u.DUMP,check=False))
+        except ElementTree.ParseError:
+            continue
+        rows=[n for n in root.iter("node") if n.get("package")==u.M01 and
+              n.get("content-desc","").startswith("Открыть в CORE · №") and
+              n.get("content-desc","").endswith(" · "+kind)]
+        if len(rows)==1:break
+        visible=[(n.get("text"),n.get("content-desc"),n.get("bounds")) for n in root.iter("node")
+                 if n.get("package")==u.M01 and (n.get("text") or n.get("content-desc"))]
+    else:
+        raise AssertionError("No unique numbered "+kind+"; visible "+repr(visible))
+    text=rows[0].get("text","")
+    action=rows[0].get("content-desc","")
+    if (" · Исправлено · " in text)!=expected_amended:
+        raise AssertionError("Unexpected amendment state in visible row: "+repr(text))
+    if action!="Открыть в CORE · "+text:
+        raise AssertionError("Visible and accessible labels differ")
+    return action
+
 def open_numbered_meal(expect_amended=False):
     e.journal("Показано записей: 2")
-    nodes=ElementTree.fromstring(u.adb("shell", "cat", u.DUMP))
-    rows=[n for n in nodes.iter("node")
-          if n.get("package")==u.M01 and n.get("content-desc","").startswith("Открыть в CORE · №")]
-    meals=[n for n in rows if n.get("content-desc","").endswith(" · Еда")]
-    shots=[n for n in rows if n.get("content-desc","").endswith(" · Инъекция")]
-    if len(meals)!=1 or len(shots)!=1:raise AssertionError("Expected two numbered rows")
-    if (" · Исправлено · " in meals[0].get("text",""))!=expect_amended or " · Исправлено · " in shots[0].get("text",""):
-        raise AssertionError("Amendment indicator did not match the exact meal and unchanged injection")
-    e.tap("m01",meals[0].get("content-desc",""))
+    if expect_amended:
+        # At 320 px the longer meal control can push its neighbour below the fold.
+        # Use real filters, rather than assuming both controls are in one XML dump.
+        e.tap("m01","Только инъекции")
+        e.expect("m01","Подходит записей: 1")
+        journal_row("Инъекция",False)
+        e.tap("m01","Только еда")
+        e.expect("m01","Подходит записей: 1")
+    else:
+        journal_row("Инъекция",False)
+    e.tap("m01",journal_row("Еда",expect_amended))
 
 def main(out, from_m01=False):
     adb = u.adb
@@ -88,6 +117,9 @@ def main(out, from_m01=False):
             if "Начать поправку в CORE" in adb("shell","cat",u.DUMP):
                 raise AssertionError("An amended record offered a second exact correction")
             e.tap("core","Закрыть")
+            e.expect("m01","Подходит записей: 1")
+            e.tap("m01","Все записи")
+            e.expect("m01","Показано записей: 2")
             e.receipt("m02")
             print("PASS only the amended meal is marked in M01; original receipt and exact ID preserved",flush=True)
         adb("shell","am","force-stop",u.CORE)
