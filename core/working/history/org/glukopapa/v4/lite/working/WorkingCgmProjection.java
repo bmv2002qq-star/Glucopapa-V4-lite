@@ -14,7 +14,7 @@ import org.glukopapa.v4.lite.chart.CgmChart;
  * that approval. There is intentionally no caller or runtime approval provider yet.
  */
 final class WorkingCgmProjection {
-    enum Status { SOURCE_NOT_APPROVED, NO_LOCAL_ROWS, WINDOW_TOO_DENSE, LOCAL_ROWS }
+    enum Status { SOURCE_NOT_APPROVED, NO_LOCAL_ROWS, LOCAL_ROWS_UNUSABLE, WINDOW_TOO_DENSE, LOCAL_ROWS }
     record Result(Status status, Optional<CgmChart.Graph> graph) {}
     private WorkingCgmProjection(){}
 
@@ -44,8 +44,10 @@ final class WorkingCgmProjection {
             readings.add(intake.normalize(source,new CgmIntake.Raw(row.event(),row.raw(),unit,
                 Instant.ofEpochMilli(row.measuredMs()),null),Instant.ofEpochMilli(row.receivedMs())));
         }
-        return new Result(Status.LOCAL_ROWS,Optional.of(
-            CgmChart.project(profile,source.id(),start,end,now,gap,maxAge,readings)));
+        var graph=CgmChart.project(profile,source.id(),start,end,now,gap,maxAge,readings);
+        // Retain the difference between no local data and a window containing only unusable samples.
+        if(graph.segments().isEmpty())return empty(Status.LOCAL_ROWS_UNUSABLE);
+        return new Result(Status.LOCAL_ROWS,Optional.of(graph));
     }
     private static Result empty(Status status){return new Result(status,Optional.empty());}
 }

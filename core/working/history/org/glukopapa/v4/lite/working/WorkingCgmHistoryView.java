@@ -35,6 +35,7 @@ final class WorkingCgmHistoryView extends View {
         switch(result.status()){
             case SOURCE_NOT_APPROVED -> setContentDescription(TITLE+". Источник истории не подтверждён.");
             case NO_LOCAL_ROWS -> setContentDescription(TITLE+". Нет локальных записей за период.");
+            case LOCAL_ROWS_UNUSABLE -> setContentDescription(TITLE+". Записи есть, но ни одна не пригодна для отображения.");
             case WINDOW_TOO_DENSE -> setContentDescription(TITLE+". Слишком много записей. Сократите период.");
             case LOCAL_ROWS -> {
                 graph=result.graph().orElseThrow();start=from;end=until;

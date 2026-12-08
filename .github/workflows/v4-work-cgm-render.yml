@@ -1,11 +1,11 @@
 name: V4 Lite isolated CGM history rendering
 on:
   push:
-    branches: [work/dot-v4-work-cgm-render]
+    branches: [integration/v4-lite, work/dot-v4-work-cgm-render]
     paths:
-      - 'core/working/**'
-      - 'modules/m02/**'
-      - 'tests/core-working-ledger/**'
+      - 'core/working/history/org/glukopapa/v4/lite/working/WorkingCgmProjection.java'
+      - 'core/working/history/org/glukopapa/v4/lite/working/WorkingCgmHistoryView.java'
+      - 'tests/core-working-ledger/android/CgmHistoryViewInstrument.java'
       - '.github/workflows/v4-work-cgm-render.yml'
 
 permissions:

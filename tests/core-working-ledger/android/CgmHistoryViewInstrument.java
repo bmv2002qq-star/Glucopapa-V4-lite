@@ -33,13 +33,21 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
             check("org.glukopapa.v4.lite.core.ledgerprobe".equals(context.getPackageName())
                 && android.os.Build.VERSION.SDK_INT==36 && "ranchu".equals(android.os.Build.HARDWARE),"Disposable API36 only");
             var source=new WorkingCgmStore.Source("fixture.source","fixture.data","a".repeat(64),12);
-            WorkingCgmProjection.Result data,blocked;
+            WorkingCgmProjection.Result data,blocked,empty,unusable;
             try(var store=new WorkingCgmStore(context)){
                 for(long time:new long[]{2000,3000,7000,8000})store.remember("render",source,new WorkingCgmStore.Sample(
                     "sample-"+time,new BigDecimal("5"),WorkingCgmStore.Unit.MMOL_L,time,time+300));
                 var now=Instant.ofEpochMilli(10000);
                 data=WorkingCgmProjection.read(store,"render",Optional.of(source),FROM,TO,now,Duration.ofMillis(1500),Duration.ofMillis(1000),16);
                 blocked=WorkingCgmProjection.read(store,"render",Optional.empty(),FROM,TO,now,Duration.ofMillis(1500),Duration.ofMillis(1000),16);
+                empty=WorkingCgmProjection.read(store,"empty",Optional.of(source),FROM,TO,now,Duration.ofMillis(1500),Duration.ofMillis(1000),16);
+                for(String id:new String[]{"conflict-a","conflict-b"})
+                    store.remember("conflicts",source,new WorkingCgmStore.Sample(id,new BigDecimal("5"),
+                        WorkingCgmStore.Unit.MMOL_L,2000,2300));
+                unusable=WorkingCgmProjection.read(store,"conflicts",Optional.of(source),FROM,TO,now,Duration.ofMillis(1500),Duration.ofMillis(1000),16);
+                check(unusable.status()==WorkingCgmProjection.Status.LOCAL_ROWS_UNUSABLE && unusable.graph().isEmpty(),
+                    "Only conflicting rows must not expose a graph");
+                check(empty.status()==WorkingCgmProjection.Status.NO_LOCAL_ROWS,"Different status for a genuinely empty local window");
             }
             Throwable[] error={null};
             runOnMainSync(()->{
@@ -53,6 +61,12 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
                     check(colorNear(bitmap,111,141) && colorNear(bitmap,321,141),"Both segments render");
                     check(!colorNear(bitmap,216,141),"No line is drawn across the gap");
                     bitmap.recycle();
+                    view.showHistory(unusable,FROM,TO);
+                    check(view.getContentDescription().toString().contains("ни одна не пригодна"),"Explicit unusable history status");
+                    bitmap=render(view);check(!colorNear(bitmap,111,141),"Conflicting history clears previous pixels");bitmap.recycle();
+                    view.showHistory(empty,FROM,TO);
+                    check(view.getContentDescription().toString().contains("Нет локальных записей"),"Empty history is distinguished");
+                    view.showHistory(data,FROM,TO);
                     view.showHistory(blocked,FROM,TO);
                     check(view.getContentDescription().toString().contains("не подтверждён"),"Explicit unapproved status");
                     bitmap=render(view);check(!colorNear(bitmap,111,141),"Unapproved replaces previous pixels");bitmap.recycle();
@@ -63,7 +77,7 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
             });
             if(error[0]!=null)throw new AssertionError("Native view",error[0]);
             result.putString("result","PASS");
-            result.putString("detail","SQLite history rendered on Android Canvas; separate segments, no connecting pixels across gap, accessible stale state, unapproved or detached view clears prior data");
+            result.putString("detail","SQLite history rendered on Android Canvas; separate segments, no connecting pixels across gap, accessible stale state, unusable, unapproved or detached view clears prior data; empty and unusable are distinct");
             finish(Activity.RESULT_OK,result);
         }catch(Exception|AssertionError e){
             result.putString("result","FAIL");result.putString("reason",android.util.Log.getStackTraceString(e));
