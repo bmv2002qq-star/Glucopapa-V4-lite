@@ -207,6 +207,51 @@ def zone_preference(adb, before):
         adb("shell","cmd","alarm","set-timezone",original,check=False)
 
 
+def check_legacy_sgv(adb):
+    import http.server
+    import json
+    import threading
+    requests=[]
+    state={"mode":"fresh"}
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_GET(self):
+            requests.append(self.path)
+            if self.path!="/sgv.json?count=1":
+                self.send_error(404);return
+            if state["mode"]=="redirect":
+                self.send_response(302);self.send_header("Location","/must-not-follow");self.end_headers();return
+            delta=1200 if state["mode"]=="stale" else 10
+            payload=[] if state["mode"]=="empty" else [
+                {"_id":"disposable-record","type":"sgv","date":int((time.time()-delta)*1000),"sgv":121}]
+            data=json.dumps(payload).encode("ascii")
+            self.send_response(200);self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
+    u.click(u.CORE,"Создать локальный профиль")
+    u.click(u.CORE,"Состояние источника xDrip")
+    with http.server.ThreadingHTTPServer(("127.0.0.1",17580),Handler) as server:
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        adb("reverse","tcp:17580","tcp:17580")
+        try:
+            for mode,status in (
+                ("fresh","Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано."),
+                ("stale","Локальная веб-служба вернула старую запись. Источник не подтверждён."),
+                ("empty","Локальная веб-служба ответила, но записей нет."),
+                ("redirect","Локальная веб-служба недоступна или ответ отклонён."),
+            ):
+                state["mode"]=mode
+                u.click(u.CORE,"Проверить веб-службу xDrip (V1/V2)");u.node(u.CORE,status)
+            if requests!=["/sgv.json?count=1"]*4:
+                raise AssertionError("Unexpected request, retry, or redirect")
+            if "121 mg/dL" in adb("shell","cat",u.DUMP):
+                raise AssertionError("Unverified loopback value leaked to the screen")
+            print("PASS CORE reads V1/V2 local SGV for status only; fresh, stale, empty, redirect",flush=True)
+        finally:
+            adb("reverse","--remove","tcp:17580",check=False)
+            server.shutdown()
+            thread.join(timeout=5)
+
+
 def check_owner_notes(adb):
     label="УК, г/ЕД"
     u.click(u.CORE,"Создать локальный профиль")
@@ -312,6 +357,9 @@ def main(out, mode=None):
         if mode in ("--module-picker","--module-update"):
             readonly_module_picker(adb,out,update=mode=="--module-update")
             return
+        if mode == "--legacy-sgv":
+            check_legacy_sgv(adb)
+            return
         if mode == "--owner-notes":
             check_owner_notes(adb)
             return
@@ -364,6 +412,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--module-picker"], ["--module-update"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--legacy-sgv"], ["--module-picker"], ["--module-update"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))

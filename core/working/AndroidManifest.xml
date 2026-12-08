@@ -1,13 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.glukopapa.v4.lite.core">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
     <queries>
         <package android:name="com.eveningoutpost.dexdrip"/>
         <package android:name="org.glukopapa.v4.lite.m01"/>
         <package android:name="org.glukopapa.v4.lite.m02"/>
         <package android:name="org.glukopapa.v4.lite.m03"/>
     </queries>
-    <application android:name="org.glukopapa.v4.lite.working.WorkCoreApplication" android:label="ГлюкоПапа · CORE" android:allowBackup="false">
+    <application android:name="org.glukopapa.v4.lite.working.WorkCoreApplication" android:label="ГлюкоПапа · CORE" android:allowBackup="false"
+        android:networkSecurityConfig="@xml/local_xdrip_network">
         <activity android:name="org.glukopapa.v4.lite.working.WorkCoreActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

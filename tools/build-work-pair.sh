@@ -98,6 +98,11 @@ package_apk() {
   "$tools/d8" --release --min-api 34 --lib "$platform" --output "$t/$comp/dex" "$t/$comp.jar"
   local extra=()
   if [[ -n "$assets" ]]; then extra=(-A "$assets"); fi
+  if [[ "$comp" == core ]]; then
+    local local_res="$t/core-local-res.zip"
+    "$tools/aapt2" compile --dir core/working/res -o "$local_res"
+    extra+=(-R "$local_res" --auto-add-overlay)
+  fi
   "$tools/aapt2" link -I "$platform" --manifest "$manifest" --version-code "$version" --version-name "0.1.$version" \
     "${extra[@]}" -o "$t/$comp-unsigned.apk"
   (cd "$t/$comp/dex" && zip -q "$t/$comp-unsigned.apk" classes*.dex)
@@ -386,7 +391,7 @@ JAVA
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
     "${ledger_sources[@]}" \
-    core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java \
+    core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/{CgmIntake,SgvJson,XdripSgvAdapter,XdripHttpReader}.java \
     core/source/src/main/java/org/glukopapa/v4/lite/source/{DisplaySourceStatus,ProviderReadGate,XdripDisplayContract}.java \
     core/source/android/org/glukopapa/v4/lite/source/{AndroidDisplayStatus,AndroidXdripPort}.java \
     "${app_sources[@]}" "$t/WorkCorePeripheralMode.java" "$t/WorkXdripPin.java" "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java" "$t/WorkLedgerMode.java" "${trial_sources[@]}"

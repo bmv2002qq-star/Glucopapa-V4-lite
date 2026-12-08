@@ -33,6 +33,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.glukopapa.v4.lite.cgm.CgmIntake;
+import org.glukopapa.v4.lite.cgm.XdripHttpReader;
 import org.glukopapa.v4.lite.source.AndroidDisplayStatus;
 import org.glukopapa.v4.lite.source.DisplaySourceStatus;
 import org.glukopapa.v4.lite.source.XdripDisplayContract;
@@ -74,6 +75,7 @@ public final class WorkSourceStatusActivity extends Activity {
     private Button check;
     private Button preview;
     private Button versionOnly;
+    private Button legacy;
     private Button viewZone;
     private record TimeView(long revision,boolean utc){}
     private static final Object VIEW_ZONE_LOCK=new Object();
@@ -168,6 +170,10 @@ public final class WorkSourceStatusActivity extends Activity {
             preview=new Button(this);preview.setText("Показать одно показание xDrip");
             preview.setOnClickListener(v->begin(true));panel.addView(preview);
         }
+        if(functional && WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready()){
+            legacy=new Button(this);legacy.setText("Проверить веб-службу xDrip (V1/V2)");
+            legacy.setOnClickListener(v->beginLegacy());panel.addView(legacy);
+        }
         result=new TextView(this);result.setText(INITIAL);
         result.setSaveEnabled(false);
         result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(result);
@@ -245,6 +251,51 @@ public final class WorkSourceStatusActivity extends Activity {
         }
     }
 
+    private void beginLegacy(){
+        if(!visible || !hasWindowFocus() || current!=null || legacy==null
+                || !WorkLedgerMode.canStart(this) || !(new WorkingOwnerState(this)).ready()
+                || isFinishing() || isDestroyed())return;
+        main.removeCallbacks(expireRecent);
+        var sign=new CancellationSignal();current=sign;setButtons(false);
+        result.setText("Проверяю локальную веб-службу…");
+        deadline=()->{if(current==sign){cancel(sign);result.setText("Веб-служба не ответила вовремя.");}};
+        main.postDelayed(deadline,5_000);
+        try{
+            worker.execute(()->{
+                String status;
+                try{
+                    var requested=Instant.now();
+                    var batch=XdripHttpReader.read("local-owner",1,requested,new CgmIntake(Duration.ofSeconds(5)));
+                    var received=Instant.now();
+                    if(batch.readings().isEmpty()){
+                        status="Локальная веб-служба ответила, но записей нет.";
+                    }else{
+                        var reading=batch.readings().get(0);
+                        var measured=reading.raw().measured();
+                        if(reading.quality()!=CgmIntake.Quality.UNVERIFIED_SOURCE || received.isBefore(requested)
+                                || measured.isAfter(received)){
+                            status="Ответ веб-службы не прошёл проверку формата или времени.";
+                        }else if(Duration.between(measured,received).compareTo(SOURCE_MAX_AGE)>0){
+                            status="Локальная веб-служба вернула старую запись. Источник не подтверждён.";
+                        }else{
+                            status="Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.";
+                        }
+                    }
+                }catch(IOException|RuntimeException failed){status="Локальная веб-служба недоступна или ответ отклонён.";}
+                String shown=status;
+                main.post(()->{
+                    if(current!=sign || !visible || isFinishing() || isDestroyed())return;
+                    finish(sign);
+                    if(!hasWindowFocus() || !new WorkingOwnerState(this).ready())return;
+                    result.setText(shown);
+                    main.postDelayed(expireRecent,RECENT_STATUS_MS);
+                });
+            });
+        }catch(RejectedExecutionException busy){
+            finish(sign);result.setText("Предыдущий запрос ещё завершается.");
+        }
+    }
+
     private void begin(boolean show){
         if(!visible || current!=null || (hidesWhenCovered() && !hasWindowFocus())
             || (show && (!WorkLedgerMode.functional() || !WorkLedgerMode.canStart(this))))return;
@@ -310,6 +361,7 @@ public final class WorkSourceStatusActivity extends Activity {
     private void setButtons(boolean enabled){
         check.setEnabled(enabled);
         if(preview!=null)preview.setEnabled(enabled);
+        if(legacy!=null)legacy.setEnabled(enabled);
     }
     private void cancel(CancellationSignal signal){
         finish(signal);
