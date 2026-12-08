@@ -30,7 +30,7 @@ final class JoinedFixtureTest {
     private static SyntheticInputGate.Snapshot inputCut(Cut c){
         return new SyntheticInputGate.Snapshot(SyntheticInputGate.Scope.FIXTURE,c.id(),c.epoch(),c.revision(),c.settings(),c.digest(),c.at());
     }
-    private static List<TaggedInput> base(Cut c){
+    static List<TaggedInput> base(Cut c){
         var snap=inputCut(c);
         var b=PortionLedger.Unit.G;
         var product=new PortionLedger.Product("fixture","v1","invented",b,
@@ -48,7 +48,7 @@ final class JoinedFixtureTest {
             new SyntheticSettingsInput.Offered(snap,meta)).orElseThrow();
         return List.of(new TaggedInput(meal,Unit.CARBOHYDRATE_GRAMS),cgm,settings);
     }
-    private static String gate(Cut expected,boolean loop,List<TaggedInput> base,Signal cob,Signal iob,Instant now){
+    static String gate(Cut expected,boolean loop,List<TaggedInput> base,Signal cob,Signal iob,Instant now){
         if(!"FIXTURE".equals(expected.scope()))return "SCOPE";
         if(now.isBefore(expected.at())||!now.isBefore(expected.end()))return "STALE";
         if(cob==null||iob==null||base.size()!=3)return "MISSING";

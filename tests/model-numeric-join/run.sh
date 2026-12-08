@@ -16,6 +16,8 @@ test -s "$out/commons.jar"
 mkdir -p "$out/classes"
 java --module jdk.compiler/com.sun.tools.javac.Main -cp "$out/commons.jar" -d "$out/classes" \
   contracts/src/main/java/org/glukopapa/v4/lite/contract/{ResultStamp,FactIntent,FactCodec}.java \
+  core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
+  core/domain/src/main/java/org/glukopapa/v4/lite/core/FactService.java \
   core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java \
   modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java \
   modules/m04/research/numeric/{CobCurves,FixtureCob}.java \
@@ -31,3 +33,5 @@ for f in Path(sys.argv[1]).rglob('*.class'):
 print('PASS numeric join remains a stand-alone JVM host test')
 PY
 java -cp "$out/classes:$out/commons.jar" org.glukopapa.v4.lite.research.join.JoinedFixtureTest
+
+java -cp "$out/classes:$out/commons.jar" org.glukopapa.v4.lite.research.join.CoreFactToModelTest

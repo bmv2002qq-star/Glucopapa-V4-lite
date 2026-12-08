@@ -4,6 +4,8 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'tests/model-numeric-join/**'
+      - 'core/domain/src/main/java/org/glukopapa/v4/lite/core/FactService.java'
+      - 'core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java'
       - 'modules/m04/research/numeric/**'
       - 'modules/m05/research/numeric/**'
       - 'modules/m05/research/java/SyntheticHistory*.java'
