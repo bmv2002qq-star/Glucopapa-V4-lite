@@ -3,8 +3,16 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-curl --proto '=https' --fail --silent --show-error --retry 2 https://repo.maven.apache.org/maven2/org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar -o "$out/commons.jar"
-printf '1e56d7b058d28b65abd256b8458e3885b674c1d588fa43cd7d1cbb9c7ef2b308  %s\n' "$out/commons.jar" | sha256sum -c -
+artifact=org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar
+checksum=1e56d7b058d28b65abd256b8458e3885b674c1d588fa43cd7d1cbb9c7ef2b308
+for base in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+  if curl --proto '=https' --fail --silent --show-error --connect-timeout 10 --max-time 30 "$base/$artifact" -o "$out/candidate.jar" &&
+     printf '%s  %s\n' "$checksum" "$out/candidate.jar" | sha256sum -c -; then
+     mv "$out/candidate.jar" "$out/commons.jar"
+     break
+  fi
+done
+test -s "$out/commons.jar"
 mkdir -p "$out/classes"
 java --module jdk.compiler/com.sun.tools.javac.Main -cp "$out/commons.jar" -d "$out/classes" \
   contracts/src/main/java/org/glukopapa/v4/lite/contract/{ResultStamp,FactIntent,FactCodec}.java \
