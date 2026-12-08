@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     env:
-      V4_CORRECTION_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: void food record (WORK-164) R2') && 'void' || startsWith(github.event.head_commit.message, 'ci: multi-catalog plate (WORK-162)') && 'multi' || startsWith(github.event.head_commit.message, 'ci: CORE navigation (WORK-160)') && 'nav' || startsWith(github.event.head_commit.message, 'ci: mixed correction (WORK-156)') && 'mixed' || 'journal' }}"
+      V4_CORRECTION_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: void food record (WORK-164) R3') && 'void' || startsWith(github.event.head_commit.message, 'ci: multi-catalog plate (WORK-162)') && 'multi' || startsWith(github.event.head_commit.message, 'ci: CORE navigation (WORK-160)') && 'nav' || startsWith(github.event.head_commit.message, 'ci: mixed correction (WORK-156)') && 'mixed' || 'journal' }}"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
