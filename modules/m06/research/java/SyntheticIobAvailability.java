@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Objects;
 import org.glukopapa.v4.lite.research.iob.SyntheticHistory;
 import org.glukopapa.v4.lite.research.iob.SyntheticHistoryAdmission;
+import org.glukopapa.v4.lite.research.iob.SyntheticIobContract;
 
 /** Host-only refusal status. Validated history is not a model result and never enters M06 as READY. */
 final class SyntheticIobAvailability {
@@ -23,10 +24,11 @@ final class SyntheticIobAvailability {
                 || scope.settingsRevision()!=stamp.settingsRevision()
                 || !Objects.equals(scope.captured(),stamp.asOf()) || scope.inputDigest()==null
                 || !scope.inputDigest().equals(cut.snapshotDigest()))return Reason.SNAPSHOT_MISMATCH;
-        return switch(SyntheticHistoryAdmission.admit(pinned,offered,now).decision()){
-            case INPUTS_ONLY -> Reason.MODEL_UNAVAILABLE;
-            case MISMATCH -> Reason.SNAPSHOT_MISMATCH;
-            case STALE -> Reason.STALE_HISTORY;
+        var pin=new SyntheticIobContract.ModelPin(cut.model(),cut.parameters());
+        return switch(SyntheticIobContract.assess(pin,pinned,offered,now).reason()){
+            case NO_APPROVED_MODEL -> Reason.MODEL_UNAVAILABLE;
+            case SNAPSHOT_MISMATCH -> Reason.SNAPSHOT_MISMATCH;
+            case STALE_HISTORY -> Reason.STALE_HISTORY;
             default -> Reason.HISTORY_UNAVAILABLE;
         };
     }
