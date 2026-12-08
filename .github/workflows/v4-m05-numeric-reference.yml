@@ -1,0 +1,23 @@
+name: V4 Lite isolated numerical IOB
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - 'modules/m05/research/numeric/**'
+      - 'modules/m05/research/java/SyntheticHistory*.java'
+      - 'tests/m05-openaps-reference/vectors.csv'
+      - '.github/workflows/v4-m05-numeric-reference.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify continuous reference and synthetic history guard
+        run: bash modules/m05/research/numeric/run.sh
