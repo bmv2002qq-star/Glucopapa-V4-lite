@@ -70,6 +70,8 @@ if [[ "${2:-}" == functional-bound ]]; then
       bash tools/build-work-entry.sh "$role" "$1/functional-bound"
   done
   PROBE_M03_KEY="$tmp/m03.p12" bash tests/work-apk/input-driver/build.sh "$1"
+  WORK_ENTRY_KEYSTORE="$tmp/m02.p12" WORK_ENTRY_VERSION_CODE=3 \
+    bash tools/build-work-entry.sh m02 "$1/functional-unbound-control"
 fi
 if [[ "${2:-}" == functional-journal-head ]]; then
   PROBE_M01_KEY="$tmp/m01.p12" bash tests/work-apk/journal-head-fixture/build.sh "$1"

@@ -47,6 +47,15 @@ def main(out):
             e.receipt(role)
             e.journal("Показано записей: "+str(n))
         print("PASS functional V2 CORE issued distinct bound attempts; owner confirmed M02 and M03; two receipts and facts",flush=True)
+        if "Success" not in adb("install","-r",str(out/"functional-unbound-control/m02.apk")).splitlines():
+            raise AssertionError("Disposable module without bound transport did not install")
+        u.launch(e.ACTS["m02"])
+        e.expect("m02","Защищённая попытка требует совместимого модуля. Проверьте журнал.")
+        for control in ("Нужен совместимый модуль","Проверить квитанцию"):
+            if u.node(e.PKGS["m02"],control).get("enabled")!="false":
+                raise AssertionError("Protected attempt fell back to an older transport")
+        e.journal("Показано записей: 2")
+        print("PASS compatible-signature module without bound transport leaves the saved proof read-only",flush=True)
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
         for pkg in reversed(installed):

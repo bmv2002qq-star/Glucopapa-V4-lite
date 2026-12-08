@@ -128,6 +128,7 @@ public abstract class WorkEntryActivity extends Activity {
                 var retired=saved!=null&&saved.retired();
                 runOnUiThread(()->{ if(finishing())return;pending=stored;pendingReceipt=retired?ReceiptState.RESTART:null;available=true;
                     status.setText(retired?STALE_ATTEMPT:stored==null?"Подтверждение проходит в CORE.":
+                        proofNeedsBoundPort(stored)?"Защищённая попытка требует совместимого модуля. Проверьте журнал.":
                         legacyReadOnly(stored)?"Старая попытка: доступна только проверка квитанции.":
                         kind()==Kind.INJECTION?"Есть незакрытая попытка. Сначала проверьте квитанцию CORE.":
                         "Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.");
@@ -142,16 +143,17 @@ public abstract class WorkEntryActivity extends Activity {
     }
     private boolean finishing() { return isFinishing() || isDestroyed(); }
     private boolean legacyReadOnly(Draft draft) {return boundTrial && draft!=null && draft.proof()==null;}
+    private boolean proofNeedsBoundPort(Draft draft){return !boundTrial && draft!=null && draft.proof()!=null;}
     private boolean injectionPending() { return kind()==Kind.INJECTION && pending!=null; }
     private static final String STALE_ATTEMPT="Попытка больше не действует. Сверьте журнал. Не повторяйте действие.";
     private boolean retryAllowed() { return pendingReceipt!=ReceiptState.RESTART && pendingReceipt!=ReceiptState.RECEIPT_FOUND && (!injectionPending() || pendingReceipt==ReceiptState.NOT_CONFIRMED); }
     private void updateButtons() {
-        boolean old=legacyReadOnly(pending);
-        send.setEnabled(available && !busy && !old && retryAllowed());check.setEnabled(available && !busy && pending!=null);
+        boolean old=legacyReadOnly(pending), protectedOffline=proofNeedsBoundPort(pending);
+        send.setEnabled(available && !busy && !old && !protectedOffline && retryAllowed());check.setEnabled(available && !busy && pending!=null && !protectedOffline);
         forget.setEnabled(available && !busy && pending!=null);
         send.setText(pending==null?"Отправить на подтверждение":
             pendingReceipt==ReceiptState.RECEIPT_FOUND?"Запись подтверждена":
-            pendingReceipt==ReceiptState.RESTART?"Попытка недействительна":old?"Старый запрос нельзя повторить":
+            pendingReceipt==ReceiptState.RESTART?"Попытка недействительна":protectedOffline?"Нужен совместимый модуль":old?"Старый запрос нельзя повторить":
             !retryAllowed()?"Сначала проверьте квитанцию":"Повторить тот же запрос");
         name.setEnabled(pending==null && !busy && !sourceSelected());
         amount.setEnabled(pending==null && !busy && preparedMeal()==null);
@@ -184,7 +186,7 @@ public abstract class WorkEntryActivity extends Activity {
     }
 
     private boolean coreHomeAvailable() {
-        return available && pending!=null && !legacyReadOnly(pending) && pendingReceipt!=ReceiptState.RECEIPT_FOUND && pendingReceipt!=ReceiptState.RESTART;
+        return available && pending!=null && !legacyReadOnly(pending) && !proofNeedsBoundPort(pending) && pendingReceipt!=ReceiptState.RECEIPT_FOUND && pendingReceipt!=ReceiptState.RESTART;
     }
     private void updateCoreHome() {
         coreHome.setVisibility(coreHomeAvailable()?View.VISIBLE:View.GONE);
@@ -309,7 +311,7 @@ public abstract class WorkEntryActivity extends Activity {
         return new CoreEndpoint("org.glukopapa.v4.lite.core."+service,"org.glukopapa.v4.lite.core",corePin());
     }
     private void submit() {
-        if(!available || busy || finishing() || legacyReadOnly(pending) || !retryAllowed())return;
+        if(!available || busy || finishing() || legacyReadOnly(pending) || proofNeedsBoundPort(pending) || !retryAllowed())return;
         Draft proposal;boolean fresh=pending==null;
         if(fresh && status.getParent()!=formFooter)move(status,formFooter,0);
         if(fresh && kind()==Kind.INJECTION) {
@@ -360,7 +362,7 @@ public abstract class WorkEntryActivity extends Activity {
         }
     }
     private void lookup() {
-        if(pending==null || busy || finishing()) return;
+        if(pending==null || busy || finishing() || proofNeedsBoundPort(pending)) return;
         Draft desired=pending;busy=true;updateButtons();
         executor.execute(()->{
             Receipt receipt;

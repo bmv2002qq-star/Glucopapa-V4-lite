@@ -79,6 +79,7 @@ public final class WorkingFactProposalClient {
 
     /** Off main thread. Only an exact approved CORE peer may receive a private draft. */
     public static State offer(Context context,CoreEndpoint target,Draft draft) {
+        if(draft!=null&&draft.proof()!=null)return State.RESTART;
         if(context==null || target==null || draft==null || draft.proof()!=null) return State.INVALID;
         boolean own=draft.kind==Kind.MEAL && context.getPackageName().equals("org.glukopapa.v4.lite.m02") ||
             draft.kind==Kind.INJECTION && context.getPackageName().equals("org.glukopapa.v4.lite.m03");
@@ -109,6 +110,7 @@ public final class WorkingFactProposalClient {
         static Receipt absent(ReceiptState s) { return new Receipt(s,null,0,null); }
     }
     public static Receipt lookup(Context context,CoreEndpoint receipts,Draft draft) {
+        if(draft!=null&&draft.proof()!=null)return Receipt.absent(ReceiptState.UNAVAILABLE);
         if(context==null || receipts==null || draft==null || draft.proof()!=null) return Receipt.absent(ReceiptState.UNAVAILABLE);
         boolean own=draft.kind==Kind.MEAL && context.getPackageName().equals("org.glukopapa.v4.lite.m02") ||
             draft.kind==Kind.INJECTION && context.getPackageName().equals("org.glukopapa.v4.lite.m03");
