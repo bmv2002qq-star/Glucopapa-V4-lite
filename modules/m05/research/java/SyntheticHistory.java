@@ -22,10 +22,14 @@ public final class SyntheticHistory {
         public Batch { if (heads != null) heads = List.copyOf(heads); }
     }
     public record Expectation(Stamp stamp, String model) {}
-    public record Result(Status status, List<Head> eligible) {
+    /** Classification metadata only; no basal amounts or model input are exposed. */
+    public enum BasalDisposition { NOT_EVALUATED, NO_CONFIRMED_BASAL, EXCLUDED_FROM_RAPID }
+    public record Result(Status status,List<Head> eligible,BasalDisposition basal) {
         public Result { eligible = List.copyOf(eligible); }
     }
-    private static Result refused(Status status) { return new Result(status, List.of()); }
+    private static Result refused(Status status) {
+        return new Result(status,List.of(),BasalDisposition.NOT_EVALUATED);
+    }
     private static boolean token(String value) {
         return value != null && value.matches("[A-Za-z0-9._-]{1,80}");
     }
@@ -45,7 +49,7 @@ public final class SyntheticHistory {
 
         var eligible = new ArrayList<Head>();
         var ids = new HashSet<String>();
-        boolean unknown = false;
+        boolean unknown = false, basal = false;
         for (var h : batch.heads()) {
             if (!token(h.id()) || !ids.add(h.id()) || h.version() < 1 || h.recordedRevision() < 1
                     || h.recordedRevision() > stamp.revision() || h.occurred() == null || h.confirmed() == null
@@ -53,7 +57,8 @@ public final class SyntheticHistory {
                     || h.confirmed().isBefore(h.occurred()) || h.confirmed().isAfter(stamp.asOf())
                     || h.kind() == null || h.state() == null)
                 return refused(Status.INVALID);
-            if (h.state() == State.VOIDED || h.kind() == Kind.BASAL) continue;
+            if (h.state()==State.VOIDED) continue;
+            if (h.kind()==Kind.BASAL) { basal=true; continue; }
             if (h.model() == null || !expected.model().equals(h.model()) || h.unit() == null || h.amount() == null) {
                 unknown = true;
                 continue;
@@ -66,6 +71,7 @@ public final class SyntheticHistory {
         }
         if (unknown) return refused(Status.UNKNOWN_INPUT);
         eligible.sort(Comparator.comparing(Head::occurred).thenComparing(Head::id));
-        return new Result(Status.READY, eligible);
+        return new Result(Status.READY,eligible,
+            basal?BasalDisposition.EXCLUDED_FROM_RAPID:BasalDisposition.NO_CONFIRMED_BASAL);
     }
 }

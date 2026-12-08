@@ -40,8 +40,22 @@ public final class SyntheticIobContractTest {
         assertState(new ModelPin(MOD,"other"),PINNED,FULL,AT,Status.INVALID,Reason.SNAPSHOT_MISMATCH);
         assertState(PIN,PINNED,new Offered(CUT,true,List.of(RAPID,RAPID)),AT,Status.INVALID,Reason.INVALID_INPUT);
         assertState(null,PINNED,FULL,AT,Status.INVALID,Reason.INVALID_INPUT);
+        var basal=new Head("qa-basal",1,5,RAPID.occurred(),RAPID.confirmed(),Kind.BASAL,State.CONFIRMED,null,null,null);
+        var voidedBasal=new Head("qa-basal",2,7,RAPID.occurred(),RAPID.confirmed(),Kind.BASAL,State.VOIDED,null,null,null);
+        for(var history:List.of(List.of(basal),List.of(basal,RAPID),List.of(voidedBasal,RAPID),List.<Head>of())){
+            var expectedHistory=new Pinned(CUT,true,history);var offeredHistory=new Offered(CUT,true,history);
+            var result=admit(expectedHistory,offeredHistory,AT);
+            if(!result.heads().equals(history.contains(RAPID)?List.of(RAPID):List.of())
+                || result.decision()!=Decision.INPUTS_ONLY
+                || result.basal()!=(history.contains(basal)?BasalDisposition.EXCLUDED_FROM_RAPID:BasalDisposition.NO_CONFIRMED_BASAL))
+                throw new AssertionError("Wrong separation of basal and rapid fixture records");
+            assertState(PIN,expectedHistory,offeredHistory,AT,Status.UNKNOWN,Reason.NO_APPROVED_MODEL);
+        }
+        var partial=admit(new Pinned(CUT,true,List.of(basal)),new Offered(CUT,false,List.of(basal)),AT);
+        if(partial.basal()!=BasalDisposition.NOT_EVALUATED || !partial.heads().isEmpty())
+            throw new AssertionError("Incomplete history exposed classification");
         if(Availability.class.getRecordComponents().length!=2)
             throw new AssertionError("No numeric or record payload allowed in availability");
-        System.out.println("PASS 13 M05 history, model identity and status contract assertions");
+        System.out.println("PASS M05 status, separation of rapid and basal history, and no numeric result");
     }
 }

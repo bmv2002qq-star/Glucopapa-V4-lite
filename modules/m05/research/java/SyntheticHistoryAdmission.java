@@ -18,13 +18,13 @@ public final class SyntheticHistoryAdmission {
         public Offered{heads=bounded(heads);}
     }
     public enum Decision{INPUTS_ONLY,INVALID,INCOMPLETE,MISMATCH,STALE,UNKNOWN_INPUT}
-    public record Admitted(Decision decision,List<Head> heads){
+    public record Admitted(Decision decision,List<Head> heads,BasalDisposition basal){
         public Admitted{heads=List.copyOf(heads);}
     }
     private static List<Head> bounded(List<Head> raw) {
         return raw==null || raw.size()>MAX_HEADS?null:java.util.Collections.unmodifiableList(new ArrayList<>(raw));
     }
-    private static Admitted reject(Decision d){return new Admitted(d,List.of());}
+    private static Admitted reject(Decision d){return new Admitted(d,List.of(),BasalDisposition.NOT_EVALUATED);}
     private static boolean tag(String s){return s!=null && s.matches("[A-Za-z0-9._-]{1,80}");}
     private static boolean valid(Cut cut){
         if(cut==null || cut.stamp()==null)return false;
@@ -56,7 +56,7 @@ public final class SyntheticHistoryAdmission {
         var selected=SyntheticHistory.select(new Expectation(cut.stamp(),cut.model()),
             new Batch(cut.stamp(),true,pinned.heads()));
         return switch(selected.status()){
-            case READY -> new Admitted(Decision.INPUTS_ONLY,selected.eligible());
+            case READY -> new Admitted(Decision.INPUTS_ONLY,selected.eligible(),selected.basal());
             case UNKNOWN_HISTORY -> reject(Decision.INCOMPLETE);
             case UNKNOWN_INPUT -> reject(Decision.UNKNOWN_INPUT);
             case STALE_SNAPSHOT -> reject(Decision.STALE);
