@@ -3,6 +3,286 @@
   "title": "API V1 draft: snapshot, coverage, ports, registry and facts",
   "description": "Partial contract only. Port declarations are not runtime authorization; trusted identity, capability, scope and revision checks remain mandatory.",
   "$defs": {
+    "WorkV1Port": {
+      "description": "Actual unbound WORK ContentProvider calls. An offer is staged only; CORE confirms it locally. No external CGM, settings, correction, restore, or model port.",
+      "type": "object",
+      "properties": {
+        "domain": {
+          "const": "WORK"
+        },
+        "apiMajor": {
+          "const": 1
+        },
+        "moduleId": {
+          "type": "string"
+        },
+        "authority": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "capability": {
+          "type": "string"
+        },
+        "availability": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "apiMajor",
+        "moduleId",
+        "authority",
+        "method",
+        "capability",
+        "availability"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M01"
+            },
+            "authority": {
+              "const": "org.glukopapa.v4.lite.core.journal"
+            },
+            "method": {
+              "const": "readPage.v1"
+            },
+            "capability": {
+              "const": "READ_PAGE"
+            },
+            "availability": {
+              "const": "ALL_WORK"
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M01"
+            },
+            "authority": {
+              "const": "org.glukopapa.v4.lite.core.journal"
+            },
+            "method": {
+              "const": "readPageWithNutrition.v1"
+            },
+            "capability": {
+              "const": "READ_PAGE"
+            },
+            "availability": {
+              "const": "ALL_WORK"
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M01"
+            },
+            "authority": {
+              "const": "org.glukopapa.v4.lite.core.journal"
+            },
+            "method": {
+              "const": "checkSnapshot.v1"
+            },
+            "capability": {
+              "const": "READ_PAGE"
+            },
+            "availability": {
+              "const": "FUNCTIONAL_WORK"
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M02"
+            },
+            "authority": {
+              "const": "org.glukopapa.v4.lite.core.offer"
+            },
+            "method": {
+              "const": "offerMeal.v1"
+            },
+            "capability": {
+              "const": "SUBMIT_MEAL_FACT"
+            },
+            "availability": {
+              "const": "ALL_WORK"
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M03"
+            },
+            "authority": {
+              "const": "org.glukopapa.v4.lite.core.offer"
+            },
+            "method": {
+              "const": "offerInjection.v1"
+            },
+            "capability": {
+              "const": "SUBMIT_INJECTION_FACT"
+            },
+            "availability": {
+              "const": "ALL_WORK"
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M02"
+            },
+            "authority": {
+              "const": "org.glukopapa.v4.lite.core.receipts"
+            },
+            "method": {
+              "const": "lookup.v1"
+            },
+            "capability": {
+              "const": "LOOKUP_RECEIPT"
+            },
+            "availability": {
+              "const": "ALL_WORK"
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M03"
+            },
+            "authority": {
+              "const": "org.glukopapa.v4.lite.core.receipts"
+            },
+            "method": {
+              "const": "lookup.v1"
+            },
+            "capability": {
+              "const": "LOOKUP_RECEIPT"
+            },
+            "availability": {
+              "const": "ALL_WORK"
+            }
+          }
+        }
+      ]
+    },
+    "WorkV1Registry": {
+      "description": "CORE-built WORK registry record; never an accepted client credential. Disabled grants do not produce an active record.",
+      "type": "object",
+      "properties": {
+        "moduleId": {
+          "type": "string"
+        },
+        "packageName": {
+          "type": "string"
+        },
+        "signingCertSha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "apiMin": {
+          "const": 1
+        },
+        "apiMax": {
+          "const": 1
+        },
+        "profile": {
+          "const": "local-owner"
+        },
+        "domain": {
+          "const": "WORK"
+        },
+        "enabled": {
+          "const": true
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "moduleId",
+        "packageName",
+        "signingCertSha256",
+        "apiMin",
+        "apiMax",
+        "profile",
+        "domain",
+        "enabled",
+        "capabilities"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M01"
+            },
+            "packageName": {
+              "const": "org.glukopapa.v4.lite.m01"
+            },
+            "capabilities": {
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "enum": [
+                  "READ_PAGE"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M02"
+            },
+            "packageName": {
+              "const": "org.glukopapa.v4.lite.m02"
+            },
+            "capabilities": {
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "enum": [
+                  "SUBMIT_MEAL_FACT",
+                  "LOOKUP_RECEIPT"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "moduleId": {
+              "const": "M03"
+            },
+            "packageName": {
+              "const": "org.glukopapa.v4.lite.m03"
+            },
+            "capabilities": {
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "enum": [
+                  "SUBMIT_INJECTION_FACT",
+                  "LOOKUP_RECEIPT"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "SnapshotStamp": {
       "type": "object",
       "properties": {
