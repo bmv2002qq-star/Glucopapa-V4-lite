@@ -35,6 +35,14 @@ assert x.manifest_advisory(full)=={
 reject(lambda:x.manifest_advisory(xml.replace("E: provider","E: service")))
 assert x.manifest_advisory(full.replace('"qa.permission.READ"',"@0x7f010011"))["declaredReadPermission"]=="UNRESOLVED"
 print("PASS 4 binary manifest namespace and provider checks")
+assert x.declared_access(x.manifest_advisory(xml))=="BLOCKED_BY_MANIFEST"
+label=dict(x.manifest_advisory(xml),applicationEnabledDeclared=None)
+assert x.declared_access(label)=="CHECK_ANDROID_PERMISSION"
+assert x.declared_access(dict(label,declaredReadPermission="UNRESOLVED"))=="UNKNOWN_MANIFEST"
+assert x.declared_access(dict(label,declaredReadPermission=None,providerExportedDeclared=None))=="UNKNOWN_MANIFEST"
+assert x.declared_access(dict(label,declaredReadPermission=None))=="NO_EXPLICIT_BLOCKER"
+assert x.declared_access(dict(label,providerEnabledDeclared=False))=="BLOCKED_BY_MANIFEST"
+print("PASS six manifest-only compatibility assessments")
 signed="Signer #1 certificate SHA-256 digest: "+"a"*64
 good=x.parse_identity(badging,xml,signed)
 assert x.parse_identity(badging,full,signed)==good
@@ -76,12 +84,15 @@ with tempfile.TemporaryDirectory() as tmp:
                 return ""
             raise AssertionError(cmd)
         out=io.StringIO()
-        with patch.object(x,"invocation",stub), patch.object(x,"read_apk",return_value=good), contextlib.redirect_stdout(out):
+        with patch.object(x,"invocation",stub), patch.object(x,"read_apk_with_manifest",return_value=(good,label)), contextlib.redirect_stdout(out):
             if ok:
                 x.run(args)
                 assert "INSTALLED_APK_IDENTITY_ONLY" in out.getvalue() and "test-serial" not in out.getvalue()
                 assert '"user"' not in out.getvalue()
-                assert x.json.loads(out.getvalue())["exactApkBytesMatched"] is True
+                report=x.json.loads(out.getvalue())
+                assert report["exactApkBytesMatched"] is True
+                assert report["runtimeReadChecked"] is False
+                assert report["manifestAccess"]=="CHECK_ANDROID_PERMISSION"
             else:
                 reject(lambda:x.run(args))
                 assert not out.getvalue()
@@ -98,6 +109,6 @@ with tempfile.TemporaryDirectory() as tmp:
     scenario(("10","10","10"),paths=(path,path.replace("r4=","r5=")))
     # Same version, signer, path and byte count are not enough.
     scenario(("10","10","10","10"),copied=b"tast")
-    with patch.object(x,"read_apk",side_effect=lambda *args: (trusted.write_bytes(b"tast"),good)[1]):
+    with patch.object(x,"read_apk_with_manifest",side_effect=lambda *args: (trusted.write_bytes(b"tast"),(good,label))[1]):
         reject(lambda:x.checked_apk(trusted,pathlib.Path(tmp),"36"))
 print("PASS 10 physical preflight simulations: exact bytes, stable source, active user, and no identifiers")

@@ -1,7 +1,7 @@
 name: V4 Lite xDrip physical identity preflight
 on:
   push:
-    branches: [work/dot-v4-work-xdrip-phone-pin]
+    branches: [integration/v4-lite, work/dot-v4-work-xdrip-phone-pin]
     paths:
       - 'tools/check-installed-xdrip.py'
       - 'tests/source-identity-preflight.py'

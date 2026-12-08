@@ -27,15 +27,18 @@ def parse_base(raw):
     return paths[0]
 
 
-def parse_identity(badging,manifest,signatures):
+def identity_with_manifest(badging,manifest,signatures):
     ids=re.findall(r"^package: name='([^']+)' versionCode='([0-9]+)'",badging,re.M)
     certs=DIGEST.findall(signatures)
     if len(ids)!=1 or ids[0][0]!=PACKAGE or not 1<=int(ids[0][1])<=9_007_199_254_740_991:
         raise ValueError("Unexpected xDrip package or version")
     if len(certs)!=1:
         raise ValueError("Expected one current APK signing certificate")
-    manifest_advisory(manifest)
-    return (int(ids[0][1]),certs[0])
+    return (int(ids[0][1]),certs[0]),manifest_advisory(manifest)
+
+
+def parse_identity(badging,manifest,signatures):
+    return identity_with_manifest(badging,manifest,signatures)[0]
 
 
 ELEMENT = re.compile(r"^( *)E: ([A-Za-z-]+)(?:\s|$)")
@@ -79,16 +82,26 @@ def manifest_advisory(xml):
             "declaredReadPermission": permission}
 
 
+def declared_access(fields):
+    if any(fields[k] is False for k in (
+        "providerExportedDeclared", "providerEnabledDeclared", "applicationEnabledDeclared"
+    )):
+        return "BLOCKED_BY_MANIFEST"
+    if fields["declaredReadPermission"] == "UNRESOLVED":
+        return "UNKNOWN_MANIFEST"
+    if fields["declaredReadPermission"]:
+        return "CHECK_ANDROID_PERMISSION"
+    if fields["providerExportedDeclared"] is not True:
+        return "UNKNOWN_MANIFEST"
+    return "NO_EXPLICIT_BLOCKER"
+
+
 def offline(a):
-    before = file_stamp(a.trusted_apk)
-    (version, cert), digest = checked_apk(a.trusted_apk, a.build_tools, "36")
-    aapt = a.build_tools / ("aapt2.exe" if sys.platform == "win32" else "aapt2")
-    fields = manifest_advisory(invocation(aapt, "dump", "xmltree", "--file", "AndroidManifest.xml", a.trusted_apk))
-    if file_stamp(a.trusted_apk) != before:
-        raise ValueError("APK changed while checking its manifest")
+    (version, cert), digest, fields = checked_apk(a.trusted_apk, a.build_tools, "36")
     print(json.dumps({"packageName": PACKAGE, "authority": AUTHORITY, "versionCode": version,
         "signerSha256": cert, "apkSha256": digest, "verification": "OFFLINE_APK_MANIFEST_ONLY",
-        "deviceVerified": False, **fields}, sort_keys=True, indent=2))
+        "deviceVerified": False, "runtimeReadChecked": False,
+        "manifestAccess": declared_access(fields), **fields}, sort_keys=True, indent=2))
 
 def compare(trusted,installed):
     if trusted!=installed:
@@ -102,14 +115,19 @@ def invocation(*cmd,timeout=30):
     return p.stdout.strip()
 
 
-def read_apk(apk,tools,sdk):
+def read_apk_with_manifest(apk,tools,sdk):
     if not apk.is_file() or apk.stat().st_size>MAX_APK_BYTES:
         raise ValueError("APK missing or exceeds limit")
     aapt=tools/("aapt2.exe" if sys.platform=="win32" else "aapt2")
     signer=tools/("apksigner.bat" if sys.platform=="win32" else "apksigner")
-    return parse_identity(invocation(aapt,"dump","badging",apk),
-        invocation(aapt,"dump","xmltree","--file","AndroidManifest.xml",apk),
+    manifest=invocation(aapt,"dump","xmltree","--file","AndroidManifest.xml",apk)
+    return identity_with_manifest(invocation(aapt,"dump","badging",apk),manifest,
         invocation(signer,"verify","--min-sdk-version",sdk,"--max-sdk-version",sdk,"--print-certs",apk))
+
+
+def read_apk(apk,tools,sdk):
+    identity,_=read_apk_with_manifest(apk,tools,sdk)
+    return identity
 
 
 def file_stamp(apk):
@@ -123,7 +141,7 @@ def file_stamp(apk):
 
 def checked_apk(apk,tools,sdk):
     before=file_stamp(apk)
-    identity=read_apk(apk,tools,sdk)
+    identity,fields=read_apk_with_manifest(apk,tools,sdk)
     sha=hashlib.sha256()
     remaining=before[2]
     with apk.open("rb") as stream:
@@ -136,7 +154,7 @@ def checked_apk(apk,tools,sdk):
             raise ValueError("APK changed while reading its bytes")
     if file_stamp(apk)!=before:
         raise ValueError("APK changed while checking its identity")
-    return identity,sha.hexdigest()
+    return identity,sha.hexdigest(),fields
 
 
 def current_user(device):
@@ -171,7 +189,7 @@ def run(a):
     if sdk!="36":
         raise ValueError("This physical validation plan is for Android 16")
     user=current_user(device)
-    expected,trusted_digest=checked_apk(a.trusted_apk,a.build_tools,sdk)
+    expected,trusted_digest,_=checked_apk(a.trusted_apk,a.build_tools,sdk)
     if current_user(device)!=user:
         raise ValueError("Active Android user changed while checking")
     base,size=snapshot(device,user)
@@ -180,7 +198,7 @@ def run(a):
         device("pull",base,str(apk),timeout=90)
         if not apk.is_file() or apk.is_symlink() or apk.stat().st_size!=size:
             raise ValueError("Installed xDrip APK copy has an unexpected size")
-        installed,installed_digest=checked_apk(apk,a.build_tools,sdk)
+        installed,installed_digest,fields=checked_apk(apk,a.build_tools,sdk)
     if current_user(device)!=user:
         raise ValueError("Active Android user changed while checking")
     if (base,size)!=snapshot(device,user) or current_user(device)!=user:
@@ -190,7 +208,8 @@ def run(a):
         raise ValueError("Installed xDrip APK has different bytes from the trusted APK")
     print(json.dumps({"packageName":PACKAGE,"authority":AUTHORITY,"versionCode":installed[0],
         "signerSha256":installed[1],"androidApi":36,"verification":"INSTALLED_APK_IDENTITY_ONLY",
-        "exactApkBytesMatched":True},
+        "exactApkBytesMatched":True,"runtimeReadChecked":False,
+        "manifestAccess":declared_access(fields),**fields},
         sort_keys=True,indent=2))
 
 
