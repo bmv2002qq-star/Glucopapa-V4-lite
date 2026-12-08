@@ -48,6 +48,12 @@ public final class ModelSeamsTest {
         if (found != expected) throw new AssertionError("Expected " + expected + ", got " + found);
     }
 
+    private static void wantHistory(Snapshot s, SyntheticHistory.Expectation expected, SyntheticHistory.Batch batch,
+                                    SyntheticIobAvailability.Reason want) {
+        var found = SyntheticIobAvailability.inspect(s, expected, batch);
+        if (found != want) throw new AssertionError("Expected " + want + ", got " + found);
+    }
+
     public static void main(String[] args) {
         Input good = residual(true, CUT_ID, CUT_ID);
         expect(good, IOB_CONTROL, Decision.READY_FOR_FIXTURE);
@@ -59,10 +65,27 @@ public final class ModelSeamsTest {
         expect(residual(true, later, CUT_ID), IOB_CONTROL, Decision.REFUSE_STALE);
         var history = new SyntheticHistory.Stamp(SyntheticHistory.Scope.SYNTHETIC, "bridge", 4, 10, 7,
                 CUT.minusSeconds(10), CUT);
-        var ready = SyntheticHistory.select(new SyntheticHistory.Expectation(history, "invented-v1"),
-                new SyntheticHistory.Batch(history, true, List.of()));
-        if (ready.status() != SyntheticHistory.Status.READY) throw new AssertionError("History not selected");
+        var expected = new SyntheticHistory.Expectation(history, "invented-v1");
+        var empty = new SyntheticHistory.Batch(history, true, List.of());
+        var head = new SyntheticHistory.Head("fixture-fast", 1, 8, CUT.minusSeconds(2), CUT.minusSeconds(1),
+                SyntheticHistory.Kind.RAPID, SyntheticHistory.State.CONFIRMED, "invented-v1",
+                "fixture-q", BigDecimal.ONE);
+        var complete = new SyntheticHistory.Batch(history, true, List.of(head));
+        if (SyntheticHistory.select(expected, complete).eligible().size() != 1)
+            throw new AssertionError("Fixture must exercise non-empty verified history");
+        wantHistory(CUT_ID, expected, empty, SyntheticIobAvailability.Reason.MODEL_UNAVAILABLE);
+        wantHistory(CUT_ID, expected, complete, SyntheticIobAvailability.Reason.MODEL_UNAVAILABLE);
+        wantHistory(CUT_ID, expected, new SyntheticHistory.Batch(history, false, List.of(head)),
+                SyntheticIobAvailability.Reason.HISTORY_UNAVAILABLE);
+        wantHistory(CUT_ID, expected, null, SyntheticIobAvailability.Reason.HISTORY_UNAVAILABLE);
+        wantHistory(older, expected, complete, SyntheticIobAvailability.Reason.SNAPSHOT_MISMATCH);
+        var prev = new SyntheticHistory.Stamp(SyntheticHistory.Scope.SYNTHETIC, "bridge", 4, 9, 7,
+                CUT.minusSeconds(10), CUT);
+        wantHistory(CUT_ID, expected, new SyntheticHistory.Batch(prev, true, List.of()),
+                SyntheticIobAvailability.Reason.SNAPSHOT_MISMATCH);
+        var work = new Snapshot(Scope.WORK, "bridge", 4, 10, 7, DIGEST, CUT);
+        wantHistory(work, expected, complete, SyntheticIobAvailability.Reason.SNAPSHOT_MISMATCH);
         expect(good, null, Decision.REFUSE_MISSING);
-        System.out.println("PASS 6 model seams; real IOB and all numerical recommendations absent");
+        System.out.println("PASS 13 synthetic seam cases; available history does not supply IOB");
     }
 }

@@ -33,3 +33,5 @@
 - G0-079 STAGED: separately installable APK with explicit UNKNOWN / no numerical result, no CORE permission, instrumentation checks actual UI and denied CORE access. No model implementation, no numerical validation, no donor import. Criterion 10 remains open until actual APK launch proof and module functional scope are established.
 
 - 08.12.2026: отдельный срок синтетического сценария не продлевается данными входа или модели. Java 17: 61 проверка входов, 9 связок с синтетической тарелкой, 12 связок с синтетическим COB и 6 сквозных проверок. Численного результата и доступа к реальным данным нет; критерии M06-04/08/09 остаются открытыми.
+
+- 08.12.2026: host-only стык М05→М06 возвращает причину отказа, а не результат IOB. Полная история (в том числе непустая) → `MODEL_UNAVAILABLE`; неполная → `HISTORY_UNAVAILABLE`; другой снимок или рабочая область → `SNAPSHOT_MISMATCH`. Java 17: 13 проверок стыков. Тестовая метка положительного результата остаётся только в тестовом классе; рабочий APK и критерии приёмки не изменены.

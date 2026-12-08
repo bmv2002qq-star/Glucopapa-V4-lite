@@ -8,5 +8,6 @@ trap 'rm -rf "$classes"' EXIT
   modules/m04/research/java/SyntheticResidual.java \
   modules/m05/research/java/SyntheticHistory.java \
   modules/m06/research/java/SyntheticInputGate.java \
+  modules/m06/research/java/SyntheticIobAvailability.java \
   tests/model-seams/ModelSeamsTest.java
 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$classes" org.glukopapa.v4.lite.research.calc.ModelSeamsTest
