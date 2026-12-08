@@ -334,6 +334,64 @@ def check_legacy_history(adb,out):
             server.shutdown();thread.join(timeout=5)
 
 
+def check_legacy_kit(adb,out,entry):
+    import http.server
+    import json
+    import threading
+    anchor=int((out/"v2-history-anchor-ms.txt").read_text())
+    calls=[]
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_GET(self):
+            calls.append(self.path)
+            if self.path=="/sgv.json?count=1":
+                rows=[{"date":int((time.time()-10)*1000),"sgv":121}]
+            elif self.path=="/sgv.json?count=288":
+                older={"date":anchor-60_000,"sgv":121}
+                rows=[{"date":anchor,"sgv":123},older,older]
+            else:
+                self.send_error(404);return
+            data=json.dumps(rows).encode("ascii")
+            self.send_response(200);self.send_header("Content-Length",str(len(data)))
+            self.end_headers();self.wfile.write(data)
+    e=entry
+    adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
+    u.click(u.CORE,"Создать локальный профиль")
+    for label in ("Разрешить журнал","Разрешить предложения еды","Разрешить предложения инъекций"):
+        e.tap("core",label)
+    e.journal("Нет записей за этот день.")
+    e.write_form("m02","FixtureKitMeal","5","Граммы");e.approve();e.receipt("m02")
+    e.write_form("m03","FixtureKitInjection","1","Быстрый");e.approve();e.receipt("m03")
+    e.journal("Показано записей: 2")
+    before=p.traces()
+    with http.server.ThreadingHTTPServer(("127.0.0.1",17580),Handler) as server:
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        adb("reverse","tcp:17580","tcp:17580")
+        try:
+            u.launch(u.CORE_ACTIVITY)
+            u.click(u.CORE,"Состояние источника xDrip")
+            u.click(u.CORE,"Проверить веб-службу xDrip (V1/V2)")
+            u.node(u.CORE,"Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.")
+            if p.traces()!=before: raise AssertionError("Direct web check queried the provider")
+            u.click(u.CORE,"Проверить историю xDrip (V2)")
+            u.node(u.CORE,"История совпала с опорой: 1. Источник истории не подтверждён, журнал не изменён.")
+            u.click(u.CORE,"Сохранить отдельно, без журнала")
+            u.node(u.CORE,"Сохранено отдельно: 1, повторов: 0. Журнал не изменён.")
+            if calls!=["/sgv.json?count=1","/sgv.json?count=288"] or p.traces()!=before+1:
+                raise AssertionError("One web check and one anchored history request expected")
+        finally:
+            adb("reverse","--remove","tcp:17580",check=False);server.shutdown();thread.join(timeout=5)
+    adb("shell","am","force-stop",u.CORE)
+    u.launch(u.CORE_ACTIVITY)
+    u.click(u.CORE,"Состояние источника xDrip")
+    u.click(u.CORE,"График отдельной веб-истории")
+    u.node(u.CORE,"График неподтверждённой веб-истории, мг/дл")
+    e.journal("Показано записей: 2")
+    e.receipt("m02");e.receipt("m03")
+    e.journal("Показано записей: 2")
+    print("PASS one Android 16 kit: separate V2 SGV archive and graph, two native receipts, and exactly two journal facts after restart",flush=True)
+
+
 def check_legacy_fallback(adb,unconfigured=False):
     import http.server
     import json
@@ -493,9 +551,18 @@ def main(out, mode=None):
     if any(adb("shell", "pm", "list", "packages", name) for name in (u.CORE, p.SIM)):
         raise RuntimeError("Refusing installed CORE or xDrip")
     installed = []
+    packages=[(u.CORE, "functional/core.apk"),(p.SIM, "sim-trusted.apk")]
+    entry=None
+    if mode=="--legacy-kit":
+        spec=importlib.util.spec_from_file_location("kit_entry",pathlib.Path(__file__).with_name("entry-probe.py"))
+        entry=importlib.util.module_from_spec(spec);spec.loader.exec_module(entry)
+        extra=[(entry.PKGS[role],role+".apk") for role in ("m01","m02","m03")]
+        if any(adb("shell","pm","list","packages",pkg) for pkg,_ in extra):
+            raise RuntimeError("Refusing to replace an existing companion")
+        packages.extend(extra)
     try:
         adb("shell", "input", "keyevent", "82")
-        for pkg, file in ((u.CORE, "functional/core.apk"), (p.SIM, "sim-trusted.apk")):
+        for pkg, file in packages:
             if "Success" not in adb("install", str(out / file)).splitlines():
                 raise AssertionError("Fixture installation failed")
             installed.append(pkg)
@@ -505,6 +572,9 @@ def main(out, mode=None):
             return
         if mode in ("--legacy-fallback","--legacy-unpinned"):
             check_legacy_fallback(adb,unconfigured=mode=="--legacy-unpinned")
+            return
+        if mode == "--legacy-kit":
+            check_legacy_kit(adb,out,entry)
             return
         if mode == "--legacy-history":
             check_legacy_history(adb,out)
@@ -564,6 +634,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--legacy-sgv"], ["--legacy-history"], ["--legacy-fallback"], ["--legacy-unpinned"], ["--module-picker"], ["--module-update"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--legacy-sgv"], ["--legacy-history"], ["--legacy-fallback"], ["--legacy-unpinned"], ["--legacy-kit"], ["--module-picker"], ["--module-update"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))
