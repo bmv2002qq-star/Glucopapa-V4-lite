@@ -267,7 +267,7 @@ public final class WorkSourceStatusActivity extends Activity {
                     var clock=Clock.systemUTC();
                     var intake=new CgmIntake(Duration.ZERO);
                     if(show){
-                        var snapshot=AndroidDisplayStatus.preview(getApplicationContext(),signal,"local-owner",pin,clock,SOURCE_MAX_AGE,intake);
+                        var snapshot=AndroidDisplayStatus.preview(getApplicationContext(),signal,"local-owner",pin,WorkXdripPin.APK_SHA,clock,SOURCE_MAX_AGE,intake);
                         if(snapshot.displayMgDl()!=null){
                             var time=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(zone);
                             display="xDrip: "+snapshot.displayMgDl().stripTrailingZeros().toPlainString()
@@ -275,7 +275,7 @@ public final class WorkSourceStatusActivity extends Activity {
                         }
                         status=snapshot.status();
                     }else{
-                        status=AndroidDisplayStatus.check(getApplicationContext(),signal,"local-owner",pin,clock,SOURCE_MAX_AGE,intake);
+                        status=AndroidDisplayStatus.check(getApplicationContext(),signal,"local-owner",pin,WorkXdripPin.APK_SHA,clock,SOURCE_MAX_AGE,intake);
                     }
                 }catch(RuntimeException ignored){}
                 final var checked=status;
@@ -316,7 +316,8 @@ public final class WorkSourceStatusActivity extends Activity {
         return switch(state){
             case NOT_CONFIGURED -> "Источник не настроен. Чтение не выполнялось.";
             case ABSENT -> "Провайдер xDrip не найден.";
-            case IDENTITY_REJECTED -> "Версия или подпись xDrip не совпадает. Чтение запрещено.";
+            case IDENTITY_REJECTED -> WorkXdripPin.APK_SHA.isEmpty()?"Версия или подпись xDrip не совпадает. Чтение запрещено.":
+                "Установка xDrip не совпадает с проверенным APK. Чтение запрещено.";
             case IDENTITY_CHANGED -> "Источник изменился во время запроса. Ответ отброшен.";
             case READ_DENIED -> "xDrip не разрешил чтение.";
             case UNAVAILABLE -> "Источник недоступен.";

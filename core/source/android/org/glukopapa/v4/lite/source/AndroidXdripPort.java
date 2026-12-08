@@ -9,6 +9,10 @@ import android.net.Uri;
 import android.os.CancellationSignal;
 import android.os.Looper;
 import java.math.BigDecimal;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import org.glukopapa.v4.lite.source.XdripDisplayContract.*;
@@ -19,9 +23,21 @@ import org.glukopapa.v4.lite.source.XdripDisplayContract.*;
 public final class AndroidXdripPort implements ProviderReadGate.Port {
     private final Context context;
     private final CancellationSignal cancellation;
+    private static final long MAX_BYTES=64L*1024*1024;
+    private final Pin approvedPin;
+    private final String apkSha256;
+    private Installation checkedInstallation;
+    private boolean exactBytes;
+
     public AndroidXdripPort(Context context,CancellationSignal cancellation){
+        this(context,cancellation,null,"");
+    }
+    AndroidXdripPort(Context context,CancellationSignal cancellation,Pin approvedPin,String apkSha256){
         this.context=java.util.Objects.requireNonNull(context).getApplicationContext();
         this.cancellation=java.util.Objects.requireNonNull(cancellation);
+        this.approvedPin=approvedPin;this.apkSha256=java.util.Objects.requireNonNull(apkSha256);
+        if(!apkSha256.isEmpty()&&(approvedPin==null||!apkSha256.matches("[a-f0-9]{64}")))
+            throw new IllegalArgumentException("Strict source requires approved package and digest");
     }
     @Override public Observed observe(){
         cancellation.throwIfCanceled();
@@ -43,11 +59,44 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
                 && noSplits(app.splitSourceDirs) && noSplits(providerApp.splitSourceDirs) && pkg.lastUpdateTime>0;
             boolean exact=uidPackages!=null&&uidPackages.length==1&&p.packageName.equals(uidPackages[0])
                 &&pkg.applicationInfo!=null&&pkg.applicationInfo.uid==uid;
-            return new Observed(p.packageName,p.authority,cert,pkg.getLongVersionCode(),pkg.versionName,uid,p.exported,
+            var observed=new Observed(p.packageName,p.authority,cert,pkg.getLongVersionCode(),pkg.versionName,uid,p.exported,
                 exact&&baseOnly&&p.enabled&&providerApp.enabled,single,
                 baseOnly?new Installation(app.sourceDir,pkg.lastUpdateTime):null);
+            if(apkSha256.isEmpty()||!XdripDisplayContract.match(approvedPin,observed).matched())return observed;
+            if(exactApk(observed.installation()))return observed;
+            return new Observed(observed.packageName(),observed.authority(),observed.signerSha256(),
+                observed.versionCode(),observed.versionName(),observed.uid(),observed.exported(),false,
+                observed.singleSigner(),observed.installation());
         }catch(PackageManager.NameNotFoundException e){return null;}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException("Digest unavailable",e);}
+    }
+    private boolean exactApk(Installation installation)throws java.security.NoSuchAlgorithmException {
+        if(Looper.myLooper()==Looper.getMainLooper()||installation==null)return false;
+        // One port is used for a single check/preview. A new installation is never a cache hit.
+        if(installation.equals(checkedInstallation))return exactBytes;
+        checkedInstallation=installation;exactBytes=false;
+        try{
+            var path=Path.of(installation.basePath());
+            if(!path.isAbsolute()||!path.startsWith(Path.of("/data/app"))||!path.equals(path.normalize())
+                ||!"base.apk".equals(String.valueOf(path.getFileName()))
+                ||!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))return false;
+            long expectedSize=Files.size(path);
+            if(expectedSize<=0||expectedSize>MAX_BYTES)return false;
+            long count=0;var sha=MessageDigest.getInstance("SHA-256");
+            try(var input=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)){
+                var chunk=new byte[64*1024];
+                int n;
+                while((n=input.read(chunk))!=-1){
+                    cancellation.throwIfCanceled();
+                    count+=n;
+                    if(count>expectedSize)return false;
+                    sha.update(chunk,0,n);
+                }
+            }
+            exactBytes=count==expectedSize&&Files.size(path)==expectedSize
+                && apkSha256.equals(HexFormat.of().formatHex(sha.digest()));
+        }catch(IOException|SecurityException unreadable){return false;}
+        return exactBytes;
     }
     private static boolean noSplits(String[] paths){return paths==null||paths.length==0;}
     private static int required(Cursor c,String name){return c.getColumnIndexOrThrow(name);}

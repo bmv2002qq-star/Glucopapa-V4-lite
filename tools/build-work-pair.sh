@@ -325,11 +325,13 @@ JAVA
   xdrip_sha="${WORK_XDRIP_SIGNER_SHA256:-}"
   xdrip_version="${WORK_XDRIP_VERSION_CODE:-0}"
   xdrip_name="${WORK_XDRIP_VERSION_NAME:-}"
+  xdrip_apk_sha="${WORK_XDRIP_APK_SHA256:-}"
+  if [[ -n "$xdrip_apk_sha" ]]; then [[ "$xdrip_apk_sha" =~ ^[0-9a-f]{64}$ && -n "$xdrip_sha" ]]; fi
   if [[ -n "$xdrip_sha" || "$xdrip_version" != 0 || -n "$xdrip_name" ]]; then
     [[ "$xdrip_sha" =~ ^[0-9a-f]{64}$ && "$xdrip_version" =~ ^[1-9][0-9]{0,17}$ && "$xdrip_name" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$ ]]
   fi
-  printf 'package org.glukopapa.v4.lite.working; final class WorkXdripPin { static final String SHA="%s"; static final long VERSION=%sL; static final String VERSION_NAME="%s"; }\n' \
-    "$xdrip_sha" "$xdrip_version" "$xdrip_name" > "$t/WorkXdripPin.java"
+  printf 'package org.glukopapa.v4.lite.working; final class WorkXdripPin { static final String SHA="%s"; static final long VERSION=%sL; static final String VERSION_NAME="%s"; static final String APK_SHA="%s"; }\n' \
+    "$xdrip_sha" "$xdrip_version" "$xdrip_name" "$xdrip_apk_sha" > "$t/WorkXdripPin.java"
   ledger_sources=()
   for source in core/working/java/org/glukopapa/v4/lite/working/*.java; do
     if [[ "$ledger_functional" == true ]]; then

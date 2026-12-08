@@ -18,5 +18,5 @@ python3 tools/check-xdrip-apk-pin.py "$file" --build-tools "$tools" \
   --installed-version-code "$version" --installed-version-name "$release" \
   --approved-cert-sha256 "$cert" --published-apk-sha256 "$digest"
 python3 tools/check-installed-xdrip.py --offline-apk --build-tools "$tools" --trusted-apk "$file"
-WORK_XDRIP_SIGNER_SHA256="$cert" WORK_XDRIP_VERSION_CODE="$version" WORK_XDRIP_VERSION_NAME="$release" \
+WORK_XDRIP_SIGNER_SHA256="$cert" WORK_XDRIP_VERSION_CODE="$version" WORK_XDRIP_VERSION_NAME="$release" WORK_XDRIP_APK_SHA256="$digest" \
   bash tests/work-apk/build-entry-probe.sh "$out" functional

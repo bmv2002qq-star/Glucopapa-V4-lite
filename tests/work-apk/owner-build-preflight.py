@@ -1,4 +1,5 @@
 """Offline policy-only controls. It does not open, generate, or sign with any key."""
+import hashlib
 import importlib.util
 import pathlib
 import sys
@@ -54,7 +55,8 @@ def main():
         assert b.xdrip_bindings(None,folder)=={}
         source=folder/"approved.apk";source.touch()
         assert b.xdrip_bindings(source,folder,lambda p,d,sdk:(5,"c"*64,"release-v1"))=={
-            "WORK_XDRIP_SIGNER_SHA256":"c"*64,"WORK_XDRIP_VERSION_CODE":"5","WORK_XDRIP_VERSION_NAME":"release-v1"}
+            "WORK_XDRIP_SIGNER_SHA256":"c"*64,"WORK_XDRIP_VERSION_CODE":"5","WORK_XDRIP_VERSION_NAME":"release-v1",
+            "WORK_XDRIP_APK_SHA256":hashlib.sha256(source.read_bytes()).hexdigest()}
         rejects(lambda:b.xdrip_bindings(source,folder,lambda p,d,sdk:(0,"d"*64,"release-v1")),"Invalid xDrip identity")
         def replaced(p,d,sdk):
             p.write_bytes(b"changed")
