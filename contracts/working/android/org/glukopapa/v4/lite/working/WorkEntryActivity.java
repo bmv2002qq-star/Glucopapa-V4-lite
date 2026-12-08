@@ -25,6 +25,9 @@ public abstract class WorkEntryActivity extends Activity {
     private Spinner unit;
     private TextView status,timeLabel,savedAttempt;
     private Button send,check,forget,coreHome;
+    private ScrollView scroll;
+    private LinearLayout attemptHeader,attemptActions,formFooter;
+    private boolean attemptLayout;
     private boolean resumed,openingCore;
     private Instant at;
     private AlertDialog timePicker;
@@ -74,6 +77,10 @@ public abstract class WorkEntryActivity extends Activity {
         });
         var title=new TextView(this);title.setTextSize(22);
         title.setText(kind()==Kind.MEAL?"Записать съеденное":"Записать уже сделанную инъекцию");root.addView(title);
+        // Keep recovery controls ahead of the disabled form, without shrinking touch targets.
+        attemptHeader=new LinearLayout(this);attemptHeader.setOrientation(LinearLayout.VERTICAL);root.addView(attemptHeader);
+        attemptActions=new LinearLayout(this);attemptActions.setOrientation(LinearLayout.VERTICAL);attemptHeader.addView(attemptActions);
+        attemptActions.setVisibility(View.GONE);
         name=new EditText(this);name.setSingleLine(true);name.setSaveEnabled(false);name.setContentDescription("Поле названия");
         name.setHint(kind()==Kind.MEAL?"Название продукта":"Название инсулина");root.addView(name);
         amount=new EditText(this);amount.setSingleLine(true);amount.setSaveEnabled(false);amount.setContentDescription("Поле количества");
@@ -88,15 +95,16 @@ public abstract class WorkEntryActivity extends Activity {
         timeLabel=new TextView(this);timeLabel.setText("Укажите время факта.");root.addView(timeLabel);
         button(root,"Сейчас",()->setTime(Instant.now()));
         button(root,"Другое время",this::chooseTime);
-        status=new TextView(this);root.addView(status);
-        send=button(root,"Отправить на подтверждение",this::submit);
-        coreHome=button(root,"Открыть CORE",this::openCore);
+        formFooter=new LinearLayout(this);formFooter.setOrientation(LinearLayout.VERTICAL);root.addView(formFooter);
+        status=new TextView(this);formFooter.addView(status);
+        send=button(formFooter,"Отправить на подтверждение",this::submit);
+        coreHome=button(attemptActions,"Открыть CORE",this::openCore);
         coreHome.setFilterTouchesWhenObscured(true);
-        check=button(root,"Проверить квитанцию",this::lookup);
-        forget=button(root,"Закрыть попытку",this::forget);
+        check=button(attemptActions,"Проверить квитанцию",this::lookup);
+        forget=button(attemptActions,"Закрыть попытку",this::forget);
         savedAttempt=new TextView(this);savedAttempt.setSaveEnabled(false);
-        savedAttempt.setContentDescription("Сохранённая попытка");savedAttempt.setVisibility(View.GONE);root.addView(savedAttempt);
-        var scroll=new ScrollView(this);scroll.addView(root);setContentView(scroll);root.requestApplyInsets();
+        savedAttempt.setContentDescription("Сохранённая попытка");savedAttempt.setVisibility(View.GONE);attemptActions.addView(savedAttempt);
+        scroll=new ScrollView(this);scroll.addView(root);setContentView(scroll);root.requestApplyInsets();
         updateButtons();
         executor.execute(()->{
             try {
@@ -133,7 +141,30 @@ public abstract class WorkEntryActivity extends Activity {
         updateCoreHome();
         showSavedAttempt();
         moduleBusyChanged();
+        layoutAttempt(pending!=null);
     }
+    private void layoutAttempt(boolean locked) {
+        if(attemptLayout==locked)return;
+        attemptLayout=locked;
+        if(locked){
+            move(status,attemptHeader,0);
+            move(send,attemptActions,3);
+            attemptActions.setVisibility(View.VISIBLE);
+            var ime=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+            if(ime!=null)ime.hideSoftInputFromWindow(scroll.getWindowToken(),0);
+        }else{
+            move(send,formFooter,formFooter.getChildCount());
+            attemptActions.setVisibility(View.GONE);
+            // Keep the close result visible above the fresh form. The next submit returns it to the form footer.
+        }
+        scroll.post(()->{if(!finishing() && attemptLayout==locked)scroll.scrollTo(0,0);});
+    }
+
+    private static void move(View control,LinearLayout destination,int index) {
+        ((LinearLayout)control.getParent()).removeView(control);
+        destination.addView(control,index);
+    }
+
     private boolean coreHomeAvailable() {
         return available && pending!=null && !legacyReadOnly(pending) && pendingReceipt!=ReceiptState.RECEIPT_FOUND;
     }
@@ -250,6 +281,7 @@ public abstract class WorkEntryActivity extends Activity {
     private void submit() {
         if(!available || busy || finishing() || legacyReadOnly(pending) || !retryAllowed())return;
         Draft proposal;boolean fresh=pending==null;
+        if(fresh && status.getParent()!=formFooter)move(status,formFooter,0);
         if(fresh && kind()==Kind.INJECTION) {
             String raw=amount.getText().toString().strip();
             if(!raw.matches("[0-9]{1,7}([.,][0-9]{1,4})?") ||
