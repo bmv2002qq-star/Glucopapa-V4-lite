@@ -24,14 +24,15 @@ final class WorkingCgmProjection {
         Objects.requireNonNull(start);Objects.requireNonNull(end);Objects.requireNonNull(now);
         if(profile==null || !profile.matches("[A-Za-z0-9_.:-]{1,128}") || start.toEpochMilli()<=0
             || start.getNano()%1_000_000!=0 || end.getNano()%1_000_000!=0 || !start.isBefore(end) || end.isAfter(now)
-            || rowLimit<1 || rowLimit>255 || gap==null || gap.isNegative() || gap.isZero()
+            || rowLimit<1 || rowLimit>WorkingCgmStore.MAX_ROWS || gap==null || gap.isNegative() || gap.isZero()
             || maxAge==null || maxAge.isNegative() || maxAge.isZero())
             throw new IllegalArgumentException("Invalid chart window");
         if(approvedHistory.isEmpty())return empty(Status.SOURCE_NOT_APPROVED);
-        var rows=store.window(profile,approvedHistory.orElseThrow(),start.toEpochMilli(),end.toEpochMilli(),rowLimit+1);
-        if(rows.isEmpty())return empty(Status.NO_LOCAL_ROWS);
+        var window=store.window(profile,approvedHistory.orElseThrow(),start.toEpochMilli(),end.toEpochMilli(),rowLimit);
         // A LIMIT boundary can cut a conflicting timestamp in half. Do not graph any partial window.
-        if(rows.size()>rowLimit)return empty(Status.WINDOW_TOO_DENSE);
+        if(window.truncated())return empty(Status.WINDOW_TOO_DENSE);
+        var rows=window.samples();
+        if(rows.isEmpty())return empty(Status.NO_LOCAL_ROWS);
         var source=new CgmIntake.Source(profile,"approved-local-history",true);
         var intake=new CgmIntake(Duration.ZERO);
         var readings=new ArrayList<CgmIntake.Reading>(rows.size());

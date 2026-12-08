@@ -33,17 +33,17 @@ public final class CgmBatchInstrument extends Instrumentation {
                     new BatchResult(BatchState.CONFLICT,0,0)),"Late conflict");
             }
             try(var store=new WorkingCgmStore(context)) {
-                check(store.window(profile,source,1,2000,10).equals(List.of(existing)),"Whole batch rolled back");
+                check(store.window(profile,source,1,2000,10).samples().equals(List.of(existing)),"Whole batch rolled back");
                 check(store.rememberBatch(profile,source,List.of(newRow,newRow)).state()==BatchState.INVALID_BATCH,
                     "Reject duplicate key within batch");
                 check(store.rememberBatch(profile,source,Collections.nCopies(257,newRow)).state()==BatchState.INVALID_BATCH,
                     "Reject oversized batch");
-                check(store.window(profile,source,1,2000,10).equals(List.of(existing)),"Invalid batches did not write");
+                check(store.window(profile,source,1,2000,10).samples().equals(List.of(existing)),"Invalid batches did not write");
                 check(store.rememberBatch(profile,source,List.of(newRow,replay)).equals(
                     new BatchResult(BatchState.APPLIED,1,1)),"One insert, one exact replay");
             }
             try(var store=new WorkingCgmStore(context)) {
-                check(store.window(profile,source,1,2000,10).equals(List.of(newRow,existing)),
+                check(store.window(profile,source,1,2000,10).samples().equals(List.of(newRow,existing)),
                     "Only applied batch visible after reopen, with original receipt time");
             }
             result.putString("result","PASS");

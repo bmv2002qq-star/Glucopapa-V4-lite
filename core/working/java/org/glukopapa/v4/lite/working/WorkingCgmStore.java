@@ -18,7 +18,7 @@ import java.util.Objects;
  */
 final class WorkingCgmStore extends SQLiteOpenHelper {
     static final String DB="core-cgm-raw-v1.sqlite";
-    private static final int MAX_ROWS=256;
+    static final int MAX_ROWS=256;
     private static final String CHANNEL="verified-sgv-history-v1";
     enum Unit { MG_DL, MMOL_L }
     enum Disposition { INSERTED, DUPLICATE, CONFLICT }
@@ -120,7 +120,11 @@ final class WorkingCgmStore extends SQLiteOpenHelper {
         return Disposition.INSERTED;
     }
 
-    List<Sample> window(String profile,Source source,long fromInclusive,long toExclusive,int limit) {
+    // Describes only rows in this local database and source scope; never proves upstream coverage.
+    record LocalWindow(List<Sample> samples,boolean truncated) {
+        LocalWindow { samples=List.copyOf(samples); }
+    }
+    LocalWindow window(String profile,Source source,long fromInclusive,long toExclusive,int limit) {
         checkText(profile);Objects.requireNonNull(source);
         if(fromInclusive<=0 || toExclusive<=fromInclusive || limit<1 || limit>MAX_ROWS)
             throw new IllegalArgumentException("Invalid history window");
@@ -129,10 +133,13 @@ final class WorkingCgmStore extends SQLiteOpenHelper {
         var readings=new ArrayList<Sample>();
         try(var c=getReadableDatabase().query("cgm_reading",COLUMNS,
             "profile=? AND channel=? AND package_name=? AND authority=? AND certificate=? AND source_version=?"
-            +" AND measured_ms>=? AND measured_ms<?",args,null,null,"measured_ms DESC,event_id DESC",Integer.toString(limit))){
-            while(c.moveToNext())readings.add(fromCursor(c).sample());
+            +" AND measured_ms>=? AND measured_ms<?",args,null,null,"measured_ms DESC,event_id DESC",Integer.toString(limit+1))){
+            while(c.moveToNext()){
+                if(readings.size()==limit)return new LocalWindow(readings,true);
+                readings.add(fromCursor(c).sample());
+            }
         }
-        return List.copyOf(readings);
+        return new LocalWindow(readings,false);
     }
     private record Saved(Source source,Sample sample){}
     private static Saved fromCursor(Cursor c){

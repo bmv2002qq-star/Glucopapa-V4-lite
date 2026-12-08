@@ -57,10 +57,21 @@ public final class CgmProjectionInstrument extends Instrumentation {
                     && chart.segments().get(0).get(1).mmolL().equals(new BigDecimal("6.25")),"Existing versioned conversion only once");
                 check(chart.latest().measured().equals(Instant.ofEpochMilli(6500))
                     && chart.latest().freshness()==CgmIntake.Freshness.STALE,"Late arrival not mistaken for freshness");
-                check(store.window("chart",exact,1000,2000,2).get(0).raw().equals(new BigDecimal("108")),"Original value not rewritten");
+                check(store.window("chart",exact,1000,2000,2).samples().get(0).raw().equals(new BigDecimal("108")),"Original value not rewritten");
+                var atCap=new java.util.ArrayList<WorkingCgmStore.Sample>();
+                for(int n=0;n<256;n++)atCap.add(row("cap-"+n,"6",mmol,1000+10*n));
+                check(store.rememberBatch("cap",exact,atCap).inserted()==256,"Test batch at real cap");
+                var exactCap=project(store,"cap",Optional.of(exact),256);
+                check(exactCap.status()==WorkingCgmProjection.Status.LOCAL_ROWS
+                    && exactCap.graph().orElseThrow().segments().stream().mapToInt(java.util.List::size).sum()==256,
+                    "Exactly 256 rows are rendered without claiming upstream coverage");
+                store.remember("cap",exact,row("cap-overflow","7",mmol,3550));
+                var overCap=project(store,"cap",Optional.of(exact),256);
+                check(overCap.status()==WorkingCgmProjection.Status.WINDOW_TOO_DENSE && overCap.graph().isEmpty(),
+                    "257th row including a cut timestamp suppresses the entire graph");
             }
             result.putString("result","PASS");
-            result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, no chart after truncation or without independent history approval");
+            result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval");
             finish(Activity.RESULT_OK,result);
         }catch(Exception|AssertionError e){
             result.putString("result","FAIL");result.putString("reason",android.util.Log.getStackTraceString(e));

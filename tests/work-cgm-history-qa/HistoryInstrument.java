@@ -74,7 +74,7 @@ public final class HistoryInstrument extends Instrumentation {
                 require(accept(store, new Fixture(one)) == Disposition.DUPLICATE, "Replay after reopen");
                 require(accept(store, new Fixture(new Sample(one.event(), BigDecimal.ONE, one.unit(),
                         one.measuredMs(), one.receivedMs()))) == Disposition.CONFLICT, "Conflict after reopen");
-                require(rowCount(store) == 2 && store.window(PROFILE, SYNTHETIC, t-3000, t+1, 4).equals(List.of(two, one)),
+                require(rowCount(store) == 2 && store.window(PROFILE, SYNTHETIC, t-3000, t+1, 4).samples().equals(List.of(two, one)),
                         "Exact persisted fixture rows in descending time order");
             }
             report.putString("result", "PASS");
