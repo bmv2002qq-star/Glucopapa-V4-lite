@@ -653,8 +653,19 @@ def refresh_journal_live(out):
             adb("uninstall",pkg,check=False)
 
 
+def refresh_journal_position(out):
+    spec = importlib.util.spec_from_file_location(
+        "return_anchor", pathlib.Path(__file__).with_name("journal-return-anchor-probe.py"))
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    probe.main(out, whole_kit=True)
+    print("PASS exact Android 16 kit preserves the visible page-two journal row across live refresh",flush=True)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-journal-live":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-journal-position":
+        refresh_journal_position(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-journal-live":
         refresh_journal_live(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-module-live":
         refresh_module_live(pathlib.Path(sys.argv[1]))
@@ -677,4 +688,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links|--refresh-catalog-plate-time|--refresh-timezone|--refresh-module-live|--refresh-journal-live]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links|--refresh-catalog-plate-time|--refresh-timezone|--refresh-module-live|--refresh-journal-live|--refresh-journal-position]")

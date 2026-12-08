@@ -30,18 +30,21 @@ def seek():
         u.adb("shell","input","swipe",x,str(y2-6),x,str(y1+6),"80")
     raise AssertionError("Could not reach the page-two row")
 
-def main(folder):
+def main(folder, whole_kit=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Requires disposable Android 16")
     roles=((u.CORE,"functional/core.apk"),(u.M01,"m01.apk"),(FIXTURE,"functional/fixture-meal-picker.apk"))
+    m02,m03="org.glukopapa.v4.lite.m02","org.glukopapa.v4.lite.m03"
+    if whole_kit: roles+=((m02,"m02.apk"),(m03,"m03.apk"))
     if any(adb("shell","pm","list","packages",pkg) for pkg,_ in roles):
         raise RuntimeError("Refusing existing apps")
     installed=[]
     try:
         # A fixed, small viewport must still expose both the list and full totals.
-        adb("shell","wm","size","320x640")
-        adb("shell","wm","density","160")
+        if not whole_kit:
+            adb("shell","wm","size","320x640")
+            adb("shell","wm","density","160")
         adb("shell","input","keyevent","82")
         for pkg,file in roles:
             if "Success" not in adb("install",str(folder/file)).splitlines():raise AssertionError("Install failed")
@@ -50,6 +53,15 @@ def main(folder):
         u.click(u.CORE,"Создать локальный профиль")
         u.click(u.CORE,"Разрешить журнал")
         u.node(u.CORE,"Доступ к журналу разрешён.")
+        if whole_kit:
+            for pkg,title,screen in ((m02,"Разрешить предложения еды","WorkMealEntryActivity"),
+                                     (m03,"Разрешить предложения инъекций","WorkInjectionEntryActivity")):
+                u.click(u.CORE,title)
+            for pkg,screen in ((m02,"WorkMealEntryActivity"),(m03,"WorkInjectionEntryActivity")):
+                u.launch(pkg+"/org.glukopapa.v4.lite.working."+screen)
+                u.node(pkg,"Подтверждение проходит в CORE.")
+            adb("shell","wm","size","320x640")
+            adb("shell","wm","density","160")
         adb("shell","am","force-stop",u.CORE)
         result=adb("shell","am","instrument","-w","-e","fixture","GP4JOURNALRETURN",RUNNER)
         if "return_rows=36" not in result or "INSTRUMENTATION_CODE: -1" not in result:

@@ -36,7 +36,7 @@ jobs:
         run: python3 -m py_compile tests/work-apk/functional-v2-kit-probe.py tests/work-apk/m02-rotation-probe.py
       - name: Build one functional kit and its ordinary V1 compatibility fixture
         env:
-          JOURNAL_LIVE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-208)') }}"
+          JOURNAL_LIVE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-208)') || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-209)') }}"
           INJECTION_LINKS: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-204)') }}"
           VERSION_ONLY: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-203)') }}"
         run: |
@@ -56,14 +56,14 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 functional kit smoke or full compatibility case
         env:
-          V4_KIT_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-208)') && 'refresh-journal-live' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-207)') && 'refresh-module-live' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-206)') && 'refresh-timezone' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-205)') && 'refresh-catalog-plate-time' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-204)') && 'refresh-injection-links' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-203)') && 'refresh-version-only' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-201)') && 'refresh-calendar' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-200)') && 'refresh-journal-and-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-199)') && 'refresh-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-') && 'refresh' || 'full' }}"
+          V4_KIT_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-209)') && 'refresh-journal-position' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-208)') && 'refresh-journal-live' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-207)') && 'refresh-module-live' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-206)') && 'refresh-timezone' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-205)') && 'refresh-catalog-plate-time' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-204)') && 'refresh-injection-links' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-203)') && 'refresh-version-only' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-201)') && 'refresh-calendar' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-200)') && 'refresh-journal-and-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-199)') && 'refresh-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-') && 'refresh' || 'full' }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'args=(); if [[ "$V4_KIT_MODE" == refresh-journal-live ]]; then args+=(--refresh-journal-live); elif [[ "$V4_KIT_MODE" == refresh-module-live ]]; then args+=(--refresh-module-live); elif [[ "$V4_KIT_MODE" == refresh-timezone ]]; then args+=(--refresh-timezone); elif [[ "$V4_KIT_MODE" == refresh-catalog-plate-time ]]; then args+=(--refresh-catalog-plate-time); elif [[ "$V4_KIT_MODE" == refresh ]]; then args+=(--refresh); elif [[ "$V4_KIT_MODE" == refresh-plate ]]; then args+=(--refresh-plate); elif [[ "$V4_KIT_MODE" == refresh-journal-and-plate ]]; then args+=(--refresh-journal-and-plate); elif [[ "$V4_KIT_MODE" == refresh-calendar ]]; then args+=(--refresh-calendar); elif [[ "$V4_KIT_MODE" == refresh-version-only ]]; then args+=(--refresh-version-only); elif [[ "$V4_KIT_MODE" == refresh-injection-links ]]; then args+=(--refresh-injection-links); fi; python3 tests/work-apk/functional-v2-kit-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/functional-v2-kit.txt'
+          script: bash -o pipefail -c 'args=(); if [[ "$V4_KIT_MODE" == refresh-journal-position ]]; then args+=(--refresh-journal-position); elif [[ "$V4_KIT_MODE" == refresh-journal-live ]]; then args+=(--refresh-journal-live); elif [[ "$V4_KIT_MODE" == refresh-module-live ]]; then args+=(--refresh-module-live); elif [[ "$V4_KIT_MODE" == refresh-timezone ]]; then args+=(--refresh-timezone); elif [[ "$V4_KIT_MODE" == refresh-catalog-plate-time ]]; then args+=(--refresh-catalog-plate-time); elif [[ "$V4_KIT_MODE" == refresh ]]; then args+=(--refresh); elif [[ "$V4_KIT_MODE" == refresh-plate ]]; then args+=(--refresh-plate); elif [[ "$V4_KIT_MODE" == refresh-journal-and-plate ]]; then args+=(--refresh-journal-and-plate); elif [[ "$V4_KIT_MODE" == refresh-calendar ]]; then args+=(--refresh-calendar); elif [[ "$V4_KIT_MODE" == refresh-version-only ]]; then args+=(--refresh-version-only); elif [[ "$V4_KIT_MODE" == refresh-injection-links ]]; then args+=(--refresh-injection-links); fi; python3 tests/work-apk/functional-v2-kit-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/functional-v2-kit.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -78,7 +78,7 @@ jobs:
           cp "artifacts/m02.apk" "artifacts/functional-kit/M02-Plate.apk"
           cp "artifacts/m03.apk" "artifacts/functional-kit/M03-Injection-Record.apk"
           cat > "artifacts/functional-kit/README.txt" <<'TXT'
-          ГлюкоПапа V4 Lite. WORK-208: технический комплект Android 16, API 36.
+          ГлюкоПапа V4 Lite. WORK-209: технический комплект Android 16, API 36.
           Установка только на отдельный чистый тестовый профиль Android.
           НЕ обновляйте установленную ГлюкоПапу и НЕ удаляйте рабочие приложения или данные ради установки.
           Комплект временно подписан для технического тестирования; не совместим как обновление с ранее подписанными APK.
@@ -126,6 +126,7 @@ jobs:
           При смене часового пояса «Сегодня» в открытом журнале обновляется, архивный день остаётся выбранным. Формы еды и инъекции меняют только отображение времени, не момент факта.
           Список модулей CORE обновляется при замене, отключении или включении пакета в Android. Проверки подписи, совместимости и выданных разрешений остаются.
           Когда журнал открыт и активен, он перечитывает записи после изменения CORE и скрывает уже показанное при отзыве доступа. Фильтр сохраняется.
+          При поступлении новой записи журнал пытается удержать прежнюю видимую строку в пределах четырёх заново прочитанных страниц.
           Чтение реального xDrip на телефоне не проверено; тестового провайдера в комплекте нет.
           Для отдельно настроенного источника технический предпросмотр скрывается при открытии шторки Android и не запускается повторно сам.
           Настроенный технический предпросмотр также очищается при смене времени устройства, без повторного чтения. Источник в этом комплекте не настроен.

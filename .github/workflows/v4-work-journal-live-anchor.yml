@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   diagnostic:
+    if: >-
+      !startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-209)')
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     steps:
