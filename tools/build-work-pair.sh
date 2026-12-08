@@ -263,6 +263,16 @@ JAVA
   fi
   printf 'package org.glukopapa.v4.lite.working; final class WorkXdripPin { static final String SHA="%s"; static final long VERSION=%sL; }\n' \
     "$xdrip_sha" "$xdrip_version" > "$t/WorkXdripPin.java"
+  ledger_sources=()
+  for source in core/working/java/org/glukopapa/v4/lite/working/*.java; do
+    if [[ "$ledger_functional" == true ]]; then
+      # Keep export primitives; these three helpers belong only to the legacy restore path.
+      case "${source##*/}" in
+        WorkingLedgerRestore.java|WorkingLedgerBackup.java|ProtectedOriginalFile.java) continue ;;
+      esac
+    fi
+    ledger_sources+=("$source")
+  done
   app_sources=()
   for source in core/working/app/org/glukopapa/v4/lite/working/*.java; do
     if [[ "$ledger_functional" == true ]]; then
@@ -303,7 +313,7 @@ JAVA
   package_apk core "$core_manifest" "$WORK_CORE_VERSION_CODE" "$core_assets" \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
-    core/working/java/org/glukopapa/v4/lite/working/*.java \
+    "${ledger_sources[@]}" \
     core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java \
     core/source/src/main/java/org/glukopapa/v4/lite/source/{DisplaySourceStatus,ProviderReadGate,XdripDisplayContract}.java \
     core/source/android/org/glukopapa/v4/lite/source/{AndroidDisplayStatus,AndroidXdripPort}.java \
