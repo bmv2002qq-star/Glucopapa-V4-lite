@@ -548,8 +548,56 @@ def refresh_timezone(out):
             adb("uninstall", pkg, check=False)
 
 
+def refresh_module_live(out):
+    """Verify live module state and the exact no-write APK kit on clean Android 16."""
+    spec = importlib.util.spec_from_file_location(
+        "launch", pathlib.Path(__file__).with_name("module-launch-probe.py"))
+    launch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launch)
+    adb = u.adb
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
+        raise RuntimeError("Requires a clean Android 16 emulator")
+    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in e.PKGS.values()):
+        raise RuntimeError("Refusing existing apps")
+    installed = []
+    try:
+        adb("shell", "input", "keyevent", "82")
+        for role, pkg in e.PKGS.items():
+            install(out / ("functional/core.apk" if role == "core" else role + ".apk"))
+            installed.append(pkg)
+        u.launch(e.ACTS["core"])
+        for label in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды",
+                      "Разрешить предложения инъекций"):
+            e.tap("core", label)
+        e.expect("core", "Техническая схема журнала: 2")
+        launch.inventory()
+        ready = "Моя тарелка: версия 1, подпись совпадает, разрешение выдано."
+        e.expect("core", ready)
+        launch.check_button(launch.OPEN_MEAL, True)
+        adb("shell", "pm", "disable-user", "--user", "0", e.PKGS["m02"])
+        e.expect("core", "Моя тарелка: отключён в Android.")
+        launch.check_button(launch.OPEN_MEAL, False)
+        launch.check_button(launch.OPEN_SHOT, True)
+        adb("shell", "pm", "enable", "--user", "0", e.PKGS["m02"])
+        e.expect("core", ready)
+        launch.check_button(launch.OPEN_MEAL, True)
+        e.tap("core", launch.OPEN_MEAL)
+        launch.exact_app("m02", "WorkMealEntryActivity")
+        adb("shell", "input", "keyevent", "4")
+        e.tap("core", launch.OPEN_SHOT)
+        launch.exact_app("m03", "WorkInjectionEntryActivity")
+        e.journal("Нет записей за этот день.")
+        print("PASS exact Android 16 kit updates open CORE module inventory, opens only granted apps and writes no fact", flush=True)
+    finally:
+        adb("shell", "rm", "-f", u.DUMP, check=False)
+        for pkg in reversed(installed):
+            adb("uninstall", pkg, check=False)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-timezone":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-module-live":
+        refresh_module_live(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-timezone":
         refresh_timezone(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-catalog-plate-time":
         refresh_catalog_plate_time(pathlib.Path(sys.argv[1]))
@@ -568,4 +616,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links|--refresh-catalog-plate-time|--refresh-timezone]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links|--refresh-catalog-plate-time|--refresh-timezone|--refresh-module-live]")
