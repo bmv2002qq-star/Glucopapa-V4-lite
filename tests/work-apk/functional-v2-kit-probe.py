@@ -248,12 +248,104 @@ def refresh_plate(out):
             adb("uninstall", pkg, check=False)
 
 
+def refresh_journal_and_plate(out):
+    """WORK-200: prove both changed flows with the same four exact APKs."""
+    adb = u.adb
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
+        raise RuntimeError("Requires disposable Android 16")
+    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in e.PKGS.values()):
+        raise RuntimeError("Refusing existing apps")
+
+    def probe(name):
+        s = importlib.util.spec_from_file_location(name, pathlib.Path(__file__).with_name(name + ".py"))
+        mod = importlib.util.module_from_spec(s)
+        s.loader.exec_module(mod)
+        return mod
+
+    refocus = probe("journal-injection-refocus-probe")
+    draft = probe("catalog-preserves-draft-probe")
+    old_zone = adb("shell", "getprop", "persist.sys.timezone") or "UTC"
+    installed = []
+    try:
+        first = refocus.zone.change_zone("Pacific/Honolulu")
+        adb("shell", "input", "keyevent", "82")
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
+        for role, pkg in e.PKGS.items():
+            install(out / ("functional/core.apk" if role == "core" else role + ".apk"))
+            installed.append(pkg)
+        u.launch(e.ACTS["core"])
+        for label in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды",
+                      "Разрешить предложения инъекций"):
+            e.tap("core", label)
+        e.expect("core", "Техническая схема журнала: 2")
+        e.write_form("m03", "FixtureKitRecord", "1", "Быстрый")
+        e.approve()
+        e.receipt("m03")
+        e.journal("Показано записей: 1")
+        e.tap("m01", "Только инъекции")
+        e.expect("m01", "Журнал · " + str(first))
+        refocus.focus_contains(u.M01)
+        original = refocus.resumed_record()
+        pid = adb("shell", "pidof", u.M01)
+        adb("shell", "cmd", "statusbar", "expand-notifications")
+        refocus.focus_contains("NotificationShade")
+        refocus.resumed_record(original)
+        second = refocus.zone.change_zone("Pacific/Kiritimati")
+        if second <= first:
+            raise AssertionError("Fixture did not cross a local date")
+        adb("shell", "cmd", "statusbar", "collapse")
+        refocus.focus_contains(u.M01)
+        refocus.resumed_record(original)
+        e.expect("m01", "Журнал · " + str(second))
+        e.expect("m01", "Показано записей: 1")
+        if u.node(u.M01, "Только инъекции").get("enabled") != "false" or adb("shell", "pidof", u.M01) != pid:
+            raise AssertionError("Refocus discarded the filter or restarted the process")
+        e.tap("m01", "Все записи")
+        print("PASS exact kit refreshed the filtered journal after focus return and retained one real fixture record", flush=True)
+
+        u.launch(e.ACTS["m02"])
+        e.tap("m02", "Состав тарелки")
+        e.enter("m02", "Название в составе 1", "FixtureKitFirst")
+        e.enter("m02", "Съедено в составе 1", "12")
+        e.tap("m02", "Единица состава 1")
+        draft.catalog.select("Граммы")
+        e.tap("m02", "Внести состав")
+        e.expect("m02", "Состав тарелки: 1")
+        e.tap("m02", "Сейчас")
+        entered = draft.meal_time()
+        e.tap("m02", "Состав тарелки")
+        e.expect("m02", "FixtureKitFirst")
+        e.tap("m02", "Добавить продукт в состав")
+        e.enter("m02", "Название в составе 2", "FixtureKitSecond")
+        e.enter("m02", "Съедено в составе 2", "23")
+        e.tap("m02", "Единица состава 2")
+        draft.catalog.select("Миллилитры")
+        e.tap("m02", "Внести состав")
+        e.expect("m02", "Состав тарелки: 2")
+        e.expect("m02", entered)
+        e.tap("m02", "Отправить на подтверждение")
+        e.expect("m02", "Предложение отправлено. Откройте CORE и подтвердите факт.")
+        e.journal("Показано записей: 1")
+        e.approve()
+        e.receipt("m02")
+        e.journal("Показано записей: 2")
+        print("PASS exact kit re-edited composition retained its time; approved meal added one record and receipt", flush=True)
+    finally:
+        adb("shell", "cmd", "statusbar", "collapse", check=False)
+        adb("shell", "cmd", "alarm", "set-timezone", old_zone, check=False)
+        adb("shell", "rm", "-f", u.DUMP, check=False)
+        for pkg in reversed(installed):
+            adb("uninstall", pkg, check=False)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-plate":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-journal-and-plate":
+        refresh_journal_and_plate(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-plate":
         refresh_plate(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--refresh":
         refresh(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate]")

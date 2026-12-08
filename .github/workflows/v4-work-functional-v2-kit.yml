@@ -43,14 +43,14 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 functional kit smoke or full compatibility case
         env:
-          V4_KIT_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-199)') && 'refresh-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-') && 'refresh' || 'full' }}"
+          V4_KIT_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-200)') && 'refresh-journal-and-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-199)') && 'refresh-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-') && 'refresh' || 'full' }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'args=(); if [[ "$V4_KIT_MODE" == refresh ]]; then args+=(--refresh); elif [[ "$V4_KIT_MODE" == refresh-plate ]]; then args+=(--refresh-plate); fi; python3 tests/work-apk/functional-v2-kit-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/functional-v2-kit.txt'
+          script: bash -o pipefail -c 'args=(); if [[ "$V4_KIT_MODE" == refresh ]]; then args+=(--refresh); elif [[ "$V4_KIT_MODE" == refresh-plate ]]; then args+=(--refresh-plate); elif [[ "$V4_KIT_MODE" == refresh-journal-and-plate ]]; then args+=(--refresh-journal-and-plate); fi; python3 tests/work-apk/functional-v2-kit-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/functional-v2-kit.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -65,7 +65,7 @@ jobs:
           cp "artifacts/m02.apk" "artifacts/functional-kit/M02-Plate.apk"
           cp "artifacts/m03.apk" "artifacts/functional-kit/M03-Injection-Record.apk"
           cat > "artifacts/functional-kit/README.txt" <<'TXT'
-          ГлюкоПапа V4 Lite. WORK-199: технический комплект Android 16, API 36.
+          ГлюкоПапа V4 Lite. WORK-200: технический комплект Android 16, API 36.
           Установка только на отдельный чистый тестовый профиль Android.
           НЕ обновляйте установленную ГлюкоПапу и НЕ удаляйте рабочие приложения или данные ради установки.
           Комплект временно подписан для технического тестирования; не совместим как обновление с ранее подписанными APK.
@@ -104,6 +104,7 @@ jobs:
           На небольшом экране итоговый блок занимает до двух строк; «Подробнее» показывает его целиком, без изменения итогов и числа пропусков.
           При поворотах в открытом редакторе плана сохраняются название, количество и единица. Отмена не создаёт запись.
           Сохранение продукта в каталоге не заменяет начатую порцию. При открытии состава она становится первой строкой, выбранное время сохраняется.
+          При возврате к фильтру «Только инъекции» журнал перечитывается, а повторное редактирование состава не сбрасывает выбранное время.
           Чтение реального xDrip на телефоне не проверено; тестового провайдера в комплекте нет.
           Для отдельно настроенного источника технический предпросмотр скрывается при открытии шторки Android и не запускается повторно сам.
           Установщик модулей, импорт резервных копий и лечебные расчёты в этом профиле не включены.
