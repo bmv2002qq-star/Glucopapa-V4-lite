@@ -60,6 +60,14 @@ public final class SyntheticSnapshotResidual {
         return index;
     }
 
+    static boolean sameCurrent(Expected basis,Expected current,String parameterVersion){
+        if(basis==null || current==null || !basis.complete() || !current.complete()
+                || !valid(current.cut()) || !basis.cut().equals(current.cut())
+                || !Objects.equals(basis.curve(),current.curve()))return false;
+        var saved=inventory(basis.rows(),basis.cut(),parameterVersion);
+        return saved!=null && saved.equals(inventory(current.rows(),current.cut(),parameterVersion));
+    }
+
     /** Expected is pinned by an independent in-process fixture, never constructed from Submitted. */
     public static Outcome evaluate(Expected expected,Submitted offered,Instant now){
         return evaluateWithParameterVersion(expected,offered,now,

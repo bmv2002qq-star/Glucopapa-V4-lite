@@ -13,6 +13,34 @@ public final class SyntheticCobContract {
     public enum Meaning { POINT_FIXTURE, RANGE_FIXTURE, UNKNOWN, INVALID, STALE }
     public record Result(Meaning meaning,Reason reason,String modelVersion,String parameterVersion,
                          BigDecimal low,BigDecimal high){}
+    public static final String REPORT_VERSION="m04-unitless-fixture-v1";
+    /** In-process result of the invented fixture; bounds are only exposed through a fresh read. */
+    public static final class Report {
+        private final String version=REPORT_VERSION;
+        private final Reference basis;
+        private final Instant observedAt;
+        private final Result result;
+        private Report(Reference basis,Instant observedAt,Result result){
+            this.basis=basis;this.observedAt=observedAt;this.result=result;
+        }
+        public String version(){return version;}
+    }
+    public static Report capture(Reference reference,Submission offered,Instant now){
+        var result=evaluate(reference,offered,now);
+        return result.reason()==Reason.VERIFIED_FIXTURE?new Report(reference,now,result):null;
+    }
+    /** The current cut and inventory must be pinned independently by the test harness. */
+    public static Result read(Report report,Reference current,Instant now){
+        if(report==null || current==null || !valid(current.parameters()) || now==null ||
+                !REPORT_VERSION.equals(report.version))
+            return none(Meaning.INVALID,Reason.INVALID);
+        if(!report.basis.parameters().equals(current.parameters())
+                || !sameCurrent(report.basis.snapshot(),current.snapshot(),current.parameters().parameterVersion()))
+            return none(Meaning.INVALID,Reason.MISMATCH);
+        if(now.isBefore(report.observedAt) || !now.isBefore(current.snapshot().cut().validUntil()))
+            return none(Meaning.STALE,Reason.STALE);
+        return report.result;
+    }
     private static boolean tag(String s){return s!=null&&s.matches("[A-Za-z0-9._-]{1,80}");}
     private static boolean valid(ParameterPin p){
         return p!=null&&tag(p.modelVersion())&&tag(p.parameterVersion())&&p.shape()!=null;

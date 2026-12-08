@@ -22,7 +22,48 @@ public final class SyntheticCobContractTest {
             throw new AssertionError("Invalid history or expiry gave numbers");
         return x;
     }
+    private static void blocked(Report report,Reference current,Instant now,Meaning expected,Reason reason){
+        var x=SyntheticCobContract.read(report,current,now);
+        if(x.meaning()!=expected || x.reason()!=reason || x.low()!=null || x.high()!=null)
+            throw new AssertionError("Prior bounds leaked or wrong refusal: "+x);
+    }
+    private static void reportLifetime(){
+        var report=capture(BASE,GOOD,CUT_TIME.plusSeconds(1));
+        if(report==null || !"m04-unitless-fixture-v1".equals(report.version()))
+            throw new AssertionError("Missing versioned fixture report");
+        if(!SyntheticCobContract.read(report,BASE,CUT_TIME.plusSeconds(2)).equals(
+                SyntheticCobContract.evaluate(BASE,GOOD,CUT_TIME)))
+            throw new AssertionError("Unchanged report recovered different bounds");
+        blocked(report,BASE,CUT_TIME,Meaning.STALE,Reason.STALE);
+        blocked(report,BASE,END,Meaning.STALE,Reason.STALE);
+        for(var current:List.of(
+                new Cut(CUT.fixture(),CUT.digest(),10,1,3,CUT_TIME,END,1,9),
+                new Cut(CUT.fixture(),CUT.digest(),9,2,3,CUT_TIME,END,1,9),
+                new Cut(CUT.fixture(),CUT.digest(),9,1,4,CUT_TIME,END,1,9),
+                new Cut(CUT.fixture(),"e".repeat(64),9,1,3,CUT_TIME,END,1,9))){
+            blocked(report,new Reference(PARAM,new Expected(current,CURVE,List.of(ROW),true)),
+                CUT_TIME.plusSeconds(2),Meaning.INVALID,Reason.MISMATCH);
+        }
+        var corrected=new Row(ROW.factId(),ROW.rowId(),ROW.recordVersion()+1,ROW.tick(),
+                ROW.amount(),ROW.parameterVersion());
+        blocked(report,new Reference(PARAM,new Expected(CUT,CURVE,List.of(corrected),true)),
+            CUT_TIME.plusSeconds(2),Meaning.INVALID,Reason.MISMATCH);
+        blocked(report,new Reference(PARAM,new Expected(CUT,CURVE,List.of(ROW),false)),
+            CUT_TIME.plusSeconds(2),Meaning.INVALID,Reason.MISMATCH);
+        var changedParameters=new ParameterPin(PARAM.modelVersion(),"replacement",PARAM.shape());
+        blocked(report,new Reference(changedParameters,BASE.snapshot()),CUT_TIME.plusSeconds(2),Meaning.INVALID,Reason.MISMATCH);
+        var changedCurve=new SyntheticResidual.Curve(PARAM.modelVersion(),PARAM.shape(),
+                List.of(new SyntheticResidual.Band(100_000,500_000),new SyntheticResidual.Band(0,0)));
+        blocked(report,new Reference(PARAM,new Expected(CUT,changedCurve,List.of(ROW),true)),
+            CUT_TIME.plusSeconds(2),Meaning.INVALID,Reason.MISMATCH);
+        if(capture(BASE,GOOD,END)!=null ||
+                capture(BASE,new Submission(PARAM,new Submitted(CUT,List.of())),CUT_TIME)!=null)
+            throw new AssertionError("Expired or mismatched input issued a report");
+        System.out.println("PASS M04 versioned unitless report withholds bounds after invalidation");
+    }
+
     public static void main(String[] args){
+        reportLifetime();
         var range=want(BASE,GOOD,CUT_TIME,Meaning.RANGE_FIXTURE,Reason.VERIFIED_FIXTURE);
         if(range.low().compareTo(BigDecimal.valueOf(2))!=0||range.high().compareTo(BigDecimal.valueOf(7))!=0||
                 !PARAM.parameterVersion().equals(range.parameterVersion()))throw new AssertionError("Synthetic bounds or parameters changed");
