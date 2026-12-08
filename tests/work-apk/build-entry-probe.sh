@@ -61,6 +61,16 @@ if [[ "${2:-}" == functional || "${2:-}" == functional-meal-picker || "${2:-}" =
     WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=2 WORK_PEER_SIGNER_SHA256="$(pin m01)" \
     bash tools/build-work-pair.sh "$1/functional" core
 fi
+if [[ "${2:-}" == functional-bound ]]; then
+  WORK_LEDGER_V2_FUNCTIONAL=true WORK_FUNCTIONAL_BOUND_QA=true WORK_CORE_KEYSTORE="$tmp/core.p12" \
+    WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=2 \
+    WORK_PEER_SIGNER_SHA256="$(pin m01)" bash tools/build-work-pair.sh "$1/functional-bound" core
+  for role in m02 m03; do
+    WORK_ENTRY_BOUND_TRIAL=true WORK_ENTRY_KEYSTORE="$tmp/$role.p12" WORK_ENTRY_VERSION_CODE=2 \
+      bash tools/build-work-entry.sh "$role" "$1/functional-bound"
+  done
+  PROBE_M03_KEY="$tmp/m03.p12" bash tests/work-apk/input-driver/build.sh "$1"
+fi
 if [[ "${2:-}" == functional-journal-head ]]; then
   PROBE_M01_KEY="$tmp/m01.p12" bash tests/work-apk/journal-head-fixture/build.sh "$1"
 fi

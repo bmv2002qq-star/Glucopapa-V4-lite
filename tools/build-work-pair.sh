@@ -15,6 +15,11 @@ ledger_trial="${WORK_LEDGER_V2_TRIAL:-false}"
 [[ "$ledger_trial" == false || "$ledger_trial" == true ]]
 ledger_functional="${WORK_LEDGER_V2_FUNCTIONAL:-false}"
 [[ "$ledger_functional" == false || "$ledger_functional" == true ]]
+functional_bound_qa="${WORK_FUNCTIONAL_BOUND_QA:-false}"
+[[ "$functional_bound_qa" == false || "$functional_bound_qa" == true ]]
+if [[ "$functional_bound_qa" == true ]]; then
+  [[ "$ledger_functional" == true && "$component" == core ]]
+fi
 # The ordinary owner builder already rejects any non-false value of this probe flag.
 bound_v1_mode="${WORK_V1_BOUND_PROBE:-false}"
 case "$bound_v1_mode" in
@@ -30,7 +35,7 @@ if [[ "$bound_v1_mode" == saf ]]; then
   restore_ui_expression='("ranchu".equals(android.os.Build.HARDWARE) && android.os.Build.VERSION.SDK_INT == 36)'
 fi
 bound_attempts=false
-if [[ "$ledger_trial" == true || "$bound_v1_probe" == true ]]; then bound_attempts=true; fi
+if [[ "$ledger_trial" == true || "$bound_v1_probe" == true || "$functional_bound_qa" == true ]]; then bound_attempts=true; fi
 if [[ "$ledger_trial" == true ]]; then
   [[ "$component" == core && "$restore_probe" == false && "$update_probe" == false && "$install_probe" == false ]]
 fi
@@ -177,6 +182,13 @@ JAVA
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkMealLinkPickerActivity" android:exported="true"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkJournalLinkActivity" android:exported="true"/>' \
       core/working/AndroidManifest.xml > "$core_manifest"
+    if [[ "$functional_bound_qa" == true ]]; then
+      local_manifest="$t/FunctionalBoundQA.xml"
+      sed -e 's/<application /<application android:testOnly="true" /' \
+        -e '/<\/application>/i\        <provider android:name="org.glukopapa.v4.lite.working.WorkBoundAttemptProvider" android:authorities="org.glukopapa.v4.lite.core.attempts" android:exported="true" android:grantUriPermissions="false"/>' \
+        "$core_manifest" > "$local_manifest"
+      core_manifest="$local_manifest"
+    fi
     core_assets="$t/functional-v2-assets"
     mkdir "$core_assets"
     cp core/working/assets/* core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$core_assets/"

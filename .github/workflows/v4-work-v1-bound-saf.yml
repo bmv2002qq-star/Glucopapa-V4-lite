@@ -11,6 +11,7 @@ on:
     paths:
       - ".github/workflows/v4-work-v1-bound-saf.yml"
       - "tests/work-apk/v1-bound-saf-probe.py"
+      - "tests/work-apk/functional-bound-attempt-probe.py"
       - "tests/work-apk/build-v1-bound-saf-probe.sh"
       - "tests/work-apk/check-v1-bound-saf-probe.py"
 
@@ -40,8 +41,15 @@ jobs:
           "$sm" 'platforms;android-35' 'build-tools;34.0.0' 'platform-tools' 'emulator'
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-      - name: Build and inspect ordinary CORE and isolated V1 bound SAF APKs
-        run: bash tests/work-apk/build-v1-bound-saf-probe.sh artifacts
+      - name: Build isolated attempt test APKs
+        env:
+          FUNCTIONAL_BOUND_QA: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise bound attempts in functional V2') }}"
+        run: |
+          if [[ "$FUNCTIONAL_BOUND_QA" == true ]]; then
+            bash tests/work-apk/build-entry-probe.sh artifacts functional-bound
+          else
+            bash tests/work-apk/build-v1-bound-saf-probe.sh artifacts
+          fi
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -51,12 +59,13 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           V4_QA_ROLE: ${{ inputs.role || 'm02' }}
+          FUNCTIONAL_BOUND_QA: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise bound attempts in functional V2') }}"
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/v1-bound-saf-probe.py artifacts/qa --role "$V4_QA_ROLE" 2>&1 | tee artifacts/v1-bound-saf.txt'
+          script: bash -o pipefail -c 'if [[ "$FUNCTIONAL_BOUND_QA" == true ]]; then python3 tests/work-apk/functional-bound-attempt-probe.py artifacts; else python3 tests/work-apk/v1-bound-saf-probe.py artifacts/qa --role "$V4_QA_ROLE"; fi 2>&1 | tee artifacts/v1-bound-saf.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

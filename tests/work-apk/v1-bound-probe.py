@@ -55,7 +55,8 @@ def main(folder):
         e.expect("m03","Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.")
         stale="Попытка больше не действует. Сверьте журнал. Не повторяйте действие."
         e.tap("m03","Проверить квитанцию");e.expect("m03",stale)
-        e.tap("m03","Повторить тот же запрос");e.expect("m03",stale)
+        if u.node(e.PKGS["m03"],"Попытка недействительна").get("enabled")!="false":
+            raise AssertionError("Stale attempt is still actionable")
         u.launch(e.ACTS["core"])
         e.tap("core","Проверить предложение");e.expect("core","Нет предложения для подтверждения.")
         e.journal("Показано записей: 1")

@@ -58,7 +58,8 @@ def main(folder):
         adb("shell","am","force-stop",u.CORE);u.launch(e.ACTS["core"])
         u.launch(e.ACTS["m02"])
         e.tap("m02","Проверить квитанцию");e.expect("m02",STALE)
-        e.tap("m02","Повторить тот же запрос");e.expect("m02",STALE)
+        if u.node(e.PKGS["m02"],"Попытка недействительна").get("enabled")!="false":
+            raise AssertionError("Stale attempt is still actionable")
         e.journal("Показано записей: 1")
         u.launch(e.ACTS["m02"])
         e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
