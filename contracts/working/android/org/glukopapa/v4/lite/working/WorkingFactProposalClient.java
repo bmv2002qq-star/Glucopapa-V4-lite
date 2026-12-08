@@ -1,6 +1,10 @@
 package org.glukopapa.v4.lite.working;
 
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -135,16 +139,36 @@ public final class WorkingFactProposalClient {
         catch(android.os.RemoteException | android.os.BadParcelableException | IllegalArgumentException e) { return Receipt.absent(ReceiptState.UNAVAILABLE); }
     }
 
-    static boolean trusted(PackageManager pm,CoreEndpoint e) {
+    static boolean openCoreHome(Activity activity,CoreEndpoint target) {
+        if(!"org.glukopapa.v4.lite.core".equals(target.packageName()) ||
+            !"org.glukopapa.v4.lite.core.offer".equals(target.authority()))return false;
+        var component=new ComponentName(target.packageName(),"org.glukopapa.v4.lite.working.WorkCoreActivity");
+        var pm=activity.getPackageManager();
+        try {
+            int uid=trustedUid(pm,target);
+            if(uid<0)return false;
+            var screen=pm.getActivityInfo(component,PackageManager.ComponentInfoFlags.of(0));
+            if(!component.getPackageName().equals(screen.packageName) || !component.getClassName().equals(screen.name) ||
+                !screen.enabled || !screen.exported || screen.targetActivity!=null || screen.applicationInfo==null ||
+                !screen.applicationInfo.enabled || screen.applicationInfo.uid!=uid || trustedUid(pm,target)!=uid)return false;
+            // Launch the home screen only: no extras, data, grants, or task flags.
+            activity.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(component));
+            return true;
+        } catch(PackageManager.NameNotFoundException | ActivityNotFoundException | SecurityException ex) { return false; }
+    }
+
+    static boolean trusted(PackageManager pm,CoreEndpoint e) {return trustedUid(pm,e)>=0;}
+
+    private static int trustedUid(PackageManager pm,CoreEndpoint e) {
         try {
             var p=pm.resolveContentProvider(e.authority(),PackageManager.ComponentInfoFlags.of(0));
             if(p==null || !e.packageName().equals(p.packageName) || !e.authority().equals(p.authority) ||
-                !p.enabled || !p.exported || p.grantUriPermissions || p.applicationInfo==null || !p.applicationInfo.enabled) return false;
+                !p.enabled || !p.exported || p.grantUriPermissions || p.applicationInfo==null || !p.applicationInfo.enabled) return -1;
             var i=pm.getPackageInfo(e.packageName(),PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
-            if(i.applicationInfo==null || p.applicationInfo.uid!=i.applicationInfo.uid || i.signingInfo==null) return false;
+            if(i.applicationInfo==null || p.applicationInfo.uid!=i.applicationInfo.uid || i.signingInfo==null) return -1;
             var signers=i.signingInfo.getApkContentsSigners();
             return signers!=null && signers.length==1 && e.signerSha256().equals(HexFormat.of().formatHex(
-                MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray())));
-        } catch(PackageManager.NameNotFoundException | java.security.NoSuchAlgorithmException ex) { return false; }
+                MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray()))) ? i.applicationInfo.uid : -1;
+        } catch(PackageManager.NameNotFoundException | java.security.NoSuchAlgorithmException ex) { return -1; }
     }
 }

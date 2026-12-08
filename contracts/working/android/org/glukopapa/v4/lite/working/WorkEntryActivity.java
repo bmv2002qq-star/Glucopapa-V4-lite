@@ -24,7 +24,8 @@ public abstract class WorkEntryActivity extends Activity {
     private EditText name,amount;
     private Spinner unit;
     private TextView status,timeLabel,savedAttempt;
-    private Button send,check,forget;
+    private Button send,check,forget,coreHome;
+    private boolean resumed,openingCore;
     private Instant at;
     private AlertDialog timePicker;
     private boolean timeVisible;
@@ -89,6 +90,8 @@ public abstract class WorkEntryActivity extends Activity {
         button(root,"Другое время",this::chooseTime);
         status=new TextView(this);root.addView(status);
         send=button(root,"Отправить на подтверждение",this::submit);
+        coreHome=button(root,"Открыть CORE",this::openCore);
+        coreHome.setFilterTouchesWhenObscured(true);
         check=button(root,"Проверить квитанцию",this::lookup);
         forget=button(root,"Закрыть попытку",this::forget);
         savedAttempt=new TextView(this);savedAttempt.setSaveEnabled(false);
@@ -127,9 +130,35 @@ public abstract class WorkEntryActivity extends Activity {
         name.setEnabled(pending==null && !busy && !sourceSelected());
         amount.setEnabled(pending==null && !busy && preparedMeal()==null);
         unit.setEnabled(pending==null && !busy && !sourceSelected());
+        updateCoreHome();
         showSavedAttempt();
         moduleBusyChanged();
     }
+    private boolean coreHomeAvailable() {
+        return available && pending!=null && !legacyReadOnly(pending) && pendingReceipt!=ReceiptState.RECEIPT_FOUND;
+    }
+    private void updateCoreHome() {
+        coreHome.setVisibility(coreHomeAvailable()?View.VISIBLE:View.GONE);
+        coreHome.setEnabled(coreHomeAvailable() && resumed && !busy && !openingCore && !finishing());
+    }
+    private void openCore() {
+        if(!coreHomeAvailable() || !resumed || busy || openingCore || finishing() || !hasWindowFocus())return;
+        openingCore=true;updateCoreHome();
+        boolean opened;
+        try {opened=WorkingFactProposalClient.openCoreHome(this,endpoint("offer"));}
+        catch(IllegalArgumentException invalid) {opened=false;}
+        if(!opened){
+            openingCore=false;updateCoreHome();
+            status.setText("Не удалось открыть проверенный CORE. Попытка не изменена.");
+        }
+    }
+    @Override protected void onResume(){
+        super.onResume();resumed=true;openingCore=false;updateCoreHome();
+    }
+    @Override protected void onPause(){
+        resumed=false;updateCoreHome();super.onPause();
+    }
+
     private void showSavedAttempt() {
         var draft=pending;
         if(draft==null){savedAttempt.setText("");savedAttempt.setVisibility(View.GONE);return;}
