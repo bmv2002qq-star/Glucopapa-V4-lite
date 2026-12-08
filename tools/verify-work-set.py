@@ -51,6 +51,18 @@ def config(path):
 
 
 WORK_ROOT="org.glukopapa.v4.lite."
+FUNCTIONAL_MARKER=WORK_ROOT+"functionalLedgerV2"
+EXPLICIT_MEAL_PICKER=WORK_ROOT+"working.WorkMealLinkPickerActivity"
+FUNCTIONAL_PRIVATE=tuple(WORK_ROOT+"working."+name for name in (
+    "WorkModuleStatusActivity","WorkSourceStatusActivity","WorkJournalDetailsActivity",
+    "WorkCoreV2DetailsActivity","WorkFunctionalExportActivity"))
+FORBIDDEN_FUNCTIONAL_CLASSES=("BoundFactClient","WorkBoundAttemptProvider","WorkCoreV2FilesActivity",
+    "WorkingV2FilesActivity","WorkingCorrectionRestore","WorkBackupActivity","WorkingLedgerRestore",
+    "WorkingLedgerBackup","ProtectedOriginalFile","WorkModuleInspectionActivity","WorkModuleInstallResult")
+FORBIDDEN_FUNCTIONAL_DEX=tuple(b"/"+name.encode()+sep
+    for name in FORBIDDEN_FUNCTIONAL_CLASSES for sep in (b";",b"$"))
+REQUIRED_FUNCTIONAL_CORE_DEX={b"/WorkCoreV2DetailsActivity;",b"/WorkFunctionalExportActivity;",
+    b"/WorkMealLinkPickerActivity;"}
 WORK_ACTIVITY={role: WORK_ROOT+name for role,name in {
     "core":"working.WorkCoreActivity", "m01":"m01.WorkJournalActivity",
     "m02":"working.WorkMealEntryActivity","m03":"working.WorkInjectionEntryActivity"}.items()}
@@ -61,7 +73,7 @@ ATTR=re.compile(r"^ +A: http://schemas\.android\.com/apk/res/android:([A-Za-z]+)
 COMPONENTS={"activity","activity-alias","provider","receiver","service"}
 
 
-def manifest_nodes(xml):
+def manifest_nodes(xml,*,track_unknown_attrs=False):
     stack=[]
     root=[]
     for line in xml.splitlines():
@@ -83,19 +95,45 @@ def manifest_nodes(xml):
                 if not value.endswith('"'):raise ValueError("Invalid Android manifest value")
                 value=value[1:-1]
             stack[-1][1][1][attr[1]]=value
+        elif track_unknown_attrs and stack and line.lstrip().startswith("A:"):
+            stack[-1][1][1]["#unrecognized"]=True
     if len(root)!=1 or root[0][0]!="manifest":
         raise ValueError("Invalid Android manifest root")
     return root[0][2]
 
 
-def verify_surface(xml,role):
-    root=manifest_nodes(xml)
+def verify_functional_manifest(root,app,role):
+    metadata=[attrs for tag,attrs,_ in app if tag=="meta-data"]
+    expected_meta=[{"name":FUNCTIONAL_MARKER,"value":"true"}] if role=="core" else [
+        {"name":WORK_ROOT+"work.module","value":role},
+        {"name":WORK_ROOT+"work.apiMin","value":"1"},
+        {"name":WORK_ROOT+"work.apiMax","value":"1"}]
+    if (sorted(metadata,key=lambda item:item.get("name",""))!=sorted(expected_meta,key=lambda item:item["name"])
+        or any(attrs.get("name")==FUNCTIONAL_MARKER for _,attrs,_ in root)):
+        raise ValueError("Unexpected fresh-install profile marker for "+role)
+    components={(tag,attrs.get("name"),attrs.get("exported")) for tag,attrs,_ in app if tag in COMPONENTS}
+    expected={("activity",WORK_ACTIVITY[role],"true")}
+    if role=="core":
+        expected.update(("provider",name,"true") for name in WORK_PROVIDERS)
+        expected.update(("activity",name,"false") for name in FUNCTIONAL_PRIVATE)
+        expected.add(("activity",EXPLICIT_MEAL_PICKER,"true"))
+    elif role=="m02":
+        expected.add(("activity",WORK_ROOT+"working.MealPlanActivity","false"))
+    if components!=expected:
+        raise ValueError("Unexpected fresh-install component surface for "+role)
+
+
+def verify_surface(xml,role,*,functional_v2_fresh_install=False):
+    root=manifest_nodes(xml,track_unknown_attrs=functional_v2_fresh_install)
     if any(tag.startswith("uses-permission") for tag,_,_ in root):
         raise ValueError("Unexpected Android permission in ordinary APK: "+role)
     apps=[children for tag,_,children in root if tag=="application"]
     if len(apps)!=1:raise ValueError("Expected one Android application")
+    if functional_v2_fresh_install:verify_functional_manifest(root,apps[0],role)
     expected={WORK_ACTIVITY[role]:("activity",None)}
-    if role=="core":expected.update({n:("provider",a) for n,a in WORK_PROVIDERS.items()})
+    if role=="core":
+        expected.update({n:("provider",a) for n,a in WORK_PROVIDERS.items()})
+        if functional_v2_fresh_install:expected[EXPLICIT_MEAL_PICKER]=("activity",None)
     seen=set()
     exposed={}
     for tag,attrs,children in apps[0]:
@@ -110,6 +148,9 @@ def verify_surface(xml,role):
                 raise ValueError("Provider URI sharing or extra routing is forbidden")
         if attrs["exported"]=="false":continue
         exposed[name]=(tag,attrs.get("authorities"))
+        if functional_v2_fresh_install and role=="core" and name==EXPLICIT_MEAL_PICKER:
+            if tag!="activity" or attrs!={"name":EXPLICIT_MEAL_PICKER,"exported":"true"} or children:
+                raise ValueError("Unexpected explicit meal picker manifest route")
         if name==WORK_ACTIVITY[role]:
             launcher=[("action",{"name":"android.intent.action.MAIN"},[]),
                       ("category",{"name":"android.intent.category.LAUNCHER"},[])]
@@ -120,7 +161,9 @@ def verify_surface(xml,role):
         raise ValueError("Unexpected externally accessible Android component: "+role)
 
 
-def inspect(path,expected,tools):
+def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
+    if functional_v2_fresh_install and expected["purpose"]!="owner-approved-pins":
+        raise ValueError("Explicit fresh-install verification requires the approved owner pins")
     inventory=[]
     files=set(x.name for x in path.iterdir() if x.suffix.lower()==".apk")
     if files!={r+".apk" for r in ROLES}:
@@ -143,7 +186,8 @@ def inspect(path,expected,tools):
             raise ValueError("Isolated ledger or attempt path cannot enter an ordinary APK set")
         if "android.permission.REQUEST_INSTALL_PACKAGES" in xml:
             raise ValueError("Installer probe permission present")
-        verify_surface(xml,role)
+        verify_surface(xml,role,functional_v2_fresh_install=functional_v2_fresh_install)
+        required=REQUIRED_FUNCTIONAL_CORE_DEX.copy() if functional_v2_fresh_install and role=="core" else set()
         peers=tuple(r for r in ROLES if r!="core") if role=="core" else ("core",)
         pinned={expected["components"][r]["certificateSha256"].encode() for r in peers}
         with zipfile.ZipFile(apk) as z:
@@ -152,7 +196,12 @@ def inspect(path,expected,tools):
                 content=z.read(name)
                 if role=="core" and any(s in content for s in QA_UI):
                     raise ValueError("Validation-only route present")
+                if functional_v2_fresh_install:
+                    if any(item in content for item in FORBIDDEN_FUNCTIONAL_DEX):
+                        raise ValueError("Isolated trial or legacy UI in fresh-install APK: "+role)
+                    required={entry for entry in required if entry not in content}
                 pinned={p for p in pinned if p not in content}
+        if required:raise ValueError("Fresh-install routes unavailable in CORE DEX")
         if pinned:raise ValueError("Expected peer certificate not present in "+role)
         # The exact bytes are verified a second time after metadata inspection.
         with apk.open("rb") as f:
@@ -171,9 +220,12 @@ def main():
     p.add_argument("--apks",type=pathlib.Path,required=True)
     p.add_argument("--build-tools",type=pathlib.Path,required=True)
     p.add_argument("--inventory",type=pathlib.Path,required=True)
+    p.add_argument("--functional-v2-fresh-install",action="store_true",
+        help="Explicitly verify the clean Android 16 owner profile; not update authorization")
     a=p.parse_args()
     try:
-        observed=inspect(a.apks,config(a.expected),a.build_tools)
+        observed=inspect(a.apks,config(a.expected),a.build_tools,
+            functional_v2_fresh_install=a.functional_v2_fresh_install)
         if a.mode=="record":
             with a.inventory.open("x",encoding="utf-8") as f:
                 f.write(json.dumps(observed,sort_keys=True,indent=2)+"\n")

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import warnings
+import zipfile
 
 sys.dont_write_bytecode=True
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -71,9 +72,13 @@ def owner_keys(expected,env,java):
     return store
 
 
-def run_builder(args,base_env,bindings):
+def run_builder(args,base_env,bindings,*,functional_core=False):
     env=base_env.copy();env.update(bindings)
     for f in FLAGS:env.pop(f,None)
+    if functional_core:
+        if len(args)!=3 or args[0]!="tools/build-work-pair.sh" or args[2]!="core":
+            raise ValueError("Functional profile is restricted to the exact CORE builder")
+        env["WORK_LEDGER_V2_FUNCTIONAL"]="true"
     env["PYTHONDONTWRITEBYTECODE"]="1"
     p=subprocess.run(["bash",str(ROOT/args[0]),*map(str,args[1:])],cwd=ROOT,env=env,
         capture_output=True,check=False,timeout=240)
@@ -121,7 +126,7 @@ def xdrip_bindings(path,tools,verify_apk=None):
     return {"WORK_XDRIP_SIGNER_SHA256":signer,"WORK_XDRIP_VERSION_CODE":str(version)}
 
 
-def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=None):
+def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=None,*,functional_v2_fresh_install=False):
     no_trial(os.environ)
     expected=verify.config(outside(config_path,ROOT))
     head=git("rev-parse","HEAD")
@@ -142,13 +147,28 @@ def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=N
             pair["WORK_"+role.upper()+"_"+setting]=value
     with tempfile.TemporaryDirectory(prefix=".v4-owner-stage-",dir=dest.parent) as stage:
         folder=pathlib.Path(stage)/"bundle"
-        run_builder(["tools/build-work-pair.sh",folder],base,pair)
+        if functional_v2_fresh_install:
+            # The component builder requires neither APK in its output on entry.
+            parent=pathlib.Path(stage)
+            core_dir,m01_dir=parent/"core-build",parent/"m01-build"
+            core_env={k:v for k,v in pair.items() if not k.startswith("WORK_M01_")}
+            core_env["WORK_PEER_SIGNER_SHA256"]=keys["m01"][4]
+            m01_env={k:v for k,v in pair.items() if k.startswith("WORK_M01_")}
+            m01_env["WORK_PEER_SIGNER_SHA256"]=keys["core"][4]
+            run_builder(["tools/build-work-pair.sh",core_dir,"core"],base,core_env,functional_core=True)
+            run_builder(["tools/build-work-pair.sh",m01_dir,"m01"],base,m01_env)
+            folder.mkdir()
+            (core_dir/"core.apk").rename(folder/"core.apk")
+            (m01_dir/"m01.apk").rename(folder/"m01.apk")
+        else:
+            run_builder(["tools/build-work-pair.sh",folder],base,pair)
         for role in ("m02","m03"):
             values={"WORK_CORE_SIGNER_SHA256":keys["core"][4]}
             for setting,value in zip(("KEYSTORE","ALIAS","PASS","VERSION_CODE"),keys[role]):
                 values["WORK_ENTRY_"+setting]=value
             run_builder(["tools/build-work-entry.sh",role,folder],base,values)
-        manifest=verify.inspect(folder,expected,sdk/"build-tools/34.0.0")
+        tools=sdk/"build-tools/34.0.0"
+        manifest=verify.inspect(folder,expected,tools,functional_v2_fresh_install=functional_v2_fresh_install)
         if git("rev-parse","HEAD")!=head:raise ValueError("Source changed while building")
         clean()
         import json
@@ -157,6 +177,8 @@ def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=N
         if dest.exists():raise ValueError("Destination already exists")
         folder.rename(dest)
     print("PASS local technical build and verified owner identities; no publication performed")
+    if functional_v2_fresh_install:
+        print("Functional V2: clean Android 16 installation only; not an update or data migration.")
 
 
 def main():
@@ -166,11 +188,14 @@ def main():
     p.add_argument("--keys-dir",type=pathlib.Path,help="Existing local role.p12 stores; prompt without echo")
     p.add_argument("--alias",default="glucopapa",help="Shared local entry alias for the four separate stores")
     p.add_argument("--trusted-xdrip-apk",type=pathlib.Path,help="An independently trusted APK, not a download or auto-approved installed copy")
+    p.add_argument("--functional-v2-fresh-install",action="store_true",
+        help="Build the clean Android 16 functional V2 profile only for a fresh installation")
     args=p.parse_args()
-    try:build(args.expected,args.out,args.keys_dir,args.alias,args.trusted_xdrip_apk)
+    try:build(args.expected,args.out,args.keys_dir,args.alias,args.trusted_xdrip_apk,
+        functional_v2_fresh_install=args.functional_v2_fresh_install)
     except (EOFError,getpass.GetPassWarning,KeyboardInterrupt):
         print("REJECTED: Local password entry cancelled or unavailable",file=sys.stderr);return 1
-    except (ValueError,OSError,KeyError,subprocess.SubprocessError) as e:
+    except (ValueError,OSError,KeyError,subprocess.SubprocessError,zipfile.BadZipFile) as e:
         print("REJECTED: "+(str(e) if isinstance(e,ValueError) else "Missing local tool/settings or build path"),file=sys.stderr)
         return 1
     return 0
