@@ -10,7 +10,7 @@ import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 
 final class FixedCalcScenarios {
     private FixedCalcScenarios(){}
-    enum Scenario { MATCHED, IOB_MISSING, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED }
+    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED }
     private static final Instant CUT=Instant.parse("2000-01-01T00:00:00Z"),END=CUT.plusSeconds(10);
     private static final Snapshot STAMP=new Snapshot(Scope.FIXTURE,"qa-m06-android",1,4,2,"c".repeat(64),CUT);
     private static final List<Pin> PINS=List.of(new Pin(Role.MEAL,"fixture-meal",null,Shape.PREPARED),
@@ -26,12 +26,20 @@ final class FixedCalcScenarios {
             case SETTINGS->Unit.SETTINGS_VERSION;
         };
     }
-    static Outcome run(Scenario scenario){
+    static Outcome run(Scenario scenario){ return run(scenario,null); }
+    static boolean refusesEveryMissingRole(){
+        for(var role:Role.values()){
+            var result=run(Scenario.MATCHED,role);
+            if(result.status()!=SyntheticCalcContract.Status.UNKNOWN || result.reason()!=Reason.MISSING)return false;
+        }
+        return true;
+    }
+    private static Outcome run(Scenario scenario,Role missing){
         // Nothing comes from Android, intents, user preferences, or another module.
         var input=new ArrayList<TaggedInput>();
         for(var pin:PINS){
             var role=pin.role();
-            if(role==Role.IOB && scenario==Scenario.IOB_MISSING)continue;
+            if(role==missing)continue;
             var stamp=role==Role.MEAL&&scenario==Scenario.DIFFERENT_SNAPSHOT
                 ?new Snapshot(Scope.FIXTURE,STAMP.fixtureId(),STAMP.epoch(),STAMP.revision()+1,
                     STAMP.settingsRevision(),STAMP.inputDigest(),STAMP.captured()):STAMP;

@@ -26,7 +26,7 @@ def main(folder):
         u.node(PKG,"Это проверка входов, не расчёт. Не для лечения.")
         for button,status,reason in (
             ("Согласованные входы","Входы согласованы только в стенде.","Испытательное ядро не подключено. Числа нет."),
-            ("Нет результата IOB","Недостаточно подтверждённых входов.","Не хватает входа. Нулём не заменяется."),
+            ("Проверить пропуск входов","Отказ: каждый из пяти входов обязателен.","Тарелка, CGM, настройки, COB и IOB. Нулём не заменяются."),
             ("Другая единица CGM","Набор отклонён.","Единицы не совпадают. Пересчёт не выполнялся."),
             ("Другой снимок","Набор отклонён.","Входы относятся к разным снимкам."),
             ("Истёк срок входов","Снимок устарел.","Срок синтетического сценария истёк."),
@@ -34,7 +34,7 @@ def main(folder):
             u.click(PKG,button)
             u.node(PKG,status)
             u.node(PKG,reason)
-        print("PASS standalone Android 16 M06 renders five isolated fixture scenarios with no numeric result",flush=True)
+        print("PASS standalone Android 16 M06 renders isolated fixture scenarios, including independent omission of all five roles, with no numeric result",flush=True)
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
         adb("uninstall",PKG,check=False)

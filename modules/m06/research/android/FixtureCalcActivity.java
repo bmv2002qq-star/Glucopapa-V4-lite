@@ -28,7 +28,16 @@ public final class FixtureCalcActivity extends Activity {
         result=text(body,"Выберите синтетический сценарий.");result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
         reason=text(body,"");
         add(body,"Согласованные входы",Scenario.MATCHED);
-        add(body,"Нет результата IOB",Scenario.IOB_MISSING);
+        var missing=new Button(this);missing.setText("Проверить пропуск входов");body.addView(missing);
+        missing.setOnClickListener(v->{
+            if(FixedCalcScenarios.refusesEveryMissingRole()){
+                result.setText("Отказ: каждый из пяти входов обязателен.");
+                reason.setText("Тарелка, CGM, настройки, COB и IOB. Нулём не заменяются.");
+            }else{
+                result.setText("Проверка пропусков не пройдена.");
+                reason.setText("");
+            }
+        });
         add(body,"Другая единица CGM",Scenario.WRONG_UNIT);
         add(body,"Другой снимок",Scenario.DIFFERENT_SNAPSHOT);
         add(body,"Истёк срок входов",Scenario.EXPIRED);
