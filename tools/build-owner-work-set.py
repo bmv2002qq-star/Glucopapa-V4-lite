@@ -18,7 +18,7 @@ spec=importlib.util.spec_from_file_location("verify_set",ROOT/"tools/verify-work
 verify=importlib.util.module_from_spec(spec);spec.loader.exec_module(verify)
 source=importlib.util.spec_from_file_location("xdrip_identity",ROOT/"tools/check-installed-xdrip.py")
 xdrip=importlib.util.module_from_spec(source);source.loader.exec_module(xdrip)
-FLAGS=("WORK_INSTALL_UI_PROBE","WORK_RESTORE_UI_PROBE","WORK_UPDATE_UI_PROBE","WORK_LEDGER_V2_TRIAL","WORK_LEDGER_V2_FUNCTIONAL","WORK_ENTRY_BOUND_TRIAL","WORK_V1_BOUND_PROBE","WORK_FUNCTIONAL_BOUND_QA")
+FLAGS=("WORK_INSTALL_UI_PROBE","WORK_RESTORE_UI_PROBE","WORK_UPDATE_UI_PROBE","WORK_LEDGER_V2_TRIAL","WORK_LEDGER_V2_FUNCTIONAL","WORK_ENTRY_BOUND_TRIAL","WORK_V1_BOUND_PROBE","WORK_FUNCTIONAL_BOUND_QA","WORK_FUNCTIONAL_BOUND_RESTORE_QA")
 
 
 def outside(path,root,exist=True):

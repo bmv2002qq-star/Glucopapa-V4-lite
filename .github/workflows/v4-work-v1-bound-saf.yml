@@ -44,9 +44,10 @@ jobs:
       - name: Build isolated attempt test APKs
         env:
           FUNCTIONAL_BOUND_QA: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise bound attempts in functional V2') }}"
+          FUNCTIONAL_RESTORE_QA: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise bound attempts in functional V2 restore') }}"
         run: |
           if [[ "$FUNCTIONAL_BOUND_QA" == true ]]; then
-            bash tests/work-apk/build-entry-probe.sh artifacts functional-bound
+            WORK_FUNCTIONAL_BOUND_RESTORE_QA="$FUNCTIONAL_RESTORE_QA" bash tests/work-apk/build-entry-probe.sh artifacts functional-bound
           else
             bash tests/work-apk/build-v1-bound-saf-probe.sh artifacts
           fi
@@ -60,12 +61,13 @@ jobs:
         env:
           V4_QA_ROLE: ${{ inputs.role || 'm02' }}
           FUNCTIONAL_BOUND_QA: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise bound attempts in functional V2') }}"
+          FUNCTIONAL_RESTORE_QA: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise bound attempts in functional V2 restore') }}"
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'if [[ "$FUNCTIONAL_BOUND_QA" == true ]]; then python3 tests/work-apk/functional-bound-attempt-probe.py artifacts; else python3 tests/work-apk/v1-bound-saf-probe.py artifacts/qa --role "$V4_QA_ROLE"; fi 2>&1 | tee artifacts/v1-bound-saf.txt'
+          script: bash -o pipefail -c 'if [[ "$FUNCTIONAL_BOUND_QA" == true ]]; then args=(); if [[ "$FUNCTIONAL_RESTORE_QA" == true ]]; then args+=(--restore-v2); fi; python3 tests/work-apk/functional-bound-attempt-probe.py artifacts "${args[@]}"; else python3 tests/work-apk/v1-bound-saf-probe.py artifacts/qa --role "$V4_QA_ROLE"; fi 2>&1 | tee artifacts/v1-bound-saf.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

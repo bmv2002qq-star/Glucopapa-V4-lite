@@ -17,6 +17,11 @@ ledger_functional="${WORK_LEDGER_V2_FUNCTIONAL:-false}"
 [[ "$ledger_functional" == false || "$ledger_functional" == true ]]
 functional_bound_qa="${WORK_FUNCTIONAL_BOUND_QA:-false}"
 [[ "$functional_bound_qa" == false || "$functional_bound_qa" == true ]]
+functional_restore_qa="${WORK_FUNCTIONAL_BOUND_RESTORE_QA:-false}"
+[[ "$functional_restore_qa" == false || "$functional_restore_qa" == true ]]
+if [[ "$functional_restore_qa" == true ]]; then
+  [[ "$functional_bound_qa" == true ]]
+fi
 if [[ "$functional_bound_qa" == true ]]; then
   [[ "$ledger_functional" == true && "$component" == core ]]
 fi
@@ -101,7 +106,10 @@ package_apk() {
 sign_and_verify() {
   "$tools/apksigner" sign --ks "$2" --ks-key-alias "$3" --ks-pass "env:$4" --out "$t/$1.apk" "$t/$1-aligned.apk"
   local qa_gate=()
-  if [[ "$functional_bound_qa" == true && "$1" == core ]]; then qa_gate+=(--functional-bound-qa); fi
+  if [[ "$functional_bound_qa" == true && "$1" == core ]]; then
+    qa_gate+=(--functional-bound-qa)
+    if [[ "$functional_restore_qa" == true ]]; then qa_gate+=(--functional-bound-restore-qa); fi
+  fi
   python3 tests/work-apk/check.py "$1" "$t/$1.apk" --signer "$5" --build-tools "$tools" "${qa_gate[@]}"
 }
 files=()
@@ -191,6 +199,12 @@ JAVA
         "$core_manifest" > "$local_manifest"
       core_manifest="$local_manifest"
     fi
+    if [[ "$functional_restore_qa" == true ]]; then
+      restore_manifest="$t/FunctionalRestoreQA.xml"
+      sed -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkFunctionalBoundRestoreHost" android:exported="false"/>' \
+        "$core_manifest" > "$restore_manifest"
+      core_manifest="$restore_manifest"
+    fi
     core_assets="$t/functional-v2-assets"
     mkdir "$core_assets"
     cp core/working/assets/* core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$core_assets/"
@@ -203,6 +217,13 @@ JAVA
       core/working/functional/org/glukopapa/v4/lite/working/WorkMealLinkPickerActivity.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkJournalLinkActivity.java
       "$t/WorkCoreV2DetailsActivity.java")
+    if [[ "$functional_restore_qa" == true ]]; then
+      trial_sources+=(
+        core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrection{Archive,Restore}.java
+        core/working/correction/org/glukopapa/v4/lite/working/WorkingV2FilesActivity.java
+        core/working/java/org/glukopapa/v4/lite/working/ProtectedOriginalFile.java
+        core/working/functional/org/glukopapa/v4/lite/working/WorkFunctionalBoundRestoreHost.java)
+    fi
     cat > "$t/WorkCoreV2DetailsActivity.java" <<'JAVA'
 package org.glukopapa.v4.lite.working;
 public final class WorkCoreV2DetailsActivity extends WorkingV2DetailActivity {
@@ -281,6 +302,11 @@ final class WorkLedgerMode {
     }
 }
 JAVA
+    if [[ "$functional_restore_qa" == true ]]; then
+      sed -i -e 's/static final boolean FILES=false;/static final boolean FILES=true;/' \
+        -e 's/static void openFiles(android.app.Activity a){}/static void openFiles(android.app.Activity a){if(canStart(a))a.startActivity(new android.content.Intent(a,WorkFunctionalBoundRestoreHost.class));}/' \
+        "$t/WorkLedgerMode.java"
+    fi
   else
     printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static final boolean FILES=false; static boolean functional(){return false;} static boolean canStart(android.content.Context c){return true;} static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openExport(android.app.Activity a){} static void openCorrections(android.app.Activity a){} static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openLinkedCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence,WorkingJournalLinkGrant.Exact request){return false;} }' > "$t/WorkLedgerMode.java"
   fi

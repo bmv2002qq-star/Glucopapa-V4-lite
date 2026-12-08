@@ -15,7 +15,51 @@ shot=load("v1-bound-probe")
 e,u=meal.e,meal.u
 
 
-def main(out):
+def v2_epoch_path(adb):
+    files=load("backup-file-probe")
+    name="Glucopapa-v2-trial.gp4w"
+    path="/sdcard/Download/"+name
+    phrase="FixtureOnlyV2Epoch2026"
+    if adb("shell","ls",path,check=False)==path:
+        raise RuntimeError("Refusing existing archive")
+    try:
+        u.launch(e.ACTS["m02"]);meal.stage_meal();e.approve();e.receipt("m02")
+        e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
+        e.expect("m02","Локальная попытка закрыта.")
+        u.launch(e.ACTS["core"]);e.tap("core","Проверка восстановления V2")
+        e.tap("core","Сохранить копию V2")
+        files.secret("Фраза копии",phrase);e.tap("core","Подготовить файл")
+        files.downloads();files.tap(files.doc_find({"Save","Сохранить"}))
+        e.expect("core","Копия V2 сохранена и перечитана.")
+        u.launch(e.ACTS["m02"]);meal.stage_meal()
+        u.launch(e.ACTS["core"]);e.tap("core","Проверка восстановления V2")
+        e.tap("core","Выбрать копию V2")
+        item=files.doc_find({name},seconds=7,optional=True)
+        if item is None:
+            files.downloads();item=files.doc_find({name})
+        files.tap(item)
+        e.expect("core","Предпросмотр копии V2")
+        files.secret("Фраза копии",phrase);e.tap("core","Проверить файл")
+        e.expect("core","Подтверждение замены V2")
+        files.secret("Фраза копии",phrase);e.tap("core","Восстановить V2")
+        e.expect("core","Журнал V2 восстановлен. Поправок: 0. Оригинал зашифрован.")
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        e.expect("core","Старые версии модулей не могут отправлять записи или сверять квитанции в этом журнале. Журнал доступен отдельно.")
+        e.tap("core","Проверить предложение");e.expect("core","Нет предложения для подтверждения.")
+        u.launch(e.ACTS["m02"]);e.tap("m02","Проверить квитанцию");e.expect("m02",meal.STALE)
+        adb("shell","am","force-stop",e.PKGS["m02"])
+        u.launch(e.ACTS["m02"]);e.expect("m02",meal.STALE)
+        if u.node(e.PKGS["m02"],"Попытка недействительна").get("enabled")!="false":
+            raise AssertionError("Old epoch revived a protected draft")
+        e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
+        meal.stage_meal();e.approve();e.receipt("m02");e.journal("Показано записей: 2")
+        u.launch(e.ACTS["m03"]);shot.stage_entry();e.approve();e.receipt("m03");e.journal("Показано записей: 3")
+        print("PASS functional V2 restored its own archive, fenced old attempt and accepted fresh M02/M03 in new epoch",flush=True)
+    finally:
+        adb("shell","rm","-f",path,check=False)
+
+
+def main(out,restore=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 only")
@@ -39,6 +83,9 @@ def main(out):
         e.tap("core","Разрешить предложения еды")
         e.tap("core","Разрешить предложения инъекций")
         e.journal("Нет записей за этот день.")
+        if restore:
+            v2_epoch_path(adb)
+            return
         for role,stage,n in (("m02",meal.stage_meal,1),("m03",shot.stage_entry,2)):
             u.launch(e.ACTS[role])
             e.expect(role,"Подтверждение проходит в CORE.")
@@ -63,4 +110,6 @@ def main(out):
 
 
 if __name__=="__main__":
-    main(pathlib.Path(sys.argv[1]))
+    if sys.argv[2:] not in ([],["--restore-v2"]):
+        raise SystemExit("Unknown test mode")
+    main(pathlib.Path(sys.argv[1]),restore="--restore-v2" in sys.argv[2:])

@@ -48,13 +48,16 @@ public class WorkingV2FilesActivity extends Activity {
         });
         save=new Button(this);save.setText("Сохранить копию V2");save.setOnClickListener(v->phrase("Защитить копию V2","Подготовить файл",null,this::prepareExport));box.addView(save);
         pick=new Button(this);pick.setText("Выбрать копию V2");pick.setOnClickListener(v->picker(OPEN));box.addView(pick);
-        pickLegacy=new Button(this);pickLegacy.setText("Выбрать старую копию V1");
-        pickLegacy.setFilterTouchesWhenObscured(true);pickLegacy.setOnClickListener(v->picker(OPEN_V1));box.addView(pickLegacy);
+        if(legacyImportAllowed()){
+            pickLegacy=new Button(this);pickLegacy.setText("Выбрать старую копию V1");
+            pickLegacy.setFilterTouchesWhenObscured(true);pickLegacy.setOnClickListener(v->picker(OPEN_V1));box.addView(pickLegacy);
+        }
         status=new TextView(this);box.addView(status);setContentView(box);box.requestApplyInsets();
         show("Копия журнала V2",false);
     }
 
     protected boolean allowedPackage(){return WorkingV2DetailActivity.TRIAL.equals(getPackageName());}
+    protected boolean legacyImportAllowed(){return true;}
     protected boolean activeOwner(){return true;} // isolated fixture only; integrated trial verifies actual local owner state
     private String profile(){
         if(!alive||!activeOwner())return null;
@@ -65,7 +68,7 @@ public class WorkingV2FilesActivity extends Activity {
     }
     private void show(String text,boolean pending){
         if(!alive || isFinishing() || status==null)return;
-        busy=pending;status.setText(text);save.setEnabled(!busy);pick.setEnabled(!busy);pickLegacy.setEnabled(!busy);
+        busy=pending;status.setText(text);save.setEnabled(!busy);pick.setEnabled(!busy);if(pickLegacy!=null)pickLegacy.setEnabled(!busy);
     }
     private void picker(int request){
         boolean write=request==CREATE;
@@ -85,6 +88,7 @@ public class WorkingV2FilesActivity extends Activity {
         }
         if(request==OPEN){phrase("Предпросмотр копии V2","Проверить файл",null,key->prepareRestore(uri,key));return;}
         if(request==OPEN_V1){
+            if(!legacyImportAllowed()){show("В этой сборке доступна только копия V2.",false);return;}
             phrase("Предпросмотр старой копии V1","Проверить файл V1",null,true,key->prepareLegacyRestore(uri,key));
             return;
         }
