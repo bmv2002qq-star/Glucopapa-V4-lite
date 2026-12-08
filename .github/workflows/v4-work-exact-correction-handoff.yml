@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/v4-work-exact-correction-handoff.yml'
       - 'tests/work-apk/functional-exact-correction-handoff-probe.py'
+      - 'tests/work-apk/journal-correction-grant-reset-probe.py'
 
 permissions:
   contents: read
@@ -42,13 +43,14 @@ jobs:
       - name: Android 16 exact older record correction and cancellation
         env:
           M01_REQUEST: "${{ startsWith(github.event.head_commit.message, 'ci: check correction from M01') }}"
+          M01_GRANT_RESET: "${{ startsWith(github.event.head_commit.message, 'ci: check expired journal correction grant') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'args=(); if [[ "$M01_REQUEST" == true ]]; then args+=(--from-m01); fi; python3 tests/work-apk/functional-exact-correction-handoff-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/exact-correction-handoff.txt'
+          script: bash -o pipefail -c 'args=(); probe=functional-exact-correction-handoff-probe.py; if [[ "$M01_GRANT_RESET" == true ]]; then probe=journal-correction-grant-reset-probe.py; elif [[ "$M01_REQUEST" == true ]]; then args+=(--from-m01); fi; python3 "tests/work-apk/$probe" artifacts "${args[@]}" 2>&1 | tee artifacts/exact-correction-handoff.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
