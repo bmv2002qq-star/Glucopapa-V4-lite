@@ -456,8 +456,55 @@ def refresh_injection_links(out):
     print("PASS exact Android 16 kit checked explicit draft unlink and denied unavailable meal without a fact or receipt", flush=True)
 
 
+def refresh_catalog_plate_time(out):
+    """Exercise the changed M02 catalog workflow with the exact kit, then record once."""
+    spec = importlib.util.spec_from_file_location(
+        "m02_rotation", pathlib.Path(__file__).with_name("m02-rotation-probe.py"))
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    adb = u.adb
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
+        raise RuntimeError("Requires a clean Android 16 emulator")
+    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in e.PKGS.values()):
+        raise RuntimeError("Refusing existing apps")
+    installed = []
+    try:
+        adb("shell", "input", "keyevent", "82")
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
+        adb("shell", "cmd", "window", "user-rotation", "lock", "0")
+        for role, pkg in e.PKGS.items():
+            install(out / ("functional/core.apk" if role == "core" else role + ".apk"))
+            installed.append(pkg)
+        u.launch(e.ACTS["core"])
+        for label in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды",
+                      "Разрешить предложения инъекций"):
+            e.tap("core", label)
+        e.expect("core", "Техническая схема журнала: 2")
+        u.launch(e.ACTS["m03"])
+        e.expect("m03", "Записать уже сделанную инъекцию")
+        u.launch(e.ACTS["m02"])
+        e.expect("m02", "Подтверждение проходит в CORE.")
+        probe.catalog_append_time(adb, "m02", e.PKGS["m02"])
+        u.launch(e.ACTS["m02"])
+        e.expect("m02", "Состав тарелки: 2")
+        e.tap("m02", "Отправить на подтверждение")
+        e.expect("m02", "Предложение отправлено. Откройте CORE и подтвердите факт.")
+        e.journal("Нет записей за этот день.")
+        e.approve()
+        e.receipt("m02")
+        e.journal("Показано записей: 1")
+        print("PASS exact Android 16 kit preserves catalog meal time and records one confirmed meal with receipt", flush=True)
+    finally:
+        adb("shell", "cmd", "window", "user-rotation", "free", check=False)
+        adb("shell", "rm", "-f", u.DUMP, check=False)
+        for pkg in reversed(installed):
+            adb("uninstall", pkg, check=False)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-injection-links":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-catalog-plate-time":
+        refresh_catalog_plate_time(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-injection-links":
         refresh_injection_links(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-version-only":
         refresh_version_only(pathlib.Path(sys.argv[1]))
@@ -472,4 +519,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links|--refresh-catalog-plate-time]")
