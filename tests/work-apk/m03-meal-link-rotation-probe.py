@@ -66,13 +66,20 @@ def main(folder):
         if not timestamp:
             raise AssertionError("Missing pre-rotation fact time")
 
-        # Do not submit, even implicitly. Rotation alone must recreate and restore.
+        # Both configuration changes must retain the same process and live form.
+        pid = adb("shell", "pidof", e.PKGS["m03"])
+        if not pid.isdecimal():
+            raise AssertionError("Expected one M03 process before rotation")
         adb("shell", "cmd", "window", "user-rotation", "lock", "1")
         await_rotation(1)
+        if adb("shell", "pidof", e.PKGS["m03"]) != pid:
+            raise AssertionError("M03 process changed during landscape rotation")
         e.expect("m03", "Записать уже сделанную инъекцию")
         u.node(e.PKGS["m03"], "Поле названия", True)
         adb("shell", "cmd", "window", "user-rotation", "lock", "0")
         await_rotation(0)
+        if adb("shell", "pidof", e.PKGS["m03"]) != pid:
+            raise AssertionError("M03 process changed during return to portrait")
         e.expect("m03", "Изменить связь с едой")
         e.expect("m03", "FixtureRotateShot")
         e.expect("m03", "2")
