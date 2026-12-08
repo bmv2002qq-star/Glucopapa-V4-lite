@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build only the isolated M06 fixture. No Gradle, CORE or WORK source/class inputs.
+# Build only the isolated M06 fixture. No Gradle, CORE or WORK runtime inputs.
+# PortionLedger also declares canonical record helpers; its two pure contracts are compile dependencies.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 : "${1:?output}" "${JAVA_HOME:?}" "${ANDROID_SDK_ROOT:?}"
@@ -10,7 +11,7 @@ src=modules/m06/research/android
 tmp="$(mktemp -d)";trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/classes" "$tmp/dex"
 "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
-  contracts/src/main/java/org/glukopapa/v4/lite/contract/ResultStamp.java \
+  contracts/src/main/java/org/glukopapa/v4/lite/contract/{ResultStamp,FactIntent,FactCodec}.java \
   modules/m06/research/java/{SyntheticInputGate,SyntheticCalcContract,SyntheticMealInput,SyntheticMealNutrition}.java \
   modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java \
   "$src/FixedCalcScenarios.java" "$src/FixtureCalcActivity.java"
@@ -36,7 +37,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     assert [n for n in apk.namelist() if n.startswith("classes")]==["classes.dex"]
     dex=apk.read("classes.dex")
     assert all(s in dex for s in (b"SyntheticCalcContract", b"SyntheticMealInput", b"PortionLedger"))
-    for s in (b"Landroid/content/ContentResolver;",b"Landroid/database/sqlite/",b"Ljava/net/",
+    for s in (b"Landroid/content/ContentResolver;",b"Landroid/database/sqlite/",b"Ljava/net/",b"Landroid/content/ContentProvider;",b"Ljava/io/FileOutputStream;",
               b"Lorg/glukopapa/v4/lite/working/",b"Lorg/glukopapa/v4/lite/g0/core/"):
         assert s not in dex, s
 print("PASS isolated M06 APK manifest and DEX contain no data or network transport")
