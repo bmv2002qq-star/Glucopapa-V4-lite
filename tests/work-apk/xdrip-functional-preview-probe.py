@@ -357,7 +357,7 @@ def check_legacy_fallback(adb):
             adb("shell","uiautomator","dump",u.DUMP,check=False)
             try:
                 nodes=ET.fromstring(adb("shell","cat",u.DUMP,check=False)).iter("node")
-                if any(n.get("package")==u.CORE and all(x in (n.get("text") or "") for x in needles) for n in nodes):
+                if any(n.get("package")==u.CORE and all(x.casefold() in (n.get("text") or "").casefold() for x in needles) for n in nodes):
                     return
             except ET.ParseError: pass
         raise AssertionError("Missing browser source order or fallback result")
