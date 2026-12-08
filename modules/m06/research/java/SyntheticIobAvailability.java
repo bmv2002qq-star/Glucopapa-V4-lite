@@ -1,12 +1,35 @@
 package org.glukopapa.v4.lite.research.calc;
 
+import java.time.Instant;
 import java.util.Objects;
 import org.glukopapa.v4.lite.research.iob.SyntheticHistory;
+import org.glukopapa.v4.lite.research.iob.SyntheticHistoryAdmission;
 
 /** Host-only refusal status. Validated history is not a model result and never enters M06 as READY. */
 final class SyntheticIobAvailability {
     private SyntheticIobAvailability() {}
-    enum Reason { HISTORY_UNAVAILABLE, SNAPSHOT_MISMATCH, MODEL_UNAVAILABLE }
+    enum Reason { HISTORY_UNAVAILABLE, SNAPSHOT_MISMATCH, STALE_HISTORY, MODEL_UNAVAILABLE }
+
+    /** Accepts only the independently pinned host fixture inventory, never an IOB result. */
+    static Reason inspectPinned(SyntheticInputGate.Snapshot scope, SyntheticHistoryAdmission.Pinned pinned,
+                                SyntheticHistoryAdmission.Offered offered, Instant now) {
+        if(scope==null || scope.scope()!=SyntheticInputGate.Scope.FIXTURE || pinned==null
+                || pinned.cut()==null || pinned.cut().stamp()==null)return Reason.SNAPSHOT_MISMATCH;
+        var cut=pinned.cut();
+        var stamp=cut.stamp();
+        if(stamp.scope()!=SyntheticHistory.Scope.SYNTHETIC
+                || !Objects.equals(scope.fixtureId(),stamp.profile())
+                || scope.epoch()!=stamp.epoch() || scope.revision()!=stamp.revision()
+                || scope.settingsRevision()!=stamp.settingsRevision()
+                || !Objects.equals(scope.captured(),stamp.asOf()) || scope.inputDigest()==null
+                || !scope.inputDigest().equals(cut.snapshotDigest()))return Reason.SNAPSHOT_MISMATCH;
+        return switch(SyntheticHistoryAdmission.admit(pinned,offered,now).decision()){
+            case INPUTS_ONLY -> Reason.MODEL_UNAVAILABLE;
+            case MISMATCH -> Reason.SNAPSHOT_MISMATCH;
+            case STALE -> Reason.STALE_HISTORY;
+            default -> Reason.HISTORY_UNAVAILABLE;
+        };
+    }
 
     static Reason inspect(SyntheticInputGate.Snapshot scope, SyntheticHistory.Expectation expected,
                           SyntheticHistory.Batch received) {

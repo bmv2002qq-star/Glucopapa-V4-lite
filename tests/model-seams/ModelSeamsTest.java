@@ -6,6 +6,7 @@ import java.util.List;
 import org.glukopapa.v4.lite.contract.ResultStamp;
 import org.glukopapa.v4.lite.research.cob.SyntheticResidual;
 import org.glukopapa.v4.lite.research.iob.SyntheticHistory;
+import org.glukopapa.v4.lite.research.iob.SyntheticHistoryAdmission;
 import static org.glukopapa.v4.lite.research.calc.SyntheticInputGate.*;
 
 /** Composes only host fixtures. The positive IOB sentinel is not produced by M05. */
@@ -54,6 +55,49 @@ public final class ModelSeamsTest {
         if (found != want) throw new AssertionError("Expected " + want + ", got " + found);
     }
 
+    private static void pinnedHistoryScenarios() {
+        var snap = new Snapshot(Scope.FIXTURE,"qa-bridge",4,10,7,DIGEST,CUT);
+        var stamp = new SyntheticHistory.Stamp(SyntheticHistory.Scope.SYNTHETIC,snap.fixtureId(),4,10,7,CUT.minusSeconds(10),CUT);
+        var cut = new SyntheticHistoryAdmission.Cut(stamp,DIGEST,"invented-v1","parameters-v1",END);
+        var confirmed = new SyntheticHistory.Head("fixture-fast",2,9,CUT.minusSeconds(2),CUT.minusSeconds(1),
+                SyntheticHistory.Kind.RAPID,SyntheticHistory.State.CONFIRMED,"invented-v1","fixture-q",BigDecimal.ONE);
+        var prior = new SyntheticHistory.Head("fixture-fast",1,8,confirmed.occurred(),confirmed.confirmed(),
+                confirmed.kind(),confirmed.state(),confirmed.model(),confirmed.unit(),confirmed.amount());
+        var pins = new SyntheticHistoryAdmission.Pinned(cut,true,List.of(confirmed));
+        var good = new SyntheticHistoryAdmission.Offered(cut,true,List.of(confirmed));
+        var otherDigest="b".repeat(64);
+        var wrongScope=new Snapshot(Scope.FIXTURE,snap.fixtureId(),4,10,7,otherDigest,CUT);
+        var work=new Snapshot(Scope.WORK,snap.fixtureId(),4,10,7,DIGEST,CUT);
+        var differentCut=new SyntheticHistoryAdmission.Cut(stamp,otherDigest,cut.model(),cut.parameters(),END);
+        var differentModel=new SyntheticHistoryAdmission.Cut(stamp,DIGEST,"other-model",cut.parameters(),END);
+        var differentParameters=new SyntheticHistoryAdmission.Cut(stamp,DIGEST,cut.model(),"other-parameters",END);
+        var mismatch=SyntheticIobAvailability.Reason.SNAPSHOT_MISMATCH;
+        var missing=SyntheticIobAvailability.Reason.HISTORY_UNAVAILABLE;
+        var stale=SyntheticIobAvailability.Reason.STALE_HISTORY;
+        var model=SyntheticIobAvailability.Reason.MODEL_UNAVAILABLE;
+        var now=CUT.plusSeconds(1);
+        checkPinned(snap,pins,good,now,model);
+        checkPinned(snap,new SyntheticHistoryAdmission.Pinned(cut,true,List.of()),
+                new SyntheticHistoryAdmission.Offered(cut,true,List.of()),now,model);
+        checkPinned(wrongScope,pins,good,now,mismatch);
+        checkPinned(work,pins,good,now,mismatch);
+        checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(differentCut,true,List.of(confirmed)),now,mismatch);
+        checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(differentModel,true,List.of(confirmed)),now,mismatch);
+        checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(differentParameters,true,List.of(confirmed)),now,mismatch);
+        checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(cut,true,List.of(prior)),now,mismatch);
+        checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(cut,false,List.of(confirmed)),now,missing);
+        checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(cut,true,List.of(confirmed,confirmed)),now,missing);
+        checkPinned(snap,pins,good,END,stale);
+        checkPinned(snap,pins,good,CUT.minusNanos(1),stale);
+    }
+
+    private static void checkPinned(Snapshot snap, SyntheticHistoryAdmission.Pinned pinned,
+                                    SyntheticHistoryAdmission.Offered offered, Instant now,
+                                    SyntheticIobAvailability.Reason expected){
+        var actual=SyntheticIobAvailability.inspectPinned(snap,pinned,offered,now);
+        if(actual!=expected)throw new AssertionError("Expected pinned history "+expected+", got "+actual);
+    }
+
     public static void main(String[] args) {
         Input good = residual(true, CUT_ID, CUT_ID);
         expect(good, IOB_CONTROL, Decision.READY_FOR_FIXTURE);
@@ -86,6 +130,7 @@ public final class ModelSeamsTest {
         var work = new Snapshot(Scope.WORK, "bridge", 4, 10, 7, DIGEST, CUT);
         wantHistory(work, expected, complete, SyntheticIobAvailability.Reason.SNAPSHOT_MISMATCH);
         expect(good, null, Decision.REFUSE_MISSING);
-        System.out.println("PASS 13 synthetic seam cases; available history does not supply IOB");
+        pinnedHistoryScenarios();
+        System.out.println("PASS 25 synthetic seam cases; pinned history does not supply IOB");
     }
 }
