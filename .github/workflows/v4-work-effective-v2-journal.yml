@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     env:
-      V4_CORRECTION_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: CORE navigation (WORK-160)') && 'nav' || startsWith(github.event.head_commit.message, 'ci: mixed correction (WORK-156)') && 'mixed' || 'journal' }}"
+      V4_CORRECTION_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: multi-catalog plate (WORK-162)') && 'multi' || startsWith(github.event.head_commit.message, 'ci: CORE navigation (WORK-160)') && 'nav' || startsWith(github.event.head_commit.message, 'ci: mixed correction (WORK-156)') && 'mixed' || 'journal' }}"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -36,7 +36,9 @@ jobs:
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
       - name: Check test syntax
         run: |
-          if [[ "$V4_CORRECTION_MODE" == nav ]]; then
+          if [[ "$V4_CORRECTION_MODE" == multi ]]; then
+            python3 -m py_compile tests/work-apk/multi-catalog-plate-probe.py
+          elif [[ "$V4_CORRECTION_MODE" == nav ]]; then
             python3 -m py_compile tests/work-apk/m01-core-navigation-probe.py
           elif [[ "$V4_CORRECTION_MODE" == mixed ]]; then
             python3 -m py_compile tests/work-apk/mixed-plate-correction-probe.py
@@ -62,7 +64,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'case "$V4_CORRECTION_MODE" in nav) python3 tests/work-apk/m01-core-navigation-probe.py artifacts ;; mixed) python3 tests/work-apk/mixed-plate-correction-probe.py artifacts ;; journal) python3 tests/work-apk/effective-v2-journal-probe.py artifacts ;; *) exit 2 ;; esac 2>&1 | tee artifacts/effective-v2-journal.txt'
+          script: bash -o pipefail -c 'case "$V4_CORRECTION_MODE" in multi) python3 tests/work-apk/multi-catalog-plate-probe.py artifacts ;; nav) python3 tests/work-apk/m01-core-navigation-probe.py artifacts ;; mixed) python3 tests/work-apk/mixed-plate-correction-probe.py artifacts ;; journal) python3 tests/work-apk/effective-v2-journal-probe.py artifacts ;; *) exit 2 ;; esac 2>&1 | tee artifacts/effective-v2-journal.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
