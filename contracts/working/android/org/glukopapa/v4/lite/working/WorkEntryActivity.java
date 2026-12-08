@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
@@ -30,6 +34,14 @@ public abstract class WorkEntryActivity extends Activity {
     private boolean attemptLayout;
     private boolean resumed,openingCore;
     private Instant at;
+    private final BroadcastReceiver timeZoneReceiver=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            if(timeVisible && Intent.ACTION_TIMEZONE_CHANGED.equals(intent.getAction())){
+                renderTime();
+                showSavedAttempt();
+            }
+        }
+    };
     private AlertDialog timePicker;
     private boolean timeVisible;
     private Draft pending;
@@ -222,8 +234,12 @@ public abstract class WorkEntryActivity extends Activity {
 
     private void setTime(Instant when) {
         if(pending!=null || busy) return;
-        at=when;timeLabel.setText(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-            .format(at.atZone(ZoneId.systemDefault())));
+        at=when;renderTime();
+    }
+    private void renderTime(){
+        timeLabel.setText(at==null?"Укажите время факта.":
+            java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+                .format(at.atZone(ZoneId.systemDefault())));
     }
     private void chooseTime() {
         if(!timeVisible || !inputUnlocked() || timePicker!=null)return;
@@ -255,9 +271,15 @@ public abstract class WorkEntryActivity extends Activity {
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
     }
-    @Override protected void onStart(){super.onStart();timeVisible=true;}
+    @Override protected void onStart(){
+        super.onStart();timeVisible=true;
+        registerReceiver(timeZoneReceiver,new IntentFilter(Intent.ACTION_TIMEZONE_CHANGED),Context.RECEIVER_NOT_EXPORTED);
+        renderTime();
+        showSavedAttempt();
+    }
     @Override protected void onStop(){
         timeVisible=false;
+        unregisterReceiver(timeZoneReceiver);
         if(timePicker!=null){var dialog=timePicker;timePicker=null;dialog.dismiss();}
         super.onStop();
     }

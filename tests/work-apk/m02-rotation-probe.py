@@ -1,4 +1,6 @@
 """Unsubmitted food form only; synthetic data in a disposable Android 16 emulator."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import importlib.util
 import pathlib
 import re
@@ -111,26 +113,76 @@ def catalog_append_time(adb, role, pkg):
     print("PASS forming a catalog plate and appending preserve the same selected time and write no fact",flush=True)
 
 
-def main(folder, plan=False, composition=False, append_time=False):
+def selected_time(adb, role):
+    e.tap(role,"Сейчас")
+    rotation.await_rotation(0)
+    stamp=re.search(r'\stext="(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2})"',adb("shell","cat",u.DUMP))
+    if not stamp:raise AssertionError("Missing original entry time")
+    return datetime.strptime(stamp.group(1),"%d.%m.%Y %H:%M")
+
+
+def form_zone(adb):
+    spec=importlib.util.spec_from_file_location("zone",pathlib.Path(__file__).with_name("journal-zone-probe.py"))
+    zone=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(zone)
+    old_zone,new_zone="Pacific/Honolulu","Pacific/Kiritimati"
+    zone.change_zone(old_zone)
+    e.enter("m02","Поле названия","FixtureZonedMeal")
+    e.enter("m02","Поле количества","6")
+    e.tap("m02","Выбор единицы или типа")
+    item=u.node(e.PKGS["m02"],"Граммы",True)
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",item.get("bounds","")))
+    if not (x1<x2 and y1<y2):raise AssertionError("No usable gram entry")
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    entered=selected_time(adb,"m02")
+    expected=entered.replace(tzinfo=ZoneInfo(old_zone)).astimezone(ZoneInfo(new_zone))
+    zone.change_zone(new_zone)
+    e.expect("m02",expected.strftime("%d.%m.%Y %H:%M"))
+    e.tap("m02","Отправить на подтверждение")
+    e.expect("m02","Предложение отправлено. Откройте CORE и подтвердите факт.")
+    e.journal("Нет записей за этот день.")
+    e.approve()
+    e.receipt("m02")
+    e.journal("Показано записей: 1")
+    e.expect("m01","Журнал · "+str(expected.date()))
+    rotation.await_rotation(0)
+    xml=adb("shell","cat",u.DUMP)
+    if not re.search(r'(?:№1 · )?'+expected.strftime("%H:%M")+r':\d{2} · Еда"',xml):
+        raise AssertionError("Stored time moved instead of just its local display")
+    u.launch(e.ACTS["m03"])
+    e.expect("m03","Записать уже сделанную инъекцию")
+    shot_time=selected_time(adb,"m03").replace(tzinfo=ZoneInfo(new_zone)).astimezone(ZoneInfo(old_zone))
+    zone.change_zone(old_zone)
+    e.expect("m03",shot_time.strftime("%d.%m.%Y %H:%M"))
+    print("PASS M02 and M03 reformat their selected time with the Android timezone; the same meal instant is recorded once",flush=True)
+
+
+def main(folder, plan=False, composition=False, append_time=False, form_timezone=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 only")
     if any(adb("shell","pm","list","packages",p) for p in e.PKGS.values()):
         raise RuntimeError("Refusing existing apps")
     installed=[]
+    saved_zone=adb("shell","getprop","persist.sys.timezone") if form_timezone else None
     try:
         adb("shell","input","keyevent","82")
         adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
         adb("shell","cmd","window","user-rotation","lock","0")
-        for role in ("core","m01","m02"):
+        roles=("core","m01","m02","m03") if form_timezone else ("core","m01","m02")
+        for role in roles:
             if "Success" not in adb("install",str(folder/(role+".apk"))).splitlines():
                 raise AssertionError("APK install failed")
             installed.append(e.PKGS[role])
         u.launch(e.ACTS["core"])
         for label in ("Создать локальный профиль","Разрешить журнал","Разрешить предложения еды"):
             e.tap("core",label)
+        if form_timezone:e.tap("core","Разрешить предложения инъекций")
         role="m02";pkg=e.PKGS[role]
         u.launch(e.ACTS[role]);e.expect(role,"Подтверждение проходит в CORE.")
+        if form_timezone:
+            form_zone(adb)
+            return
         if append_time:
             catalog_append_time(adb,role,pkg)
             return
@@ -164,10 +216,11 @@ def main(folder, plan=False, composition=False, append_time=False):
         e.journal("Нет записей за этот день.")
         print("PASS two rotations preserve unsent M02 food, amount, unit and time; journal empty",flush=True)
     finally:
+        if saved_zone:adb("shell","cmd","alarm","set-timezone",saved_zone,check=False)
         adb("shell","cmd","window","user-rotation","free",check=False)
         adb("shell","rm","-f",u.DUMP,check=False)
         for pkg in reversed(installed):adb("uninstall",pkg,check=False)
 
 if __name__=="__main__":
-    if sys.argv[2:] not in ([],["--plan"],["--composition"],["--append-time"]):raise SystemExit("Invalid test mode")
-    main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--plan"],sys.argv[2:]==["--composition"],sys.argv[2:]==["--append-time"])
+    if sys.argv[2:] not in ([],["--plan"],["--composition"],["--append-time"],["--form-timezone"]):raise SystemExit("Invalid test mode")
+    main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--plan"],sys.argv[2:]==["--composition"],sys.argv[2:]==["--append-time"],sys.argv[2:]==["--form-timezone"])
