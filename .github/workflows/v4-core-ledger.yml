@@ -1,10 +1,9 @@
-name: V4 Lite working CORE ledger
+name: V4 Lite bounded correction-aware journal totals
 on:
   push:
-    branches: [work/dot-v4-core-ledger]
+    branches: [integration/v4-lite]
     paths:
-      - 'core/working/**'
-      - 'tests/core-working-ledger/**'
+      - 'tests/core-working-ledger/android/JournalNutritionCapInstrument.java'
       - '.github/workflows/v4-core-ledger.yml'
 
 permissions:
@@ -34,22 +33,23 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
       - name: Build isolated ledger probe
-        run: bash tests/core-working-ledger/android/run.sh build artifacts
+        run: bash tests/core-working-ledger/android/run.sh build artifacts JournalNutritionCapInstrument
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 working SQLite proof
+      - name: Android 16 verified void below the visible total limit
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash tests/core-working-ledger/android/run.sh test artifacts
+          script: bash tests/core-working-ledger/android/run.sh test artifacts JournalNutritionCapInstrument
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: v4-core-ledger-api36-evidence
+          name: v4-journal-nutrition-cap-api36-evidence
           path: artifacts/android-ledger-evidence.txt
           if-no-files-found: error
