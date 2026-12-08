@@ -10,9 +10,10 @@ import android.os.CancellationSignal;
 import android.os.Looper;
 import java.math.BigDecimal;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
+import java.io.FileDescriptor;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import org.glukopapa.v4.lite.source.XdripDisplayContract.*;
@@ -75,27 +76,30 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
         // One port is used for a single check/preview. A new installation is never a cache hit.
         if(installation.equals(checkedInstallation))return exactBytes;
         checkedInstallation=installation;exactBytes=false;
+        var path=installation.basePath();
+        if(path==null || !path.matches("/data/app/(?:[A-Za-z0-9_.~+=-]+/){1,4}base[.]apk"))return false;
+        for(var segment:path.split("/"))if(".".equals(segment)||"..".equals(segment))return false;
+        FileDescriptor fd=null;
         try{
-            var path=Path.of(installation.basePath());
-            if(!path.isAbsolute()||!path.startsWith(Path.of("/data/app"))||!path.equals(path.normalize())
-                ||!"base.apk".equals(String.valueOf(path.getFileName()))
-                ||!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))return false;
-            long expectedSize=Files.size(path);
-            if(expectedSize<=0||expectedSize>MAX_BYTES)return false;
+            fd=Os.open(path,OsConstants.O_RDONLY|OsConstants.O_CLOEXEC|OsConstants.O_NOFOLLOW,0);
+            var before=Os.fstat(fd);
+            if(!OsConstants.S_ISREG(before.st_mode)||before.st_size<=0||before.st_size>MAX_BYTES)return false;
             long count=0;var sha=MessageDigest.getInstance("SHA-256");
-            try(var input=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)){
-                var chunk=new byte[64*1024];
-                int n;
-                while((n=input.read(chunk))!=-1){
-                    cancellation.throwIfCanceled();
-                    count+=n;
-                    if(count>expectedSize)return false;
-                    sha.update(chunk,0,n);
-                }
+            var chunk=new byte[64*1024];
+            while(true){
+                cancellation.throwIfCanceled();
+                int n=Os.read(fd,chunk,0,chunk.length);
+                if(n==0)break;
+                count+=n;
+                if(count>before.st_size)return false;
+                sha.update(chunk,0,n);
             }
-            exactBytes=count==expectedSize&&Files.size(path)==expectedSize
-                && apkSha256.equals(HexFormat.of().formatHex(sha.digest()));
-        }catch(IOException|SecurityException unreadable){return false;}
+            var after=Os.lstat(path);
+            exactBytes=count==before.st_size&&after.st_size==before.st_size&&after.st_ino==before.st_ino
+                &&after.st_dev==before.st_dev&&after.st_mtime==before.st_mtime&&after.st_ctime==before.st_ctime
+                &&apkSha256.equals(HexFormat.of().formatHex(sha.digest()));
+        }catch(IOException|ErrnoException|SecurityException unreadable){return false;}
+        finally{if(fd!=null)try{Os.close(fd);}catch(ErrnoException ignored){}}
         return exactBytes;
     }
     private static boolean noSplits(String[] paths){return paths==null||paths.length==0;}
