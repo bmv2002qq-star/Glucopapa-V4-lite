@@ -150,6 +150,7 @@ final class WorkLedgerMode {
     static void openFiles(android.app.Activity activity) {
         activity.startActivity(new android.content.Intent(activity,WorkCoreV2FilesActivity.class));
     }
+    static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){return false;}
     static void openCorrections(android.app.Activity activity) {
         activity.startActivity(new android.content.Intent(activity,WorkCoreV2DetailsActivity.class));
     }
@@ -208,13 +209,28 @@ final class WorkLedgerMode {
         });
     }
     static void openFiles(android.app.Activity a){}
+    static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){
+        try{
+            if(!canStart(c))return false;
+            var owner=new WorkingOwnerState(c);
+            return WorkingV2DetailActivity.canOpenExact(db,()->owner.ready()?WorkingOwnerState.PROFILE:null,id,head,sequence);
+        }
+        catch(RuntimeException invalid){return false;}
+    }
+    static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){
+        if(!canStart(a) || !new WorkingOwnerState(a).ready())return false;
+        try{
+            a.startActivity(WorkingV2DetailActivity.exactIntent(a,WorkCoreV2DetailsActivity.class,id,head,sequence));
+            return true;
+        }catch(RuntimeException unavailable){return false;}
+    }
     static void openCorrections(android.app.Activity a){
         if(canStart(a))a.startActivity(new android.content.Intent(a,WorkCoreV2DetailsActivity.class));
     }
 }
 JAVA
   else
-    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static final boolean FILES=false; static boolean functional(){return false;} static boolean canStart(android.content.Context c){return true;} static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openCorrections(android.app.Activity a){} }' > "$t/WorkLedgerMode.java"
+    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static final boolean FILES=false; static boolean functional(){return false;} static boolean canStart(android.content.Context c){return true;} static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openCorrections(android.app.Activity a){} static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){return false;} }' > "$t/WorkLedgerMode.java"
   fi
   if [[ "$bound_v1_probe" == true ]]; then
     core_manifest="$t/BoundV1ProbeManifest.xml"

@@ -3,6 +3,7 @@ package org.glukopapa.v4.lite.working;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.os.Bundle;
@@ -28,6 +29,14 @@ import org.glukopapa.v4.lite.correction.CorrectionCodec;
 /** Unexported in a disposable native UI trial; never shipped with the ordinary CORE. */
 public class WorkingV2DetailActivity extends Activity {
     static final String TRIAL="org.glukopapa.v4.lite.core.ledgerprobe", PROFILE="local-owner";
+    private static final String OPEN_EXACT="org.glukopapa.v4.lite.OPEN_EXACT_CORRECTION";
+    private record Target(String id, long epoch, long revision, long sequence) {
+        boolean matches(WorkingCorrectionProjection.Scope scope) {
+            return scope!=null && epoch==scope.epoch() && revision==scope.factRevision() && sequence==scope.correctionSequence();
+        }
+    }
+    private Target target;
+    private boolean exactCompleted;
     private Journal store;
     private WorkingCorrectionPreview previews;
     private WorkingCorrectionWriter writes;
@@ -43,9 +52,49 @@ public class WorkingV2DetailActivity extends Activity {
     EditText amount;
     Button review;
 
+    static Intent exactIntent(Context context, Class<? extends WorkingV2DetailActivity> component,
+                              String id, CoreFactLedger.Head head, long sequence) {
+        return new Intent(context,component).setAction(OPEN_EXACT).putExtra("fact",id)
+            .putExtra("epoch",head.epoch()).putExtra("revision",head.revision()).putExtra("sequence",sequence);
+    }
+
+    static boolean canOpenExact(CoreFactLedger ledger, java.util.function.Supplier<String> owner,
+                                String id, CoreFactLedger.Head head, long sequence) {
+        var db=ledger.getReadableDatabase();
+        var projection=new WorkingCorrectionProjection(db,owner);
+        var scope=projection.open(PROFILE);
+        return new Target(id,head.epoch(),head.revision(),sequence).matches(scope)
+            && eligibleExact(db,projection.read(scope,id),true);
+    }
+
+    private static boolean eligibleExact(SQLiteDatabase db, WorkingCorrectionProjection.View view, boolean allowVoid) {
+        if(view.status()!=WorkingCorrectionProjection.Status.ORIGINAL || view.original()==null)return false;
+        if(view.original().payload() instanceof WorkingFactPayload.InjectionFact)return true;
+        if(!(view.original().payload() instanceof WorkingFactPayload.MealFact meal))return false;
+        return WorkingCorrectionPreview.editableManualMeal(meal.meal()) || allowVoid
+            && meal.meal().items().size()==1 && !hasLinkedInjection(db,view.original().factId());
+    }
+
+    private static boolean hasLinkedInjection(SQLiteDatabase db,String id) {
+        try(var q=db.rawQuery("SELECT 1 FROM core_fact WHERE profile_id=? AND meal_fact_id=? LIMIT 1",new String[]{PROFILE,id})){
+            return q.moveToFirst();
+        }catch(RuntimeException unavailable){return true;}
+    }
+
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         if(!allowedPackage() || !runtimeAllowed()){finish();return;}
+        var intent=getIntent();
+        if(OPEN_EXACT.equals(intent.getAction())){
+            try {
+                var id=intent.getStringExtra("fact");
+                long epoch=intent.getLongExtra("epoch",-1), revision=intent.getLongExtra("revision",-1),
+                    sequence=intent.getLongExtra("sequence",-1);
+                if(!mealVoidEnabled() || id==null || !id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+                    || epoch<0 || revision<1 || sequence<0){finish();return;}
+                target=new Target(id,epoch,revision,sequence);
+            }catch(RuntimeException invalid){finish();return;}
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
@@ -67,6 +116,7 @@ public class WorkingV2DetailActivity extends Activity {
             @Override public void onNothingSelected(android.widget.AdapterView<?> a){}
         });
         box.addView(picker);
+        if(target!=null)picker.setVisibility(android.view.View.GONE);
         chooseMealRow=new Button(this);chooseMealRow.setText("Выбрать строку еды");
         chooseMealRow.setFilterTouchesWhenObscured(true);
         chooseMealRow.setVisibility(android.view.View.GONE);
@@ -123,6 +173,17 @@ public class WorkingV2DetailActivity extends Activity {
         chooseMealRow.setVisibility(android.view.View.GONE);
         voidMeal.setVisibility(android.view.View.GONE);
         scope=views.open(PROFILE);
+        if(target!=null){
+            if(exactCompleted){
+                choices=List.of();selectedId=null;
+                details.setText("Вернитесь в журнал, чтобы увидеть изменения.");return;
+            }
+            if(!target.matches(scope)){
+                choices=List.of();selectedId=null;
+                details.setText("Журнал изменился. Откройте запись заново.");return;
+            }
+            selectedId=target.id();choices=List.of(selectedId);showRecord();return;
+        }
         if(scope==null){choices=List.of();picker.setAdapter(null);details.setText("Локальный журнал недоступен.");return;}
         var ids=new java.util.ArrayList<String>();var labels=new java.util.ArrayList<String>();
         try(var q=store.getReadableDatabase().rawQuery("SELECT fact_id,kind,revision FROM core_fact WHERE profile_id=? ORDER BY revision DESC LIMIT 24",new String[]{PROFILE})){
@@ -151,6 +212,9 @@ public class WorkingV2DetailActivity extends Activity {
         }
         if(scope==null || selectedId==null || !choices.contains(selectedId)) return;
         selected=views.read(scope,selectedId);
+        if(target!=null && !eligibleExact(store.getReadableDatabase(),selected,mealVoidEnabled())){
+            selected=null;details.setText("Запись недоступна для поправки.");return;
+        }
         if(selected.original()!=null && selected.original().payload() instanceof WorkingFactPayload.InjectionFact first){
             showInjection(first.injection());return;
         }
@@ -161,7 +225,8 @@ public class WorkingV2DetailActivity extends Activity {
             details.setText("Подтверждённая порция недоступна.");return;
         }
         var items=first.meal().items();
-        if(mealVoidEnabled() && selected.status()==WorkingCorrectionProjection.Status.ORIGINAL && items.size()==1)
+        if(mealVoidEnabled() && selected.status()==WorkingCorrectionProjection.Status.ORIGINAL && items.size()==1
+            && (target==null || !hasLinkedInjection(store.getReadableDatabase(),selectedId)))
             voidMeal.setVisibility(android.view.View.VISIBLE);
         boolean eligible=WorkingCorrectionPreview.editableManualMeal(first.meal());
         if(items.size()==1)selectedMealRow=items.get(0).rowId();
@@ -280,7 +345,7 @@ public class WorkingV2DetailActivity extends Activity {
                 UUID.randomUUID().toString(),scope.epoch()),again.original().factId(),CorrectionCodec.Actor.M02,
                 FactIntent.Kind.MEAL,1,CorrectionCodec.State.CONFIRMED,Instant.now(),again.original().when(),
                 new CorrectionCodec.Meal(new FactCodec.Meal(revised,null)));
-            prepared=previews.prepare(request);
+            prepared=prepareTicket(request);
         }catch(IllegalArgumentException invalid){outcome.setText("Введите другую записанную порцию.");return;}
         String row=rows.size()==1?"":mealRowLabel(index,original)+". ";
         showConfirmation(prepared,row+"Было: "+text(original)+". Станет: "+text(updated)+". Исходная запись останется в истории.");
@@ -301,7 +366,7 @@ public class WorkingV2DetailActivity extends Activity {
             UUID.randomUUID().toString(),scope.epoch()),id,CorrectionCodec.Actor.M02,
             FactIntent.Kind.MEAL,1,CorrectionCodec.State.VOIDED,Instant.now(),null,null);
         var line=original.meal().items().get(0);
-        showConfirmation(previews.prepare(request),mealRowLabel(0,line)+" · "+text(line)+" · "+current.original().when()
+        showConfirmation(prepareTicket(request),mealRowLabel(0,line)+" · "+text(line)+" · "+current.original().when()
             +"\n\nЗапись исчезнет из активного журнала. Исходная запись останется в истории.",true);
     }
 
@@ -317,10 +382,15 @@ public class WorkingV2DetailActivity extends Activity {
                 UUID.randomUUID().toString(),scope.epoch()),current.original().factId(),CorrectionCodec.Actor.M03,
                 FactIntent.Kind.INJECTION,1,CorrectionCodec.State.CONFIRMED,Instant.now(),current.original().when(),
                 new CorrectionCodec.Injection(corrected));
-            var prepared=previews.prepare(request);
+            var prepared=prepareTicket(request);
             showConfirmation(prepared,"Записано: "+text(original)+". Поправка записи: "+text(corrected)
                 +". Исходная запись останется в истории.");
         }catch(IllegalArgumentException invalid){outcome.setText("Введите другое записанное количество.");}
+    }
+
+    private WorkingCorrectionPreview.Preparation prepareTicket(CorrectionCodec.Request request) {
+        return target==null?previews.prepare(request):previews.prepare(request,
+            new CoreFactLedger.Head(target.epoch(),target.revision()),target.sequence());
     }
 
     private void showConfirmation(WorkingCorrectionPreview.Preparation prepared,String message) {
@@ -346,8 +416,9 @@ public class WorkingV2DetailActivity extends Activity {
             if(active!=dialog || !dialog.isShowing() || isFinishing() || isDestroyed())return;
             commit.setEnabled(false);
             var result=writes.confirmed(prepared.ticket());
-            dialog.dismiss();amount.getText().clear();render();
             boolean saved=result.code()==WorkingCorrectionWriter.Code.SAVED;
+            if(target!=null && saved)exactCompleted=true;
+            dialog.dismiss();amount.getText().clear();render();
             outcome.setText(voiding?(saved?"Запись еды аннулирована.":"Запись не аннулирована.")
                 :(saved?"Поправка сохранена.":"Поправка не подтверждена."));
         });

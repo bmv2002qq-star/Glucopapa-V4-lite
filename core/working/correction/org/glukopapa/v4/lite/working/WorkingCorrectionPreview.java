@@ -46,11 +46,16 @@ final class WorkingCorrectionPreview {
     }
 
     Preparation prepare(CorrectionCodec.Request request) {
+        return prepare(request,null,0L);
+    }
+
+    Preparation prepare(CorrectionCodec.Request request,CoreFactLedger.Head expected,long sequence) {
         if(!nativeScope(request))return new Preparation(Status.NO_ACTIVE_SCOPE,null);
         var snapshot=read(database.get(),request);
         if(snapshot==null || !permittedPreview(request,snapshot.fact()))
             return new Preparation(Status.TARGET_UNAVAILABLE,null);
-        if(!nativeScope(request) || snapshot.head().epoch()!=request.key().epoch())
+        if(!nativeScope(request) || snapshot.head().epoch()!=request.key().epoch()
+            || expected!=null && (!expected.equals(snapshot.head()) || sequence!=snapshot.correctionSequence()))
             return new Preparation(Status.STALE,null);
         return new Preparation(Status.MATCHED_FOR_PREVIEW_ONLY,new Ticket(this,snapshot,elapsed.getAsLong(),request));
     }

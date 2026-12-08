@@ -16,7 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Objects;
 import org.glukopapa.v4.lite.contract.FactCodec;
 
-/** Local owner only: no new IPC, record mutation, inference, or treatment advice. */
+/** Local owner only: read-only details and a private handoff to the functional V2 editor. */
 public final class WorkJournalDetailsActivity extends Activity {
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout records;
@@ -225,22 +225,26 @@ public final class WorkJournalDetailsActivity extends Activity {
         reading=true;controls();
         io.execute(()->{
             java.util.Map<String,java.math.BigDecimal> original=null;
+            boolean canCorrect=false;
             try(var ledger=new CoreFactLedger(this)){
                 var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
                 var reader=journalReader(ledger);
                 if(fact.amended() && fact.payload() instanceof WorkingFactPayload.MealFact)
                     original=reader.originalMealPortions(scope,head,sequence,fact);
                 else if(reader.snapshotSequence(scope,head)==sequence)original=java.util.Map.of();
+                if(original!=null && !fact.amended())
+                    canCorrect=WorkLedgerMode.canCorrect(this,ledger,fact.id(),head,sequence);
             }
             catch(RuntimeException ignored){}
             var verified=original;
+            boolean correction=canCorrect;
             runOnUiThread(()->{
                 if(pageToken!=generation || !foreground || isFinishing() || isDestroyed() || !owner.ready())return;
                 if(refreshZone()){reset();return;}
                 reading=false;controls();
                 if(verified==null){cursor=null;visibleHead=null;records.removeAllViews();controls();
                     status.setText(selected+" · Журнал изменился. Обновите день.");return;}
-                detailDialog(fact,verified);
+                detailDialog(fact,verified,head,sequence,correction);
             });
         });
     }
@@ -251,7 +255,8 @@ public final class WorkJournalDetailsActivity extends Activity {
         if(active!=null){active.dismiss();active=null;}
         super.onPause();
     }
-    private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original) {
+    private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original,
+                              CoreFactLedger.Head head,long sequence,boolean canCorrect) {
         if(active!=null && active.isShowing())return;
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         if(fact.amended())line(body,"Запись исправлена. Показаны значения с учётом поправки.");
@@ -295,7 +300,20 @@ public final class WorkJournalDetailsActivity extends Activity {
         var scroll=new ScrollView(this);scroll.addView(body);
         var d=new android.app.AlertDialog.Builder(this).setTitle("Подтверждённая запись").setView(scroll)
             .setPositiveButton("Закрыть",null).create();
-        active=d;if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show();
+        active=d;if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(canCorrect)d.setButton(android.app.AlertDialog.BUTTON_NEUTRAL,"Исправить запись",(dialog,which)->{});
+        d.show();
+        if(canCorrect){
+            var edit=d.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
+            edit.setFilterTouchesWhenObscured(true);
+            edit.setOnClickListener(v->{
+                if(active!=d || !d.isShowing() || d.getWindow()==null || !d.getWindow().getDecorView().hasWindowFocus()
+                    || !foreground || reading || isFinishing() || isDestroyed() || !owner.ready()
+                    || !Objects.equals(head,visibleHead) || sequence!=visibleSequence)return;
+                if(refreshZone()){d.dismiss();reset();return;}
+                if(WorkLedgerMode.openExactCorrection(this,fact.id(),head,sequence))d.dismiss();
+            });
+        }
     }
 
     private void openLinkedMeal(WorkingJournalReader.Fact injection){
@@ -307,6 +325,7 @@ public final class WorkJournalDetailsActivity extends Activity {
         io.execute(()->{
             WorkingJournalReader.Fact found=null;
             java.util.Map<String,java.math.BigDecimal> original=null;
+            boolean canCorrect=false;
             try(var ledger=new CoreFactLedger(this)){
                 var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,expected.epoch());
                 var reader=journalReader(ledger);
@@ -316,11 +335,14 @@ public final class WorkJournalDetailsActivity extends Activity {
                     if(before!=null && expected.equals(ledger.head(WorkingOwnerState.PROFILE)) && reader.snapshotSequence(scope,expected)==sequence){
                         found=candidate;
                         original=before;
+                        if(!candidate.amended())
+                            canCorrect=WorkLedgerMode.canCorrect(this,ledger,candidate.id(),expected,sequence);
                     }
                 }
             }catch(RuntimeException ignored){}
             var target=found;
             var verifiedOriginal=original;
+            boolean correction=canCorrect;
             runOnUiThread(()->{
                 if(!foreground || ticket!=generation || !owner.ready() || isFinishing() || isDestroyed())return;
                 if(refreshZone()){reset();return;}
@@ -329,7 +351,7 @@ public final class WorkJournalDetailsActivity extends Activity {
                     cursor=null;visibleHead=null;records.removeAllViews();controls();
                     status.setText("Связанная запись недоступна или журнал изменился. Обновите день.");return;
                 }
-                controls();detailDialog(target,verifiedOriginal);
+                controls();detailDialog(target,verifiedOriginal,expected,sequence,correction);
             });
         });
     }
