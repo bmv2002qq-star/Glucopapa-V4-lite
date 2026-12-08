@@ -148,13 +148,57 @@ public final class WorkJournalDetailsActivity extends Activity {
                         var type=f.payload() instanceof WorkingFactPayload.InjectionFact inj
                             ? (inj.injection().insulinClass()==FactCodec.InsulinClass.RAPID?"Инъекция · быстрый":"Инъекция · базальный")
                             : "Еда";
-                        button(records,type+" · "+DateTimeFormatter.ofPattern("HH:mm").format(f.occurred().atZone(timeZone)),
-                            ()->openDetail(f,token,exact,view.correctionSequence()));
+                        var local=f.occurred().atZone(timeZone);
+                        var title=type+" · "+DateTimeFormatter.ofPattern("HH:mm").format(local);
+                        var caption=DateTimeFormatter.ofPattern("HH:mm:ss").format(local)+rowCaption(f.payload());
+                        var select=button(records,title,()->openDetail(f,token,exact,view.correctionSequence()));
+                        select.setContentDescription(title+". "+caption);
+                        var subtitle=line(records,caption);
+                        subtitle.setSingleLine(true);
+                        subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        subtitle.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                     }
                 }
                 controls();
             });
         });
+    }
+
+    // Local owner context only; never include a quantity, record code, or a new data read.
+    private static String rowCaption(WorkingFactPayload.Payload payload) {
+        if(payload instanceof WorkingFactPayload.MealFact meal) {
+            var items=meal.meal().items();
+            var name=captionItem(items.get(0).productId());
+            int more=items.size()-1;
+            return (name.isEmpty()?"":" · "+name)+(more==0?"":" · ещё позиций: "+more);
+        }
+        if(payload instanceof WorkingFactPayload.InjectionFact shot) {
+            var name=captionItem(shot.injection().medicationId());
+            return name.isEmpty()?"":" · "+name;
+        }
+        return "";
+    }
+
+    private static String captionItem(String raw) {
+        var cleaned=new StringBuilder();
+        boolean space=false;
+        int count=0;
+        for(int i=0;i<raw.length();) {
+            int point=raw.codePointAt(i);
+            i+=Character.charCount(point);
+            if(Character.isWhitespace(point) || Character.isSpaceChar(point) || Character.isISOControl(point)
+                || Character.getType(point)==Character.FORMAT) {
+                space=cleaned.length()>0;
+                continue;
+            }
+            int width=space?2:1;
+            if(count+width>36){cleaned.append('…');break;}
+            if(space)cleaned.append(' ');
+            cleaned.appendCodePoint(point);
+            count+=width;
+            space=false;
+        }
+        return cleaned.toString();
     }
 
     private void chooseNutrition(){
