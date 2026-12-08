@@ -31,6 +31,10 @@ def v2_epoch_path(adb):
         files.secret("Фраза копии",phrase);e.tap("core","Подготовить файл")
         files.downloads();files.tap(files.doc_find({"Save","Сохранить"}))
         e.expect("core","Копия V2 сохранена и перечитана.")
+        print("PASS V2 archive saved through SAF and read back before staging old attempt",flush=True)
+        # Starting CORE again resumes its top Activity. Return to the home screen explicitly.
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        e.expect("core","Проверка восстановления V2")
         u.launch(e.ACTS["m02"]);meal.stage_meal()
         u.launch(e.ACTS["core"]);e.tap("core","Проверка восстановления V2")
         e.tap("core","Выбрать копию V2")
