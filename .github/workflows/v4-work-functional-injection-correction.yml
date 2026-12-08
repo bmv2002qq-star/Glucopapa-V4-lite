@@ -1,3 +1,4 @@
+# WORK-174 R2: synthetic meal setup uses hardware-only input.
 name: V4 Lite functional recorded injection correction
 on:
   push:
