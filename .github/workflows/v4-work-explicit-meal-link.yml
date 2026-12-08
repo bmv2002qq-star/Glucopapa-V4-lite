@@ -42,6 +42,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 explicit earlier meal through trusted CORE
         env:
+          LINK_CONTROLS: "${{ startsWith(github.event.head_commit.message, 'test: clarify explicit meal selection outcomes') }}"
           JOURNAL_RETURN: "${{ startsWith(github.event.head_commit.message, 'ci: check journal return anchor') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -49,7 +50,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'probe=functional-meal-picker-probe.py; if [[ "$JOURNAL_RETURN" == true ]]; then probe=journal-return-anchor-probe.py; fi; python3 "tests/work-apk/$probe" artifacts 2>&1 | tee artifacts/functional-meal-picker.txt'
+          script: bash -o pipefail -c 'probe=functional-meal-picker-probe.py; args=(); if [[ "$JOURNAL_RETURN" == true ]]; then probe=journal-return-anchor-probe.py; elif [[ "$LINK_CONTROLS" == true ]]; then args+=(--link-controls-only); fi; python3 "tests/work-apk/$probe" artifacts "${args[@]}" 2>&1 | tee artifacts/functional-meal-picker.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

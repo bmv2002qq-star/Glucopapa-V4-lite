@@ -91,6 +91,10 @@ public final class WorkInjectionEntryActivity extends WorkEntryActivity {
         if(request!=PICK_MEAL || !waitingForCore)return;
         waitingForCore=false;
         try {
+            if(result==RESULT_CANCELED && inputUnlocked()){
+                setModuleMessage(meal==null?"Выбор отменён. Связь не указана.":"Выбор отменён. Прежняя связь с едой сохранена.");
+                return;
+            }
             if(result!=RESULT_OK || !inputUnlocked() || !trustedCorePicker() || data==null
                 || data.getAction()!=null || data.getData()!=null || data.getClipData()!=null || data.getExtras()==null
                 || !data.getExtras().keySet().equals(java.util.Set.of(RESULT_ID)))return;
@@ -117,7 +121,9 @@ public final class WorkInjectionEntryActivity extends WorkEntryActivity {
         var builder=new AlertDialog.Builder(this).setTitle("Явная связь с едой").setView(layout)
             .setNegativeButton("Отмена",null).setPositiveButton("Указать связь",null);
         if(meal!=null)builder.setNeutralButton("Убрать связь",(d,w)->{
-            if(inputUnlocked()){meal=null;moduleBusyChanged();}
+            if(inputUnlocked()){
+                meal=null;setModuleMessage("Связь с едой убрана из формы. Журнал не изменён.");moduleBusyChanged();
+            }
         });
         var next=builder.create();picker=next;
         next.setOnDismissListener(d->{text.getText().clear();if(picker==next)picker=null;});

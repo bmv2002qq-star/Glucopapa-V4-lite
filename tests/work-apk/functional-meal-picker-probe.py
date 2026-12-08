@@ -89,7 +89,7 @@ def enter_focused(label, value, *command):
         u.adb("shell", "input", "keyevent", "4")
 
 
-def main(folder):
+def main(folder, link_controls_only=False):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Requires a disposable Android 16")
@@ -131,6 +131,19 @@ def main(folder):
         tap_node(picker_rows())
         e.expect("m03", "Запись еды выбрана в CORE. Связь будет проверена при сохранении.")
         e.expect("m03", "Изменить связь с едой")
+        if link_controls_only:
+            e.tap("m03", BUTTON)
+            e.expect("core", "Выберите запись еды в CORE")
+            e.tap("core", "Отмена")
+            e.expect("m03", "Выбор отменён. Прежняя связь с едой сохранена.")
+            e.tap("m03", "Изменить связь с едой")
+            e.expect("m03", older_id)
+            e.tap("m03", "Убрать связь")
+            e.expect("m03", "Связь с едой убрана из формы. Журнал не изменён.")
+            e.expect("m03", "Связать с записью еды")
+            journal_count(2)
+            print("PASS cancel preserved the exact selected meal; explicit unlink cleared only the draft and wrote no record", flush=True)
+            return
         enter_focused("Поле названия", "FixturePickerShot", "text", "FixturePickerShot")
         enter_focused("Поле количества", "2", "keyevent", "KEYCODE_2")
         e.tap("m03", "Выбор единицы или типа")
@@ -170,4 +183,4 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]))
+    main(pathlib.Path(sys.argv[1]), sys.argv[2:] == ["--link-controls-only"])
