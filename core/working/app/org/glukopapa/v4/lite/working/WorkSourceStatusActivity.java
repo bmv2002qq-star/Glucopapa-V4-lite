@@ -315,6 +315,7 @@ public final class WorkSourceStatusActivity extends Activity {
                 String status;
                 Instant measuredAt=null;
                 java.math.BigDecimal originalMgDl=null;
+                Instant alternateTime=null;
                 try{
                     var requested=Instant.now();
                     var batch=XdripHttpReader.readLatestV2("local-owner",requested,new CgmIntake(Duration.ofSeconds(5)));
@@ -346,14 +347,21 @@ public final class WorkSourceStatusActivity extends Activity {
                     try{
                         var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
                             WorkXdripPin.SHA,WorkXdripPin.VERSION,WorkXdripPin.VERSION_NAME);
-                        var fb=AndroidDisplayStatus.check(getApplicationContext(),sign,"local-owner",pin,
+                        var fb=AndroidDisplayStatus.preview(getApplicationContext(),sign,"local-owner",pin,
                             WorkXdripPin.APK_SHA,Clock.systemUTC(),SOURCE_MAX_AGE,new CgmIntake(Duration.ZERO));
-                        status+="\nЗапасной ContentProvider: "+message(fb.state());
+                        status+="\nЗапасной ContentProvider: "+message(fb.status().state());
+                        if(fb.displayMgDl()!=null){
+                            alternateTime=fb.status().measuredAt();
+                            var stamp=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
+                            status+="\n"+fb.displayMgDl().stripTrailingZeros().toPlainString()+" mg/dL · "+stamp.format(alternateTime)
+                                +"\nТолько просмотр, без записи или расчёта доз.";
+                        }
                     }catch(RuntimeException denied){status+="\nЗапасной ContentProvider недоступен.";}
                 }
                 String shown=status;
                 Instant measured=measuredAt;
                 var incoming=measured==null?null:new LegacySeen(measured,originalMgDl);
+                var alternate=alternateTime;
                 main.post(()->{
                     if(current!=sign || !visible || isFinishing() || isDestroyed())return;
                     finish(sign);
@@ -371,6 +379,10 @@ public final class WorkSourceStatusActivity extends Activity {
                         }
                         lastLegacy=incoming;
                         long ttl=WorkSourcePreviewAge.remainingMillis(measured,Instant.now(),Duration.ofMinutes(15),RECENT_STATUS_MS);
+                        if(ttl<=0){result.setText(EXPIRED);return;}
+                        result.setText(shown);main.postDelayed(expireRecent,ttl);
+                    }else if(alternate!=null){
+                        long ttl=WorkSourcePreviewAge.remainingMillis(alternate,Instant.now(),SOURCE_MAX_AGE,RECENT_STATUS_MS);
                         if(ttl<=0){result.setText(EXPIRED);return;}
                         result.setText(shown);main.postDelayed(expireRecent,ttl);
                     }else{

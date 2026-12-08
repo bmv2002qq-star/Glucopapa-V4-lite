@@ -375,12 +375,13 @@ def check_legacy_fallback(adb):
                 raise AssertionError("Preferred fresh source did not suppress fallback")
             mode["stale"]=True
             u.click(u.CORE,"Включить просмотр как в V2")
-            wait_text("Веб-служба вернула старую запись","Запасной ContentProvider: xDrip вернул недавнее показание")
+            wait_text("Веб-служба вернула старую запись","Запасной ContentProvider: xDrip вернул недавнее показание",
+                      "123.5 mg/dL","Только просмотр, без записи или расчёта доз.")
             u.click(u.CORE,"Остановить просмотр V2")
             u.node(u.CORE,"Проверка ещё не выполнена.")
             if p.traces()!=before+1 or paths!=["/sgv.json?count=1"]*2:
                 raise AssertionError("V2 source-selection count differs")
-            print("PASS V2 source order: fresh web suppresses fallback, stale web reads exactly one pinned APK provider",flush=True)
+            print("PASS V2 source order: fresh web suppresses fallback, stale web reads exactly one pinned APK provider and renders its original display value",flush=True)
         finally:
             adb("reverse","--remove","tcp:17580",check=False);server.shutdown();thread.join(timeout=5)
 
