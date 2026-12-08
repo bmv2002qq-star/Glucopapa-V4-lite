@@ -258,7 +258,20 @@ def check_legacy_sgv(adb):
             while len(requests)<before+1 and time.monotonic()<expect_rows: time.sleep(.1)
             if len(requests)!=before+1 or requests[-1]!="/sgv.json?count=1":
                 raise AssertionError("V2 viewing did not start with the local Web Service")
-            u.node(u.CORE,"Источник не подтверждён. Только просмотр, без записи или расчёта доз.",True)
+            deadline=time.monotonic()+12
+            rendered=False
+            while time.monotonic()<deadline and not rendered:
+                adb("shell","rm","-f",u.DUMP,check=False)
+                adb("shell","uiautomator","dump",u.DUMP,check=False)
+                try:
+                    nodes=ET.fromstring(adb("shell","cat",u.DUMP,check=False)).iter("node")
+                    rendered=any(n.get("package")==u.CORE and
+                        (n.get("text") or "").startswith("Веб-служба: 121 mg/dL · ") and
+                        "Источник не подтверждён. Только просмотр, без записи или расчёта доз." in (n.get("text") or "")
+                        for n in nodes)
+                except ET.ParseError:
+                    pass
+            if not rendered: raise AssertionError("Legacy viewing omitted its source warning or original unit")
             u.click(u.CORE,"Остановить просмотр V2")
             u.node(u.CORE,"Проверка ещё не выполнена.")
             print("PASS CORE reads V1/V2 local SGV; fresh, stale, empty, conflicting/future time, redirect and opt-in V2 viewing",flush=True)
