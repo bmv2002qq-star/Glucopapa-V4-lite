@@ -46,7 +46,9 @@ def main(folder):
         e.tap("core","Подробности записей");e.tap("core",link.detail_button("Еда · "))
         linked=link.exact_meal_code()
         e.tap("core","Закрыть")
-        adb("shell","input","keyevent","4")
+        # Launching into the existing CORE task can keep the journal on top.
+        adb("shell","am","force-stop",u.CORE)
+        u.launch(u.CORE_ACTIVITY)
         e.expect("core","Проверить предложение")
         u.launch(e.ACTS["m02"]);e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
         e.expect("m02","Локальная попытка закрыта.")
