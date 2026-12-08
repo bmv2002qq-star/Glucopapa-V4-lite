@@ -208,6 +208,8 @@ final class WorkingJournalReader {
     }
 
     private static final int MAX_NUTRITION_MEALS=500;
+    // One additional SQL row is a sentinel. Never read more than 1000 raw meal candidates.
+    private static final int MAX_PROJECTED_NUTRITION_SCAN=999;
     record MissingNutrients(int carbs,int protein,int fat,int energy) {}
     record Nutrition(int meals,boolean tooMany,java.math.BigDecimal carbs,java.math.BigDecimal protein,
                      java.math.BigDecimal fat,java.math.BigDecimal energy,MissingNutrients missing) {}
@@ -225,6 +227,7 @@ final class WorkingJournalReader {
             }
             var pinned=pin(db,scope,expected.revision());
             if(pinned.sequence()!=expectedCorrectionSequence)return null;
+            int scanLimit=pinned.snapshot()==IDENTITY?MAX_NUTRITION_MEALS:MAX_PROJECTED_NUTRITION_SCAN;
             var total=new java.math.BigDecimal[]{java.math.BigDecimal.ZERO,java.math.BigDecimal.ZERO,
                 java.math.BigDecimal.ZERO,java.math.BigDecimal.ZERO};
             int meals=0, scanned=0;
@@ -233,13 +236,13 @@ final class WorkingJournalReader {
                 +" FROM core_fact WHERE profile_id=? AND occurred_order_utc>=? AND occurred_order_utc<? AND kind='MEAL'"
                 +" ORDER BY occurred_order_utc,fact_id LIMIT ?",
                 new String[]{scope.profile(),order(period.fromInclusive()),order(period.toExclusive()),
-                    Integer.toString(MAX_NUTRITION_MEALS+1)})){
+                    Integer.toString(scanLimit+1)})){
                 while(c.moveToNext()){
-                    if(++scanned>MAX_NUTRITION_MEALS)return new Nutrition(0,true,null,null,null,null,null);
+                    if(++scanned>scanLimit)return new Nutrition(0,true,null,null,null,null,null);
                     var fact=effective(pinned,parse(c,expected.revision()));
                     if(fact==null)continue;
                     if(!(fact.payload() instanceof WorkingFactPayload.MealFact meal))return null;
-                    meals++;
+                    if(++meals>MAX_NUTRITION_MEALS)return new Nutrition(0,true,null,null,null,null,null);
                     var n=meal.meal().totals();
                     var v=new java.math.BigDecimal[]{n.carbsG(),n.proteinG(),n.fatG(),n.kcal()};
                     for(int i=0;i<total.length;i++){
