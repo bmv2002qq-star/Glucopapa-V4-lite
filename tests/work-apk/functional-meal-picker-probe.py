@@ -134,7 +134,13 @@ def main(folder):
         enter_focused("Поле названия", "FixturePickerShot", "text", "FixturePickerShot")
         enter_focused("Поле количества", "2", "keyevent", "KEYCODE_2")
         e.tap("m03", "Выбор единицы или типа")
-        tap_node(u.node(e.PKGS["m03"], "Быстрый", True))
+        # Android Spinner reports the checked text itself as nonclickable; its row owns the tap.
+        rapid = u.node(e.PKGS["m03"], "Быстрый", True)
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", rapid.get("bounds", "")))
+        if x1 >= x2 or y1 >= y2:
+            raise AssertionError("Rapid spinner row has no visible bounds")
+        adb("shell", "input", "tap", str((x1 + x2)//2), str((y1 + y2)//2))
+        e.expect("m03", "Быстрый")
         e.tap("m03", "Сейчас")
         e.tap("m03", "Отправить на подтверждение")
         e.expect("m03", "Предложение отправлено. Откройте CORE и подтвердите факт.")
