@@ -443,8 +443,23 @@ def refresh_version_only(out):
             adb("uninstall", pkg, check=False)
 
 
+def refresh_injection_links(out):
+    """WORK-204: exercise both changed behaviors with the exact four shipped APKs."""
+    def probe(name):
+        spec = importlib.util.spec_from_file_location(name, pathlib.Path(__file__).with_name(name + ".py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    probe("functional-meal-picker-probe").main(out, link_controls_only=True)
+    probe("voided-meal-link-probe").main(out)
+    print("PASS exact Android 16 kit checked explicit draft unlink and denied unavailable meal without a fact or receipt", flush=True)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-version-only":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-injection-links":
+        refresh_injection_links(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-version-only":
         refresh_version_only(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-calendar":
         refresh_calendar(pathlib.Path(sys.argv[1]))
@@ -457,4 +472,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links]")
