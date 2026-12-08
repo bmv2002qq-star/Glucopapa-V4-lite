@@ -4,6 +4,9 @@ import java.util.List;
 import org.glukopapa.v4.lite.contract.ResultStamp;
 import org.glukopapa.v4.lite.research.cob.SyntheticResidual;
 import org.glukopapa.v4.lite.research.cob.SyntheticSnapshotResidual;
+import org.glukopapa.v4.lite.research.cob.SyntheticCobContract;
+import org.glukopapa.v4.lite.research.cob.SyntheticParameterBinding;
+import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 import static org.glukopapa.v4.lite.research.calc.SyntheticInputGate.*;
 
 final class SyntheticCobInputTest {
@@ -48,6 +51,39 @@ final class SyntheticCobInputTest {
         if (!truth) throw new AssertionError(label);
         checked++;
     }
+    static void boundTimeline(){
+        var provenance=new SyntheticCobContract.ParameterPin(V,"parameters-v2",SyntheticResidual.Shape.RANGE);
+        var row=new SyntheticSnapshotResidual.Row("fx-meal","fx-row",2,13,BigDecimal.TEN,provenance.parameterVersion());
+        var reference=new SyntheticCobContract.Reference(provenance,fixture(SyntheticResidual.Shape.RANGE,List.of(row),true));
+        var legs=List.of(new SyntheticParameterBinding.Segment(10,12,"parameters-v1"),
+            new SyntheticParameterBinding.Segment(12,14,provenance.parameterVersion()));
+        var coverage=new SyntheticParameterBinding.Coverage(CUT,true,legs);
+        var pin=new SyntheticCobInput.BoundPin(S,reference,coverage,"cob");
+        var submitted=new SyntheticCobContract.Submission(provenance,offer(row));
+        var accepted=SyntheticCobInput.prepareBound(pin,submitted,T).orElseThrow();
+        want(accepted.unit()==SyntheticCalcContract.Unit.FIXTURE_UNITLESS&&accepted.input().shape()==Shape.RANGE,
+            "binding preserves model shape and unitless origin");
+        var revised=new SyntheticSnapshotResidual.Row(row.factId(),row.rowId(),1,row.tick(),row.amount(),row.parameterVersion());
+        want(SyntheticCobInput.prepareBound(pin,new SyntheticCobContract.Submission(provenance,offer(revised)),T).isEmpty(),
+            "prior fact version cannot cross into M06");
+        want(SyntheticCobInput.prepareBound(new SyntheticCobInput.BoundPin(S,reference,
+            new SyntheticParameterBinding.Coverage(CUT,false,legs),"cob"),submitted,T).isEmpty(),"no coverage means no input");
+        want(SyntheticCobInput.prepareBound(pin,submitted,END).isEmpty(),"expired bound input not forwarded");
+        var expected=new Expected(S,T,END,List.of());
+        var tags=List.of(
+            new SyntheticCalcContract.TaggedInput(new Input(Role.MEAL,S,Shape.PREPARED,State.READY,"meal",END,null),
+                SyntheticCalcContract.Unit.CARBOHYDRATE_GRAMS),
+            new SyntheticCalcContract.TaggedInput(new Input(Role.CGM,S,Shape.PREPARED,State.READY,"sensor",END,null),
+                SyntheticCalcContract.Unit.GLUCOSE_MMOL_L),
+            new SyntheticCalcContract.TaggedInput(new Input(Role.SETTINGS,S,Shape.PREPARED,State.READY,"settings",END,null),
+                SyntheticCalcContract.Unit.SETTINGS_VERSION),
+            accepted,
+            new SyntheticCalcContract.TaggedInput(new Input(Role.IOB,S,Shape.POINT,State.UNKNOWN,"iob",END,null),
+                SyntheticCalcContract.Unit.INSULIN_UNITS));
+        want(SyntheticCalcContract.assess(expected,tags).reason()==SyntheticCalcContract.Reason.UNIT,
+            "M06 will not call unitless fixture COB grams");
+    }
+
     public static void main(String[] args) {
         var rangePin = pin(S,SyntheticResidual.Shape.RANGE,List.of(ROW),true,"cob");
         var pointPin = pin(S,SyntheticResidual.Shape.POINT,List.of(ROW),true,"cob");
@@ -72,6 +108,7 @@ final class SyntheticCobInputTest {
         want(SyntheticCobInput.prepare(rangePin,offer(ROW),END).isEmpty(),"expiry is exclusive");
         var alternate = SyntheticCobInput.prepare(pin(S,SyntheticResidual.Shape.RANGE,List.of(ROW),true,"alternate"),offer(ROW),T).orElseThrow();
         want(gate(alternate,Shape.RANGE)==Decision.REFUSE_EVIDENCE,"M06 retains separate evidence pin");
+        boundTimeline();
         System.out.println("PASS "+checked+" synthetic COB producer-to-gate cases (no values exported)");
     }
 }

@@ -8,19 +8,19 @@ import static org.glukopapa.v4.lite.research.cob.SyntheticSnapshotResidual.*;
 /** Host fixture bind step. An independent parameter timeline is not a medical model. */
 public final class SyntheticParameterBinding {
     private SyntheticParameterBinding(){}
-    record Segment(long from,long to,String parameterVersion){}
-    record Coverage(Cut cut,boolean proven,List<Segment> timeline) {
-        Coverage {
+    public record Segment(long from,long to,String parameterVersion){}
+    public record Coverage(Cut cut,boolean proven,List<Segment> timeline) {
+        public Coverage {
             timeline=timeline==null||timeline.size()>128?null:
                 java.util.Collections.unmodifiableList(new ArrayList<>(timeline));
         }
     }
-    enum Status { BOUND_FIXTURE, UNKNOWN_COVERAGE, INVALID_TIMELINE, SNAPSHOT_MISMATCH, PARAMETER_MISMATCH, RESULT_UNAVAILABLE }
-    record Bound(Status status,SyntheticCobContract.Result result){}
+    public enum Status { BOUND_FIXTURE, UNKNOWN_COVERAGE, INVALID_TIMELINE, SNAPSHOT_MISMATCH, PARAMETER_MISMATCH, RESULT_UNAVAILABLE }
+    public record Bound(Status status,SyntheticCobContract.Result result){}
     private static Bound refused(Status why){return new Bound(why,null);}
     private static boolean tag(String s){return s!=null&&s.matches("[A-Za-z0-9._-]{1,80}");}
 
-    static Bound bind(Coverage authority,SyntheticCobContract.Reference pinned,
+    public static Bound bind(Coverage authority,SyntheticCobContract.Reference pinned,
                       SyntheticCobContract.Submission offered,Instant now) {
         if(authority==null||pinned==null||pinned.parameters()==null||pinned.snapshot()==null
             ||pinned.snapshot().cut()==null||offered==null||offered.snapshot()==null

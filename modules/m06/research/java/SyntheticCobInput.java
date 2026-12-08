@@ -3,6 +3,9 @@ import java.util.Objects;
 import java.util.Optional;
 import org.glukopapa.v4.lite.contract.ResultStamp;
 import org.glukopapa.v4.lite.research.cob.SyntheticSnapshotResidual;
+import org.glukopapa.v4.lite.research.cob.SyntheticCobContract;
+import org.glukopapa.v4.lite.research.cob.SyntheticParameterBinding;
+import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 import static org.glukopapa.v4.lite.research.calc.SyntheticInputGate.*;
 
 /** Unitless fixture M04 -> M06 metadata only; no value, therapy, or Android access. */
@@ -16,10 +19,7 @@ final class SyntheticCobInput {
                 || pin.evidence() == null || !pin.evidence().matches("[A-Za-z0-9._-]{1,80}")) return Optional.empty();
         var s = pin.snapshot();
         var c = pin.expected().cut();
-        if (s.scope() != Scope.FIXTURE || !Objects.equals(s.fixtureId(), c.fixture())
-                || !Objects.equals(s.inputDigest(), c.digest()) || s.epoch() != c.restoreEpoch()
-                || s.revision() != c.inputRevision() || s.settingsRevision() != c.settingsRevision()
-                || !Objects.equals(s.captured(), c.asOf())) return Optional.empty();
+        if (!sameSnapshot(s,c)) return Optional.empty();
         var outcome = SyntheticSnapshotResidual.evaluate(pin.expected(), offered, now);
         if (outcome.reason() != SyntheticSnapshotResidual.Reason.VERIFIED_FIXTURE) return Optional.empty();
         Shape shape = switch (outcome.status()) {
@@ -32,5 +32,40 @@ final class SyntheticCobInput {
                 ResultStamp.Status.MODEL_ESTIMATE, s.fixtureId(), outcome.curveVersion(), s.inputDigest(),
                 s.revision(), s.epoch(), s.settingsRevision(), c.asOf().toString(), c.validUntil().toString(), pin.evidence());
         return Optional.of(new Input(Role.COB, s, shape, State.READY, pin.evidence(), c.validUntil(), metadata));
+    }
+
+    record BoundPin(Snapshot snapshot,SyntheticCobContract.Reference reference,
+                    SyntheticParameterBinding.Coverage coverage,String evidence) {}
+
+    static Optional<SyntheticCalcContract.TaggedInput> prepareBound(BoundPin pin,
+                   SyntheticCobContract.Submission offered,Instant now){
+        if(pin==null||pin.reference()==null||pin.reference().snapshot()==null
+            ||pin.evidence()==null||!pin.evidence().matches("[A-Za-z0-9._-]{1,80}"))return Optional.empty();
+        var s=pin.snapshot();
+        var cut=pin.reference().snapshot().cut();
+        if(!sameSnapshot(s,cut))return Optional.empty();
+        var bound=SyntheticParameterBinding.bind(pin.coverage(),pin.reference(),offered,now);
+        if(bound.status()!=SyntheticParameterBinding.Status.BOUND_FIXTURE || bound.result()==null)return Optional.empty();
+        var result=bound.result();
+        var shape=switch(result.meaning()){
+            case POINT_FIXTURE -> Shape.POINT;
+            case RANGE_FIXTURE -> Shape.RANGE;
+            default -> null;
+        };
+        if(shape==null)return Optional.empty();
+        var metadata=new ResultStamp.Metadata(ResultStamp.Model.COB,ResultStamp.Scope.TEST,
+            ResultStamp.Status.MODEL_ESTIMATE,s.fixtureId(),result.modelVersion(),s.inputDigest(),
+            s.revision(),s.epoch(),s.settingsRevision(),cut.asOf().toString(),cut.validUntil().toString(),pin.evidence());
+        // Only metadata crosses; a unitless exercise cannot impersonate grams at the typed M06 boundary.
+        return Optional.of(new SyntheticCalcContract.TaggedInput(
+            new Input(Role.COB,s,shape,State.READY,pin.evidence(),cut.validUntil(),metadata),
+            SyntheticCalcContract.Unit.FIXTURE_UNITLESS));
+    }
+
+    private static boolean sameSnapshot(Snapshot s,SyntheticSnapshotResidual.Cut c){
+        return s!=null&&c!=null&&s.scope()==Scope.FIXTURE&&Objects.equals(s.fixtureId(),c.fixture())
+            &&Objects.equals(s.inputDigest(),c.digest())&&s.epoch()==c.restoreEpoch()
+            &&s.revision()==c.inputRevision()&&s.settingsRevision()==c.settingsRevision()
+            &&Objects.equals(s.captured(),c.asOf());
     }
 }
