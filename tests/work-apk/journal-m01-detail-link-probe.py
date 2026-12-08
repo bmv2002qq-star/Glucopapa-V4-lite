@@ -41,11 +41,27 @@ def main(out):
         if len(ids)!=1 or "Исправить запись" in details:raise AssertionError("Expected exact read-only detail")
         e.tap("core","Закрыть")
         e.expect("m01","Показано записей: 1")
-        adb("shell","am","start","-W","-n",LEAF,"-a","org.glukopapa.v4.lite.core.OPEN_EXACT_JOURNAL",
-            "--es","journalFactId",ids[0],check=False)
-        e.expect("m01","Показано записей: 1")
-        if any(n.get("text","")=="Продукт: FixtureM01ExactLink" for n in tree().iter("node")):
-            raise AssertionError("External invocation displayed details")
+        print("PASS granted M01 opened the selected read-only detail and returned to M01",flush=True)
+
+        def internal_starts():
+            return [line for line in adb("logcat","-d","-s","ActivityTaskManager:I").splitlines()
+                    if "START u0" in line and "act=org.glukopapa.v4.lite.core.OPEN_EXACT_JOURNAL_INTERNAL " in line]
+        baseline=internal_starts()
+        if len(baseline)!=1:
+            raise AssertionError("Missing positive-control private detail launch")
+        attempt=adb("shell","am","start","-W","-n",LEAF,"-a","org.glukopapa.v4.lite.core.OPEN_EXACT_JOURNAL",
+                    "--es","journalFactId",ids[0])
+        if "Status: ok" not in attempt:
+            raise AssertionError("External test did not reach the entry activity")
+        adb("shell","rm","-f",u.DUMP)
+        adb("shell","uiautomator","dump",u.DUMP)
+        if internal_starts()!=baseline or any(
+            n.get("package")==u.CORE and n.get("text","") in (
+                "Продукт: FixtureM01ExactLink","Запись из журнала","Подтверждённая запись")
+            for n in tree().iter("node")
+        ):
+            raise AssertionError("External invocation launched or displayed private details")
+        e.journal("Показано записей: 1")
         u.launch(e.ACTS["core"]);e.tap("core","Отключить журнал")
         e.journal("Нет доступа к журналу.")
         if any(n.get("content-desc","").startswith("Открыть в CORE · №") for n in tree().iter("node")):
