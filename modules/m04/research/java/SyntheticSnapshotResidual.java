@@ -62,16 +62,20 @@ public final class SyntheticSnapshotResidual {
 
     /** Expected is pinned by an independent in-process fixture, never constructed from Submitted. */
     public static Outcome evaluate(Expected expected,Submitted offered,Instant now){
+        return evaluateWithParameterVersion(expected,offered,now,
+            expected==null || expected.curve()==null ? null : expected.curve().version());
+    }
+    static Outcome evaluateWithParameterVersion(Expected expected,Submitted offered,Instant now,String parameterVersion){
         if(expected==null || offered==null || now==null || expected.curve()==null
-            || !valid(expected.cut()) || !valid(offered.cut()))return unknown(Reason.INVALID);
+            || !key(parameterVersion) || !valid(expected.cut()) || !valid(offered.cut()))return unknown(Reason.INVALID);
         var cut=expected.cut();
         if(now.isBefore(cut.asOf()) || !now.isBefore(cut.validUntil()))return unknown(Reason.STALE);
         if(!cut.equals(offered.cut()))return unknown(Reason.MISMATCH);
         if(!expected.complete() || cut.asOfTick()-cut.fromTick()<expected.curve().bands().size())
             return unknown(Reason.INCOMPLETE);
         String model=expected.curve().version();
-        var pinned=inventory(expected.rows(),cut,model);
-        var supplied=inventory(offered.rows(),cut,model);
+        var pinned=inventory(expected.rows(),cut,parameterVersion);
+        var supplied=inventory(offered.rows(),cut,parameterVersion);
         if(pinned==null || supplied==null)return unknown(Reason.INVALID);
         // Exact BigDecimal and row metadata comparison; no offered parameters repair a protected cut.
         if(!pinned.equals(supplied))return unknown(Reason.MISMATCH);
