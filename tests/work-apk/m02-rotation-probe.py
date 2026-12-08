@@ -73,7 +73,44 @@ def composition_rotation(adb, role, pkg):
     print("PASS open composition retains an unfinished second row across rotation; cancel keeps the prior form and writes nothing",flush=True)
 
 
-def main(folder, plan=False, composition=False):
+def catalog_append_time(adb, role, pkg):
+    product, source = "FixtureCatalogAppend", "FixtureLabel"
+    e.tap(role,"Новый продукт")
+    e.enter(role,"Название продукта",product)
+    e.enter(role,"Источник на этикетке",source)
+    e.tap(role,"Единица каталога")
+    node=u.node(pkg,"На 100 г",True)
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",node.get("bounds","")))
+    if not (x1<x2 and y1<y2):raise AssertionError("No usable catalog unit")
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    e.tap(role,"Сохранить продукт")
+    e.expect(role,product)
+    e.enter(role,"Поле количества","6")
+    e.tap(role,"Состав тарелки")
+    e.tap(role,"Внести состав")
+    e.expect(role,"Состав тарелки: 1")
+    e.tap(role,"Сейчас")
+    rotation.await_rotation(0)
+    stamp=re.search(r'\stext="(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2})"',adb("shell","cat",u.DUMP))
+    if not stamp:raise AssertionError("Missing time before catalog append")
+    e.tap(role,"Добавить из каталога")
+    choice=u.node(pkg,product+" · "+source,True)
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",choice.get("bounds","")))
+    if not (x1<x2 and y1<y2):raise AssertionError("No usable catalog product")
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    e.enter(role,"Съеденное количество, г","7")
+    e.tap(role,"Добавить в состав")
+    e.expect(role,"Состав тарелки: 2")
+    e.expect(role,stamp.group(1))
+    e.tap(role,"Состав тарелки")
+    for amount in (6,7):
+        e.expect(role,f"{product} · {amount} г · из каталога")
+    e.tap(role,"Отмена")
+    e.journal("Нет записей за этот день.")
+    print("PASS appending a catalog portion preserves the selected meal time and writes no fact",flush=True)
+
+
+def main(folder, plan=False, composition=False, append_time=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 only")
@@ -93,6 +130,9 @@ def main(folder, plan=False, composition=False):
             e.tap("core",label)
         role="m02";pkg=e.PKGS[role]
         u.launch(e.ACTS[role]);e.expect(role,"Подтверждение проходит в CORE.")
+        if append_time:
+            catalog_append_time(adb,role,pkg)
+            return
         if plan:
             plan_rotation(adb,role,pkg)
             return
@@ -128,5 +168,5 @@ def main(folder, plan=False, composition=False):
         for pkg in reversed(installed):adb("uninstall",pkg,check=False)
 
 if __name__=="__main__":
-    if sys.argv[2:] not in ([],["--plan"],["--composition"]):raise SystemExit("Invalid test mode")
-    main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--plan"],sys.argv[2:]==["--composition"])
+    if sys.argv[2:] not in ([],["--plan"],["--composition"],["--append-time"]):raise SystemExit("Invalid test mode")
+    main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--plan"],sys.argv[2:]==["--composition"],sys.argv[2:]==["--append-time"])

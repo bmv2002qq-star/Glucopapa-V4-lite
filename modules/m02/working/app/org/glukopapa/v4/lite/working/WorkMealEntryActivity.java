@@ -211,9 +211,10 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
                 if(!activeAppendDialog(dialog,base,generation))return;
                 catalogGeneration++;
                 dialog.dismiss();
-                selected=null;prepared=next;clearEnteredAmount();resetEnteredTime();
+                // A catalog row edits the same unconfirmed meal, not its occurrence.
+                selected=null;prepared=next;clearEnteredAmount();
                 replaceNameAndUnit("Состав тарелки: "+next.items().size(),0);
-                setModuleMessage("Порция добавлена в состав. Укажите время и отправьте на подтверждение.");
+                setModuleMessage("Порция добавлена в состав. Проверьте время и отправьте на подтверждение.");
             }catch(IllegalArgumentException invalid){
                 status.setText("Укажите допустимое съеденное количество.");
             }
