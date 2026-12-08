@@ -41,7 +41,7 @@ jobs:
           "$sm" 'platforms;android-35' 'build-tools;34.0.0' 'platform-tools' 'emulator'
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-      - name: Build isolated attempt test APKs
+      - name: Build isolated APKs without leaking restore flags
         env:
           FUNCTIONAL_BOUND_QA: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise bound attempts in functional V2') }}"
           FUNCTIONAL_RESTORE_QA: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise bound attempts in functional V2 restore') }}"

@@ -3,6 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${1:?Output directory}" "${JAVA_HOME:?}" "${ANDROID_SDK_ROOT:?}"
+functional_restore_q="${WORK_FUNCTIONAL_BOUND_RESTORE_QA:-false}"
+[[ "$functional_restore_q" == false || "$functional_restore_q" == true ]]
+if [[ "$functional_restore_q" == true && "${2:-}" != functional-bound ]]; then
+  echo "Restore QA is limited to the functional bound fixture." >&2
+  exit 2
+fi
+unset WORK_FUNCTIONAL_BOUND_RESTORE_QA
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export WORK_ENTRY_ALIAS=validation WORK_ENTRY_PASS=temporary-build-validation
@@ -62,7 +69,7 @@ if [[ "${2:-}" == functional || "${2:-}" == functional-meal-picker || "${2:-}" =
     bash tools/build-work-pair.sh "$1/functional" core
 fi
 if [[ "${2:-}" == functional-bound ]]; then
-  WORK_LEDGER_V2_FUNCTIONAL=true WORK_FUNCTIONAL_BOUND_QA=true WORK_CORE_KEYSTORE="$tmp/core.p12" \
+  WORK_LEDGER_V2_FUNCTIONAL=true WORK_FUNCTIONAL_BOUND_QA=true WORK_FUNCTIONAL_BOUND_RESTORE_QA="$functional_restore_q" WORK_CORE_KEYSTORE="$tmp/core.p12" \
     WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=2 \
     WORK_PEER_SIGNER_SHA256="$(pin m01)" bash tools/build-work-pair.sh "$1/functional-bound" core
   for role in m02 m03; do
