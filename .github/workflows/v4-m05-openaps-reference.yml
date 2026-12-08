@@ -1,0 +1,17 @@
+name: V4 Lite pinned OpenAPS IOB reference
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - 'tests/m05-openaps-reference/**'
+      - '.github/workflows/v4-m05-openaps-reference.yml'
+permissions:
+  contents: read
+jobs:
+  static-shape:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the MIT upstream helper on fictional vectors
+        run: bash tests/m05-openaps-reference/run.sh

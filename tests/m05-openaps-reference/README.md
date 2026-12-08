@@ -1,0 +1,2 @@
+# Pinned OpenAPS curve comparison
+Fictional dimensionless vectors compare Q07's static curve with the public OpenAPS oref0 exponential helper. The archival implementation is not included. Temporary upstream source and its MIT notice are kept together during the reference run. These are comparison tests only; whole-minute agreement is not runtime parity on fractional timestamps or at the non-finite parameter boundary. No data provider, Android integration or dose logic.
