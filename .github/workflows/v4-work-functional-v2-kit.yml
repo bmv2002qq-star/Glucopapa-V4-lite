@@ -36,7 +36,7 @@ jobs:
         run: python3 -m py_compile tests/work-apk/functional-v2-kit-probe.py
       - name: Build one functional kit and its ordinary V1 compatibility fixture
         env:
-          VERSION_ONLY: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-202)') }}"
+          VERSION_ONLY: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-203)') }}"
         run: |
           if [[ "$VERSION_ONLY" == true ]]; then
             bash tests/work-apk/xdrip-provider/build.sh artifacts --metadata-only
@@ -50,7 +50,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 functional kit smoke or full compatibility case
         env:
-          V4_KIT_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-202)') && 'refresh-version-only' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-201)') && 'refresh-calendar' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-200)') && 'refresh-journal-and-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-199)') && 'refresh-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-') && 'refresh' || 'full' }}"
+          V4_KIT_MODE: "${{ startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-203)') && 'refresh-version-only' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-201)') && 'refresh-calendar' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-200)') && 'refresh-journal-and-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-199)') && 'refresh-plate' || startsWith(github.event.head_commit.message, 'ci: refresh technical kit (WORK-') && 'refresh' || 'full' }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -72,7 +72,7 @@ jobs:
           cp "artifacts/m02.apk" "artifacts/functional-kit/M02-Plate.apk"
           cp "artifacts/m03.apk" "artifacts/functional-kit/M03-Injection-Record.apk"
           cat > "artifacts/functional-kit/README.txt" <<'TXT'
-          ГлюкоПапа V4 Lite. WORK-202: технический комплект Android 16, API 36.
+          ГлюкоПапа V4 Lite. WORK-203: технический комплект Android 16, API 36.
           Установка только на отдельный чистый тестовый профиль Android.
           НЕ обновляйте установленную ГлюкоПапу и НЕ удаляйте рабочие приложения или данные ради установки.
           Комплект временно подписан для технического тестирования; не совместим как обновление с ранее подписанными APK.
@@ -113,7 +113,8 @@ jobs:
           Сохранение продукта в каталоге не заменяет начатую порцию. При открытии состава она становится первой строкой, выбранное время сохраняется.
           При возврате к фильтру «Только инъекции» журнал перечитывается, а повторное редактирование состава не сбрасывает выбранное время.
           Открытый текущий день журнала переключается после полуночи; выбранный архивный день остаётся на месте. «О данных» отдельно объясняет границы журнала и CGM.
-          «Узнать код версии xDrip» читает только метаданные установленного APK. Эта кнопка не включает доступ к источнику и не запрашивает показания.
+          «Узнать код версии xDrip» показывает числовой код и полную версию установленного APK. Эта кнопка не включает доступ к источнику и не запрашивает показания.
+          Настраиваемая диагностическая сборка также сверяет полное имя выпуска до запроса; этот комплект не настроен на источник.
           Чтение реального xDrip на телефоне не проверено; тестового провайдера в комплекте нет.
           Для отдельно настроенного источника технический предпросмотр скрывается при открытии шторки Android и не запускается повторно сам.
           Установщик модулей, импорт резервных копий и лечебные расчёты в этом профиле не включены.
