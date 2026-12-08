@@ -9,7 +9,38 @@ rotation=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rotation)
 e,u=rotation.e,rotation.u
 
-def main(folder):
+def plan_rotation(adb, role, pkg):
+    e.tap(role,"План еды")
+    e.expect(role,"План пуст.")
+    e.tap(role,"Добавить в план")
+    e.enter(role,"Название в плане","FixtureRotatePlan")
+    e.enter(role,"Количество в плане","6")
+    e.tap(role,"Единица плана")
+    choice=u.node(pkg,"Миллилитры",True)
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",choice.get("bounds","")))
+    if not (x1<x2 and y1<y2):raise AssertionError("No usable plan unit option")
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    pid=adb("shell","pidof",pkg)
+    if not pid.isdecimal():raise AssertionError("Expected one M02 process")
+    for direction in (1,0):
+        adb("shell","cmd","window","user-rotation","lock",str(direction))
+        rotation.await_rotation(direction)
+        if adb("shell","pidof",pkg)!=pid:raise AssertionError("Plan editor process changed")
+    for field,value in (("Название в плане","FixtureRotatePlan"),("Количество в плане","6")):
+        if u.node(pkg,field).get("text")!=value:raise AssertionError("Plan field reset: "+field)
+    e.expect(role,"Миллилитры")
+    u.node(pkg,"Сохранить в план",True)
+    e.tap(role,"Отмена")
+    e.expect(role,"План пуст.")
+    adb("shell","am","force-stop",pkg)
+    u.launch(e.ACTS[role])
+    e.tap(role,"План еды")
+    e.expect(role,"План пуст.")
+    e.journal("Нет записей за этот день.")
+    print("PASS two rotations keep unsaved meal plan fields; cancel and restart leave plan and journal empty",flush=True)
+
+
+def main(folder, plan=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 only")
@@ -29,6 +60,9 @@ def main(folder):
             e.tap("core",label)
         role="m02";pkg=e.PKGS[role]
         u.launch(e.ACTS[role]);e.expect(role,"Подтверждение проходит в CORE.")
+        if plan:
+            plan_rotation(adb,role,pkg)
+            return
         e.enter(role,"Поле названия","FixtureRotatePlate")
         e.enter(role,"Поле количества","6")
         e.tap(role,"Выбор единицы или типа")
@@ -57,4 +91,6 @@ def main(folder):
         adb("shell","rm","-f",u.DUMP,check=False)
         for pkg in reversed(installed):adb("uninstall",pkg,check=False)
 
-if __name__=="__main__":main(pathlib.Path(sys.argv[1]))
+if __name__=="__main__":
+    if sys.argv[2:] not in ([],["--plan"]):raise SystemExit("Invalid test mode")
+    main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--plan"])

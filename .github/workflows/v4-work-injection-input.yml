@@ -1,4 +1,4 @@
-name: V4 Lite M03 form retention before submission
+name: V4 Lite form retention before submission
 on:
   push:
     branches: [integration/v4-lite]
@@ -47,16 +47,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 rotation retains prior link without a write
+      - name: Android 16 selected form rotation without a write
         env:
           ROTATE_M02: "${{ startsWith(github.event.head_commit.message, 'ci: retain unfinished M02') }}"
+          ROTATE_PLAN: "${{ startsWith(github.event.head_commit.message, 'ci: retain unfinished M02 plan') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'probe=m03-meal-link-rotation-probe.py; if [[ "$ROTATE_M02" == true ]]; then probe=m02-rotation-probe.py; fi; python3 "tests/work-apk/$probe" artifacts 2>&1 | tee artifacts/m03-meal-link-rotation.txt'
+          script: bash -o pipefail -c 'probe=m03-meal-link-rotation-probe.py; if [[ "$ROTATE_M02" == true ]]; then probe=m02-rotation-probe.py; fi; args=(); if [[ "$ROTATE_PLAN" == true ]]; then args+=(--plan); fi; python3 "tests/work-apk/$probe" artifacts "${args[@]}" 2>&1 | tee artifacts/m03-meal-link-rotation.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
