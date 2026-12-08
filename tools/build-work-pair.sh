@@ -181,7 +181,7 @@ JAVA
     trial_sources=(core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java
       core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrection{Migration,Preview,Writer,Projection,JournalProjection}.java
       core/working/correction/org/glukopapa/v4/lite/working/WorkingV2DetailActivity.java
-      core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrectionArchive.java
+      core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrectionExport.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkFunctionalExportActivity.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkMealLinkPickerActivity.java
       "$t/WorkCoreV2DetailsActivity.java")

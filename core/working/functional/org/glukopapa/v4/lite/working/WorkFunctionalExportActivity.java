@@ -212,7 +212,7 @@ public final class WorkFunctionalExportActivity extends Activity {
             byte[] bytes=null;
             try(var db=snapshotSource(ticket)){
                 var exact=scope(db,ticket);
-                bytes=new WorkingCorrectionArchive(this).create(db,exact.profile(),phrase);
+                bytes=new WorkingCorrectionExport(this).create(db,exact.profile(),phrase);
                 if(!exact.equals(scope(db,ticket)))throw new IOException("Journal changed");
                 final var result=new Prepared(ticket,SystemClock.elapsedRealtime(),exact,bytes);
                 runOnUiThread(()->chooseDestination(result));
