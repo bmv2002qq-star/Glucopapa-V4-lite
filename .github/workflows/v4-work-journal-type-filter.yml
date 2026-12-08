@@ -1,7 +1,7 @@
 name: V4 Lite journal event type filter
 on:
   push:
-    branches: [work/dot-v4-work-journal-type-filter]
+    branches: [integration/v4-lite, work/dot-v4-work-journal-type-filter]
     paths:
       - 'contracts/working/**'
       - 'modules/m03/working/**'
@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   diagnostic:
+    if: github.ref != 'refs/heads/integration/v4-lite' || startsWith(github.event.head_commit.message, 'ci: check journal amendment compatibility')
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     steps:
