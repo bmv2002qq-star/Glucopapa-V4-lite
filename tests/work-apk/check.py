@@ -24,7 +24,7 @@ def cmd(tool, *args):
     return completed.stdout
 
 
-def check(apk, comp, expected, tools):
+def check(apk, comp, expected, tools, *, functional_bound_qa=False):
     if not SHA.fullmatch(expected):
         raise ValueError("expected a pinned SHA-256 certificate")
     if not apk.is_file() or apk.stat().st_size > 256 * 1024 * 1024:
@@ -43,9 +43,16 @@ def check(apk, comp, expected, tools):
         raise ValueError("test or demo manifest marker")
     if not re.search(r"allowBackup\([^)]*\)=false\s*$", manifest, re.M):
         raise ValueError("WORK backup must use app-controlled export")
+    if functional_bound_qa:
+        test_flag = re.findall(r"testOnly\([^)]*\)=([^\n]+)", manifest)
+        if (comp != "core" or [x.strip() for x in test_flag] != ["true"]
+                or "org.glukopapa.v4.lite.functionalLedgerV2" not in manifest
+                or "org.glukopapa.v4.lite.core.attempts" not in manifest
+                or "WorkBackupActivity" in manifest or "WorkCoreV2FilesActivity" in manifest):
+            raise ValueError("Functional bound QA must be testOnly CORE without restoration")
     for flag in ("debuggable", "testOnly", "grantUriPermissions"):
         for found in re.findall(rf"{flag}\([^)]*\)=([^\n]+)", manifest):
-            if found.strip() != "false":
+            if found.strip() != "false" and not (functional_bound_qa and flag == "testOnly"):
                 raise ValueError("unsafe manifest flag: " + flag)
     with zipfile.ZipFile(apk, "r") as z:
         infos = z.infolist()
@@ -86,9 +93,10 @@ def main():
     a.add_argument("apk", type=pathlib.Path)
     a.add_argument("--signer", required=True)
     a.add_argument("--build-tools", type=pathlib.Path, required=True)
+    a.add_argument("--functional-bound-qa",action="store_true",help="Require isolated testOnly CORE")
     args = a.parse_args()
     try:
-        print(f"PASS {args.component} sha256={check(args.apk, args.component, args.signer, args.build_tools)}")
+        print(f"PASS {args.component} sha256={check(args.apk, args.component, args.signer, args.build_tools,functional_bound_qa=args.functional_bound_qa)}")
     except (ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         print(f"REJECTED: {exc}", file=sys.stderr)
         return 1

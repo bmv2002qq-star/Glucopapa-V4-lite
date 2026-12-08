@@ -100,7 +100,9 @@ package_apk() {
 }
 sign_and_verify() {
   "$tools/apksigner" sign --ks "$2" --ks-key-alias "$3" --ks-pass "env:$4" --out "$t/$1.apk" "$t/$1-aligned.apk"
-  python3 tests/work-apk/check.py "$1" "$t/$1.apk" --signer "$5" --build-tools "$tools"
+  local qa_gate=()
+  if [[ "$functional_bound_qa" == true && "$1" == core ]]; then qa_gate+=(--functional-bound-qa); fi
+  python3 tests/work-apk/check.py "$1" "$t/$1.apk" --signer "$5" --build-tools "$tools" "${qa_gate[@]}"
 }
 files=()
 if [[ "$component" != m01 ]]; then

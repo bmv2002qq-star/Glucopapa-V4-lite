@@ -1,4 +1,4 @@
-name: V4 Lite QA V1 SAF bound restore
+name: V4 Lite isolated CORE bound attempt proofs
 on:
   workflow_dispatch:
     inputs:
@@ -55,7 +55,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 real SAF restore and selected bound attempt
+      - name: Android 16 selected bound attempt proof
         uses: reactivecircus/android-emulator-runner@v2
         env:
           V4_QA_ROLE: ${{ inputs.role || 'm02' }}
