@@ -2,6 +2,10 @@ package org.glukopapa.v4.lite.m01;
 
 import android.app.Activity;
 import android.app.DatePickerDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -59,6 +63,14 @@ public abstract class WorkingJournalActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LocalDate day;
     private ZoneId zone;
+    private LocalDate observedToday;
+    private final BroadcastReceiver localDayReceiver=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            if(visible && Intent.ACTION_DATE_CHANGED.equals(intent.getAction()) && refreshCalendar(Instant.now())){
+                forgetReturn();load(false);
+            }
+        }
+    };
     private static final int VISIBLE_LIMIT=120;
     private static final int RETURN_PAGE_LIMIT=4;
     // Memory only: never restore page tokens, cached views or row IDs after recreation.
@@ -99,15 +111,17 @@ public abstract class WorkingJournalActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         day=initialDay();
+        zone=displayZone();observedToday=LocalDate.now(zone);
         if(state!=null) {
             try { day=LocalDate.parse(state.getString("day",day.toString())); }
             catch(java.time.DateTimeException ignored) { day=initialDay(); }
+            try { observedToday=LocalDate.parse(state.getString("journal-observed-day",observedToday.toString())); }
+            catch(java.time.DateTimeException ignored) { observedToday=LocalDate.now(zone); }
             try { filter=TypeFilter.valueOf(state.getString("journal-filter","ALL")); }
             catch(IllegalArgumentException ignored) { filter=TypeFilter.ALL; }
             var window=state.getInt("journal-period",1);
             if(window==7 || window==30)period=window;
         }
-        zone=displayZone();
         var layout=new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
@@ -166,17 +180,18 @@ public abstract class WorkingJournalActivity extends Activity {
         var b=new Button(this); b.setText(title); b.setOnClickListener(v->action.run()); parent.addView(b); return b;
     }
 
-    private boolean refreshZone(Instant now) {
+    private boolean refreshCalendar(Instant now) {
         ZoneId current=displayZone();
-        if(zone.equals(current))return false;
-        day=JournalLocalDay.onZoneChange(day,zone,current,now);
-        zone=current;
+        LocalDate today=now.atZone(current).toLocalDate();
+        if(zone.equals(current) && observedToday.equals(today))return false;
+        day=JournalLocalDay.onCalendarChange(day,observedToday,today);
+        zone=current;observedToday=today;
         return true;
     }
     private void stepDay(int offset) {
         if(!visible)return;
         forgetReturn();
-        boolean changed=refreshZone(Instant.now());
+        boolean changed=refreshCalendar(Instant.now());
         var requested=day.plusDays(offset);
         if(!requested.isAfter(LocalDate.now(zone))) { day=requested;load(false); }
         else if(changed)load(false);
@@ -184,7 +199,7 @@ public abstract class WorkingJournalActivity extends Activity {
     private void selectDay(LocalDate date) {
         if(!visible)return;
         forgetReturn();
-        boolean changed=refreshZone(Instant.now());
+        boolean changed=refreshCalendar(Instant.now());
         if(date.isAfter(LocalDate.now(zone))){
             if(changed)load(false);
             return;
@@ -193,7 +208,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
     private void chooseDay() {
         if(!visible || calendar!=null)return;
-        if(refreshZone(Instant.now()))load(false);
+        if(refreshCalendar(Instant.now()))load(false);
         var dialog=new DatePickerDialog(this,(p,y,m,d)->selectDay(LocalDate.of(y,m+1,d)),
             day.getYear(),day.getMonthValue()-1,day.getDayOfMonth());
         dialog.getDatePicker().setMaxDate(LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()-1);
@@ -233,6 +248,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
     @Override protected final void onStart() {
         super.onStart();visible=true;nutritionFocus.start(hasWindowFocus());
+        registerReceiver(localDayReceiver,new IntentFilter(Intent.ACTION_DATE_CHANGED),Context.RECEIVER_NOT_EXPORTED);
         if(returnAnchor==null)load(false);
     }
     @Override protected final void onResume() {
@@ -260,6 +276,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
     @Override protected final void onStop() {
         visible=false;
+        unregisterReceiver(localDayReceiver);
         if(returnSearching)forgetReturn();
         nutritionFocus.stop();
         if(coverageDialog!=null){var dialog=coverageDialog;coverageDialog=null;dialog.dismiss();}
@@ -267,13 +284,13 @@ public abstract class WorkingJournalActivity extends Activity {
         generation++; busy=false; displayed=null; clearPages(); status.setText("");
         super.onStop();
     }
-    @Override protected final void onSaveInstanceState(Bundle out) { out.putString("day",day.toString());out.putInt("journal-period",period);out.putString("journal-filter",filter.name()); super.onSaveInstanceState(out); }
+    @Override protected final void onSaveInstanceState(Bundle out) { out.putString("day",day.toString());out.putString("journal-observed-day",observedToday.toString());out.putInt("journal-period",period);out.putString("journal-filter",filter.name()); super.onSaveInstanceState(out); }
     @Override protected final void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
 
     private void load(boolean append) {
         if (!visible) return;
         Instant now=Instant.now();
-        if(refreshZone(now))append=false; // Never use a page token for the old time window.
+        if(refreshCalendar(now))append=false; // Never use a page token for the old time window.
         if(append && (busy || cursor==null))return;
         var current=now.atZone(zone).toLocalDate();
         if(day.isAfter(current)){day=current;append=false;}
@@ -329,7 +346,7 @@ public abstract class WorkingJournalActivity extends Activity {
     private void openExact(View tapped,WorkingJournalClient.Row row) {
         if(!visible || !resumed || busy || !hasWindowFocus() || isFinishing() || tapped.getParent()!=rows)return;
         var paired=displayed;
-        if(paired==null || !paired.equals(pairing()) || refreshZone(Instant.now())){load(false);return;}
+        if(paired==null || !paired.equals(pairing()) || refreshCalendar(Instant.now())){load(false);return;}
         if(WorkingJournalClient.openExactDetail(this,paired.core(),row.id())){
             returnAnchor=new ReturnAnchor(paired,day,zone,period,filter,row.id());
             returnSearching=false;
@@ -347,7 +364,7 @@ public abstract class WorkingJournalActivity extends Activity {
 
     private void resumeReturn(){
         if(!visible || !resumed || !hasWindowFocus() || busy || isFinishing() || returnAnchor==null)return;
-        if(!sameReturnScope(pairing()) || refreshZone(Instant.now())){
+        if(!sameReturnScope(pairing()) || refreshCalendar(Instant.now())){
             forgetReturn();load(false);return;
         }
         if(!returnSearching){
@@ -376,7 +393,7 @@ public abstract class WorkingJournalActivity extends Activity {
         if (coreHome==null || !coreHome.isEnabled() || !visible || !resumed || busy || !hasWindowFocus() || isFinishing()) return;
         var paired=displayed;
         if (paired==null || !WorkingJournalClient.isWorkCore(paired.core()) || !paired.equals(pairing())
-            || refreshZone(Instant.now())) { load(false); return; }
+            || refreshCalendar(Instant.now())) { load(false); return; }
         var window=JournalLocalDay.window(day,period,zone);
         if (!window.start().isBefore(window.end())) { load(false); return; }
         var anchor=lastMatchingTime;

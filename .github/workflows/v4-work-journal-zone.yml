@@ -6,6 +6,7 @@ on:
       - 'modules/m01/working/android/org/glukopapa/v4/lite/m01/JournalLocalDay.java'
       - 'modules/m01/working/android/org/glukopapa/v4/lite/m01/WorkingJournalActivity.java'
       - 'tests/work-apk/journal-zone-probe.py'
+      - 'tests/work-apk/JournalLocalDayRolloverTest.java'
       - '.github/workflows/v4-work-journal-zone.yml'
 
 permissions:
@@ -21,6 +22,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Validate midnight and archived dates
+        run: |
+          classes="$(mktemp -d)"
+          javac --release 17 -d "$classes" modules/m01/working/android/org/glukopapa/v4/lite/m01/JournalLocalDay.java tests/work-apk/JournalLocalDayRolloverTest.java
+          java -cp "$classes" org.glukopapa.v4.lite.m01.JournalLocalDayRolloverTest
       - name: Install Android build tools
         shell: bash
         run: |

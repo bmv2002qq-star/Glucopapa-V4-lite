@@ -8,10 +8,13 @@ final class JournalLocalDay {
     private JournalLocalDay() {}
     record Window(LocalDate first, Instant start, Instant end) {}
 
-    static LocalDate onZoneChange(LocalDate selected, ZoneId previous, ZoneId current, Instant now) {
-        LocalDate today=now.atZone(current).toLocalDate();
-        if(selected.equals(now.atZone(previous).toLocalDate()) || selected.isAfter(today))return today;
+    static LocalDate onCalendarChange(LocalDate selected, LocalDate previousToday, LocalDate today) {
+        if(selected.equals(previousToday) || selected.isAfter(today))return today;
         return selected;
+    }
+
+    static LocalDate onZoneChange(LocalDate selected, ZoneId previous, ZoneId current, Instant now) {
+        return onCalendarChange(selected,now.atZone(previous).toLocalDate(),now.atZone(current).toLocalDate());
     }
 
     static Window window(LocalDate last,int days,ZoneId zone) {
