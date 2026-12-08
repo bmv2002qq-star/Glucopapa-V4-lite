@@ -33,7 +33,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         plan=button(modes,"План еды",()->startActivityForResult(new android.content.Intent(this,MealPlanActivity.class),FROM_PLAN));
         plate=button(modes,"Состав тарелки",this::openPlate);
         appendCatalog=button(box,"Добавить из каталога",this::loadCatalogForPlate);
-        portionPreview=button(box,"БЖУ и калории порции",this::showPortionPreview);
+        portionPreview=button(box,"БЖУ и калории порции",this::showNutritionPreview);
         manual=button(box,"Вернуться к ручному вводу",this::clearMealSelection);
     }
     private Button button(LinearLayout row,String title,Runnable fn) {
@@ -85,8 +85,10 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
             appendCatalog.setEnabled(okay && hasPlate && prepared.items().size()<MAX_PLATE_ROWS);
         }
         if(portionPreview!=null) {
-            portionPreview.setVisibility(selected==null?android.view.View.GONE:android.view.View.VISIBLE);
-            portionPreview.setEnabled(okay && selected!=null);
+            boolean hasNutritionSource=selected!=null || hasPlate;
+            portionPreview.setVisibility(hasNutritionSource?android.view.View.VISIBLE:android.view.View.GONE);
+            portionPreview.setText(hasPlate?"БЖУ и калории всей тарелки":"БЖУ и калории порции");
+            portionPreview.setEnabled(okay && hasNutritionSource);
         }
         if(manual!=null) {
             manual.setVisibility(selected==null && prepared==null?android.view.View.GONE:android.view.View.VISIBLE);
@@ -94,9 +96,24 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
             manual.setEnabled(okay);
         }
     }
-    private void showPortionPreview(){
-        if(!catalogVisible || !inputUnlocked() || selected==null ||
+    private void showNutritionPreview(){
+        if(!catalogVisible || !inputUnlocked() || !hasWindowFocus() ||
                 (catalogDialog!=null && catalogDialog.isShowing()))return;
+        if(prepared!=null){
+            final FactCodec.Nutrients totals;
+            try {totals=prepared.totals();}
+            catch(IllegalArgumentException invalid){
+                setModuleMessage("Не удалось отобразить итог для этого состава.");
+                return;
+            }
+            show(new AlertDialog.Builder(this).setTitle("Пищевая ценность всей тарелки")
+                .setMessage(nutritionLines(totals)+"\n\n"
+                    +"Если значение отсутствует хотя бы у одного продукта, итог по нему не указан. "
+                    +"В журнал ничего не записано.")
+                .setPositiveButton("Закрыть",null).create());
+            return;
+        }
+        if(selected==null)return;
         final FactCodec.MealLine row;
         try {
             row=CatalogPortion.meal(selected,enteredQuantity(),enteredUnit()).items().get(0);
@@ -104,17 +121,19 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
             setModuleMessage("Укажите допустимое количество для порции из каталога.");
             return;
         }
-        var n=row.nutrients();
         var portion=row.portion().stripTrailingZeros().toPlainString().replace('.',',');
         var unit=row.unit()==FactCodec.Unit.G?" г":" мл";
         var lines=row.productId()+" · "+portion+unit+"\n\n"
-            +nutrient("Углеводы",n.carbsG()," г")+"\n"
-            +nutrient("Белки",n.proteinG()," г")+"\n"
-            +nutrient("Жиры",n.fatG()," г")+"\n"
-            +nutrient("Энергия",n.kcal()," ккал")+"\n\n"
+            +nutritionLines(row.nutrients())+"\n\n"
             +"По выбранной версии этикетки. В журнал ничего не записано.";
         show(new AlertDialog.Builder(this).setTitle("Состав указанной порции")
             .setMessage(lines).setPositiveButton("Закрыть",null).create());
+    }
+    private static String nutritionLines(FactCodec.Nutrients n){
+        return nutrient("Углеводы",n.carbsG()," г")+"\n"
+            +nutrient("Белки",n.proteinG()," г")+"\n"
+            +nutrient("Жиры",n.fatG()," г")+"\n"
+            +nutrient("Энергия",n.kcal()," ккал");
     }
     @Override protected FactCodec.Meal mealFrom(String n,BigDecimal q,int unit) {
         return selected==null?super.mealFrom(n,q,unit):CatalogPortion.meal(selected,q,unit);
