@@ -133,6 +133,44 @@ def source_loss(adb, before):
     print("PASS package loss clears preview before a request, and source return requires explicit read", flush=True)
 
 
+def clock_change(adb, before):
+    original = adb("shell","getprop","persist.sys.timezone") or "UTC"
+    auto = adb("shell","settings","get","global","auto_time")
+    started = time.monotonic()
+    epoch = int(adb("shell","date","+%s"))
+    active = wait_resumed(adb, lambda row: row[1].endswith("." + ACTIVITY), "Source screen not active")
+    try:
+        adb("shell","settings","put","global","auto_time","0")
+        for kind in ("timezone","wall clock"):
+            u.click(u.CORE, PREVIEW)
+            read_preview()
+            before += 1
+            if p.traces() != before:
+                raise AssertionError("Explicit preview did not read once")
+            if kind == "timezone":
+                target = "Pacific/Kiritimati" if original != "Pacific/Kiritimati" else "Pacific/Honolulu"
+                adb("shell","cmd","alarm","set-timezone",target)
+                if adb("shell","getprop","persist.sys.timezone") != target:
+                    raise AssertionError("Emulator timezone did not change")
+            else:
+                old = int(adb("shell","date","+%s"))
+                adb("shell","cmd","alarm","set-time",str((old + 65) * 1000))
+                if int(adb("shell","date","+%s")) - old < 60:
+                    raise AssertionError("Emulator clock did not change")
+            u.node(u.CORE,"Время устройства изменилось. Проверьте источник снова.")
+            wait_resumed(adb, lambda row: row == active, "Clock change replaced the active screen")
+            if "123.5" in adb("shell","cat",u.DUMP) or p.traces() != before:
+                raise AssertionError("Clock change kept a prior value or reread the provider")
+        print("PASS timezone and clock changes clear the disposable preview without a reread",flush=True)
+    finally:
+        adb("shell","cmd","alarm","set-time",str((epoch + int(time.monotonic()-started)) * 1000),check=False)
+        adb("shell","cmd","alarm","set-timezone",original,check=False)
+        if auto in ("0","1"):
+            adb("shell","settings","put","global","auto_time",auto,check=False)
+        else:
+            adb("shell","settings","delete","global","auto_time",check=False)
+
+
 def main(out, mode=None):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
@@ -152,6 +190,9 @@ def main(out, mode=None):
         before = p.traces()
         if mode == "--near-expiry":
             near_expiry(adb, before)
+            return
+        if mode == "--clock-change":
+            clock_change(adb, before)
             return
         if mode == "--source-loss":
             source_loss(adb, before)
@@ -188,6 +229,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))

@@ -51,6 +51,16 @@ public final class WorkSourceStatusActivity extends Activity {
             result.setText(versionOnly!=null ? "Пакет xDrip изменился. Уточните код версии снова." : SOURCE_CHANGED);
         }
     };
+    private final BroadcastReceiver clockChange=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            String action=intent.getAction();
+            if(!visible || !observingSource || isFinishing() || isDestroyed()
+                || (!Intent.ACTION_TIME_CHANGED.equals(action) && !Intent.ACTION_TIMEZONE_CHANGED.equals(action))
+                || (current==null && !main.hasCallbacks(expireRecent)))return;
+            forgetResult();
+            result.setText("Время устройства изменилось. Проверьте источник снова.");
+        }
+    };
     private CancellationSignal current;
     private Runnable deadline;
     private final Runnable expireRecent=()->expireRecent();
@@ -108,6 +118,11 @@ public final class WorkSourceStatusActivity extends Activity {
             filter.addDataScheme("package");
             filter.addDataSchemeSpecificPart(XdripDisplayContract.DEFAULT_PACKAGE,PatternMatcher.PATTERN_LITERAL);
             registerReceiver(sourcePackageChange,filter,Context.RECEIVER_NOT_EXPORTED);
+            if(hidesWhenCovered()){
+                var clockFilter=new IntentFilter(Intent.ACTION_TIME_CHANGED);
+                clockFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+                registerReceiver(clockChange,clockFilter,Context.RECEIVER_NOT_EXPORTED);
+            }
             observingSource=true;
         }
     }
@@ -115,6 +130,7 @@ public final class WorkSourceStatusActivity extends Activity {
         if(observingSource){
             observingSource=false;
             unregisterReceiver(sourcePackageChange);
+            if(hidesWhenCovered())unregisterReceiver(clockChange);
         }
         if(WorkLedgerMode.functional())clearVisibleResult();
         super.onPause();
