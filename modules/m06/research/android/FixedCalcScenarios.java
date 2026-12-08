@@ -1,0 +1,48 @@
+package org.glukopapa.v4.lite.research.m06;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.glukopapa.v4.lite.contract.ResultStamp;
+import static org.glukopapa.v4.lite.research.calc.SyntheticInputGate.*;
+import static org.glukopapa.v4.lite.research.calc.SyntheticCalcContract.*;
+import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
+
+final class FixedCalcScenarios {
+    private FixedCalcScenarios(){}
+    enum Scenario { MATCHED, IOB_MISSING, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED }
+    private static final Instant CUT=Instant.parse("2000-01-01T00:00:00Z"),END=CUT.plusSeconds(10);
+    private static final Snapshot STAMP=new Snapshot(Scope.FIXTURE,"qa-m06-android",1,4,2,"c".repeat(64),CUT);
+    private static final List<Pin> PINS=List.of(new Pin(Role.MEAL,"fixture-meal",null,Shape.PREPARED),
+        new Pin(Role.CGM,"fixture-cgm",null,Shape.PREPARED),new Pin(Role.SETTINGS,"fixture-settings",null,Shape.PREPARED),
+        new Pin(Role.COB,"fixture-cob","fixture-cob-control",Shape.RANGE),
+        new Pin(Role.IOB,"fixture-iob","fixture-iob-control",Shape.POINT));
+
+    private static Unit unit(Role role){
+        return switch(role){
+            case MEAL,COB->Unit.CARBOHYDRATE_GRAMS;
+            case CGM->Unit.GLUCOSE_MMOL_L;
+            case IOB->Unit.INSULIN_UNITS;
+            case SETTINGS->Unit.SETTINGS_VERSION;
+        };
+    }
+    static Outcome run(Scenario scenario){
+        // Nothing comes from Android, intents, user preferences, or another module.
+        var input=new ArrayList<TaggedInput>();
+        for(var pin:PINS){
+            var role=pin.role();
+            if(role==Role.IOB && scenario==Scenario.IOB_MISSING)continue;
+            var stamp=role==Role.MEAL&&scenario==Scenario.DIFFERENT_SNAPSHOT
+                ?new Snapshot(Scope.FIXTURE,STAMP.fixtureId(),STAMP.epoch(),STAMP.revision()+1,
+                    STAMP.settingsRevision(),STAMP.inputDigest(),STAMP.captured()):STAMP;
+            var unit=role==Role.CGM&&scenario==Scenario.WRONG_UNIT?Unit.GLUCOSE_MG_DL:unit(role);
+            var kind=role==Role.COB?ResultStamp.Model.COB:role==Role.IOB?ResultStamp.Model.IOB:null;
+            // Control metadata only; no provider, measured values, algorithms, or results from M04/M05.
+            var metadata=kind==null?null:new ResultStamp.Metadata(kind,ResultStamp.Scope.TEST,ResultStamp.Status.MODEL_ESTIMATE,
+                stamp.fixtureId(),pin.modelVersion(),stamp.inputDigest(),stamp.revision(),stamp.epoch(),
+                stamp.settingsRevision(),CUT.toString(),END.toString(),pin.evidence());
+            input.add(new TaggedInput(new Input(role,stamp,pin.shape(),State.READY,pin.evidence(),END,metadata),unit));
+        }
+        return SyntheticCalcContract.assess(new Expected(STAMP,scenario==Scenario.EXPIRED?END:CUT,END,PINS),input);
+    }
+}

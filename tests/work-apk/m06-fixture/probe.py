@@ -1,0 +1,43 @@
+"""Exercise the standalone M06 input contract on a clean Android 16 emulator."""
+import importlib.util
+import pathlib
+import sys
+
+spec=importlib.util.spec_from_file_location("boot",pathlib.Path(__file__).resolve().parents[1]/"boot-probe.py")
+u=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(u)
+PKG="org.glukopapa.v4.lite.research.m06"
+ACT=PKG+"/.FixtureCalcActivity"
+
+def main(folder):
+    adb=u.adb
+    if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
+        raise RuntimeError("Disposable Android 16 only")
+    for pkg in (PKG,u.CORE,u.M01,"com.eveningoutpost.dexdrip"):
+        if adb("shell","pm","list","packages",pkg):
+            raise RuntimeError("Refusing existing source, WORK or fixture")
+    adb("shell","input","keyevent","82")
+    if "Success" not in adb("install","-t",str(folder/"m06-fixture.apk")).splitlines():
+        raise AssertionError("Disposable M06 fixture did not install")
+    try:
+        u.launch(ACT)
+        u.node(PKG,"М06 · испытательный стенд")
+        u.node(PKG,"Выберите синтетический сценарий.")
+        u.node(PKG,"Это проверка входов, не расчёт. Не для лечения.")
+        for button,status,reason in (
+            ("Согласованные входы","Входы согласованы только в стенде.","Испытательное ядро не подключено. Числа нет."),
+            ("Нет результата IOB","Недостаточно подтверждённых входов.","Не хватает входа. Нулём не заменяется."),
+            ("Другая единица CGM","Набор отклонён.","Единицы не совпадают. Пересчёт не выполнялся."),
+            ("Другой снимок","Набор отклонён.","Входы относятся к разным снимкам."),
+            ("Истёк срок входов","Снимок устарел.","Срок синтетического сценария истёк."),
+        ):
+            u.click(PKG,button)
+            u.node(PKG,status)
+            u.node(PKG,reason)
+        print("PASS standalone Android 16 M06 renders five isolated fixture scenarios with no numeric result",flush=True)
+    finally:
+        adb("shell","rm","-f",u.DUMP,check=False)
+        adb("uninstall",PKG,check=False)
+
+if __name__=="__main__":
+    main(pathlib.Path(sys.argv[1]))

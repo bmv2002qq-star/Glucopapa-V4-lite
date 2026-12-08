@@ -1,0 +1,63 @@
+package org.glukopapa.v4.lite.research.m06;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract.Outcome;
+import static org.glukopapa.v4.lite.research.m06.FixedCalcScenarios.Scenario;
+
+public final class FixtureCalcActivity extends Activity {
+    private TextView result,reason;
+    @Override protected void onCreate(Bundle state){
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        int pad=Math.round(16*getResources().getDisplayMetrics().density);
+        body.setOnApplyWindowInsetsListener((v,win)->{
+            var bars=win.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            v.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return win;
+        });
+        var title=text(body,"М06 · испытательный стенд");title.setTextSize(23);
+        text(body,"Только вымышленные сценарии. Реальных данных и записи в журнал нет.");
+        text(body,"Это проверка входов, не расчёт. Не для лечения.");
+        result=text(body,"Выберите синтетический сценарий.");result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
+        reason=text(body,"");
+        add(body,"Согласованные входы",Scenario.MATCHED);
+        add(body,"Нет результата IOB",Scenario.IOB_MISSING);
+        add(body,"Другая единица CGM",Scenario.WRONG_UNIT);
+        add(body,"Другой снимок",Scenario.DIFFERENT_SNAPSHOT);
+        add(body,"Истёк срок входов",Scenario.EXPIRED);
+        var scroll=new ScrollView(this);scroll.addView(body);setContentView(scroll);body.requestApplyInsets();
+    }
+    private TextView text(LinearLayout parent,String caption){
+        var text=new TextView(this);text.setText(caption);parent.addView(text);return text;
+    }
+    private void add(LinearLayout parent,String caption,Scenario scenario){
+        var button=new Button(this);button.setText(caption);parent.addView(button);
+        button.setOnClickListener(v->render(FixedCalcScenarios.run(scenario)));
+    }
+    private void render(Outcome outcome){
+        result.setText(switch(outcome.status()){
+            case FIXTURE_INPUTS_MATCH -> "Входы согласованы только в стенде.";
+            case UNKNOWN -> "Недостаточно подтверждённых входов.";
+            case REFUSED -> "Набор отклонён.";
+            case STALE -> "Снимок устарел.";
+        });
+        reason.setText(switch(outcome.reason()){
+            case NO_ENGINE -> "Испытательное ядро не подключено. Числа нет.";
+            case MISSING -> "Не хватает входа. Нулём не заменяется.";
+            case UNIT -> "Единицы не совпадают. Пересчёт не выполнялся.";
+            case SNAPSHOT -> "Входы относятся к разным снимкам.";
+            case EXPIRED -> "Срок синтетического сценария истёк.";
+            case DUPLICATE -> "Роль входа повторяется.";
+            case SCOPE -> "Допустим только синтетический сценарий.";
+            case EVIDENCE -> "Происхождение входа не подтверждено.";
+            case SHAPE -> "Форма результата модели не совпадает.";
+        });
+    }
+}
