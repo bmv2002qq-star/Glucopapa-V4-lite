@@ -1172,3 +1172,5 @@
 
 - WORK-167 exact `3276f7a872ecbf373c74cea2e529cd827a94a7b1`, clean Android 16 kit run 47968105396. Includes verified WORK-164, excludes later WORK-168. Existing package-only smoke; no wider checks.
 - WORK-168 `32d3bec4b745be23d632c80b98a3aa529c4074ab`, tree `24c3f55da2645d73e7d0ca33873382ad7fb59f68`: technical xDrip status and single-value preview expire at the earlier of existing source freshness and 20-second display cap; recheck at UI handoff with wall and elapsed time. No new read, identity relaxation, history or treatment. Twelve deterministic Java17 cases and ordinary/functional Android SDK build PASS. Focused Android-only boundary workflow `e4c1e4f53b4f2353b7f5f6903384e6ef042d3743`; near-expiry simulator only. Formal 31/80.
+
+- WORK-167 exact `3276f7a872ecbf373c74cea2e529cd827a94a7b1`, run 47968105396 / job 147146919274 / evidence 16125509525 PASS. Artifact 16125644141 (293766 bytes) verified against exact built APKs and delivered. Clean test Android 16 only, no upgrade, no physical xDrip/dose/release. WORK-168 boundary CI 47968368939/job 147147823555 in progress and not in delivered package. Formal 31/80.
