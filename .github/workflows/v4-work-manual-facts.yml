@@ -1,16 +1,8 @@
-name: V4 Lite WORK manual recording
+name: V4 Lite ordinary meal and injection receipt
 on:
   push:
-    branches: [work/dot-v4-work-manual-facts]
+    branches: [integration/v4-lite]
     paths:
-      - 'core/working/**'
-      - 'modules/m01/working/**'
-      - 'modules/m02/working/**'
-      - 'modules/m03/working/**'
-      - 'contracts/working/**'
-      - 'tests/work-apk/**'
-      - 'tools/build-work-pair.sh'
-      - 'tools/build-work-entry.sh'
       - '.github/workflows/v4-work-manual-facts.yml'
 
 permissions:
