@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../../.."
 case "${2:-pair}" in
   pair) modes=(trusted foreign); manifest=AndroidManifest.xml ;;
   --permission-only) modes=(trusted); manifest=PermissionManifest.xml ;;
-  --functional-preview|--near-expiry|--metadata-only|--no-display-row) modes=(trusted); manifest=AndroidManifest.xml ;;
+  --functional-preview|--near-expiry|--metadata-only|--no-display-row|--legacy-history) modes=(trusted); manifest=AndroidManifest.xml ;;
   *) echo "Expected --permission-only, --functional-preview, --near-expiry, --metadata-only --no-display-row or no option" >&2; exit 2 ;;
 esac
 mkdir -p "$1"; out="$(realpath "$1")"
@@ -22,6 +22,14 @@ if [[ "${2:-}" == --no-display-row ]]; then
   sed '/        var row=new MatrixCursor/,/        return row;/c\        return null;' "$provider" >"$tmp/DisplayProvider.java"
   grep -q 'Log.i("GP4_SIM_READ"' "$tmp/DisplayProvider.java"
   ! grep -q 'var row=new MatrixCursor' "$tmp/DisplayProvider.java"
+  provider="$tmp/DisplayProvider.java"
+fi
+if [[ "${2:-}" == --legacy-history ]]; then
+  # Share a fixed synthetic timestamp across the native fixture and loopback response.
+  stamp="$(date +%s%3N)"
+  printf '%s\n' "$stamp" > "$out/v2-history-anchor-ms.txt"
+  sed "s/System.currentTimeMillis()-1000L/${stamp}L/" "$provider" > "$tmp/DisplayProvider.java"
+  grep -q "${stamp}L" "$tmp/DisplayProvider.java"
   provider="$tmp/DisplayProvider.java"
 fi
 if [[ "${2:-}" == --near-expiry ]]; then
@@ -60,7 +68,11 @@ if [[ ${#modes[@]} == 2 ]]; then
     --out "$out/sim-other-name.apk" "$tmp/other-name-aligned.apk"
   [[ "$pin" == "$(cert "$out/sim-other-name.apk")" ]]
 fi
-if [[ "${2:-}" == --functional-preview || "${2:-}" == --near-expiry ]]; then
+if [[ "${2:-}" == --legacy-history ]]; then
+  checksum="$(sha256sum "$out/sim-trusted.apk" | cut -d ' ' -f1)"
+  WORK_XDRIP_APK_SHA256="$checksum" WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 WORK_XDRIP_VERSION_NAME=0.1-sim \
+    bash tests/work-apk/build-entry-probe.sh "$out" functional
+elif [[ "${2:-}" == --functional-preview || "${2:-}" == --near-expiry ]]; then
   WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 WORK_XDRIP_VERSION_NAME=0.1-sim bash tests/work-apk/build-entry-probe.sh "$out" functional
 else
   WORK_XDRIP_SIGNER_SHA256="$pin" WORK_XDRIP_VERSION_CODE=1 WORK_XDRIP_VERSION_NAME=0.1-sim bash tests/work-apk/build-probe.sh "$out"

@@ -284,6 +284,45 @@ def check_legacy_sgv(adb):
             thread.join(timeout=5)
 
 
+def check_legacy_history(adb,out):
+    import http.server
+    import json
+    import threading
+    anchor=int((out/"v2-history-anchor-ms.txt").read_text())
+    mode={"kind":"match"}
+    paths=[]
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_GET(self):
+            paths.append(self.path)
+            if self.path!="/sgv.json?count=288":
+                self.send_error(404);return
+            earlier={"date":anchor-60_000,"sgv":121}
+            ref={"date":anchor,"sgv":124 if mode["kind"]=="mismatch" else 123}
+            other={"date":anchor-60_000,"sgv":122} if mode["kind"]=="conflict" else earlier
+            body=json.dumps([ref,earlier,other]).encode("ascii")
+            self.send_response(200);self.send_header("Content-Length",str(len(body)))
+            self.end_headers();self.wfile.write(body)
+    u.click(u.CORE,"Создать локальный профиль")
+    u.click(u.CORE,"Состояние источника xDrip")
+    with http.server.ThreadingHTTPServer(("127.0.0.1",17580),Handler) as server:
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        adb("reverse","tcp:17580","tcp:17580")
+        try:
+            for kind,status in (
+                ("match","История совпала с опорой: 1. Источник истории не подтверждён, журнал не изменён."),
+                ("mismatch","История не совпала с опорным показанием. Записи не приняты."),
+                ("conflict","В истории разные значения с одинаковым временем. Записи не приняты."),
+            ):
+                mode["kind"]=kind
+                u.click(u.CORE,"Проверить историю xDrip (V2)");u.node(u.CORE,status)
+            if paths!=["/sgv.json?count=288"]*3: raise AssertionError("Unexpected retrospective transport")
+            print("PASS native V4 history inspection: exact APK anchor, count=288, unverified duplicate collapse, mismatches and conflicts",flush=True)
+        finally:
+            adb("reverse","--remove","tcp:17580",check=False)
+            server.shutdown();thread.join(timeout=5)
+
+
 def check_owner_notes(adb):
     label="УК, г/ЕД"
     u.click(u.CORE,"Создать локальный профиль")
@@ -389,6 +428,9 @@ def main(out, mode=None):
         if mode in ("--module-picker","--module-update"):
             readonly_module_picker(adb,out,update=mode=="--module-update")
             return
+        if mode == "--legacy-history":
+            check_legacy_history(adb,out)
+            return
         if mode == "--legacy-sgv":
             check_legacy_sgv(adb)
             return
@@ -444,6 +486,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--legacy-sgv"], ["--module-picker"], ["--module-update"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--legacy-sgv"], ["--legacy-history"], ["--module-picker"], ["--module-update"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))

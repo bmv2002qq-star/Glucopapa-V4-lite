@@ -34,6 +34,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.glukopapa.v4.lite.cgm.CgmIntake;
 import org.glukopapa.v4.lite.cgm.XdripHttpReader;
+import org.glukopapa.v4.lite.cgm.XdripSgvAdapter;
 import org.glukopapa.v4.lite.source.AndroidDisplayStatus;
 import org.glukopapa.v4.lite.source.DisplaySourceStatus;
 import org.glukopapa.v4.lite.source.XdripDisplayContract;
@@ -77,6 +78,7 @@ public final class WorkSourceStatusActivity extends Activity {
     private Button versionOnly;
     private Button legacy;
     private Button legacyAuto;
+    private Button legacyHistory;
     private boolean legacyPolling;
     private record LegacySeen(Instant measured,java.math.BigDecimal mgDl){}
     private LegacySeen lastLegacy;
@@ -186,6 +188,10 @@ public final class WorkSourceStatusActivity extends Activity {
             legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
             legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
             legacyAuto.setOnClickListener(v->toggleLegacy());panel.addView(legacyAuto);
+            if(canPreview && !WorkXdripPin.APK_SHA.isEmpty()){
+                legacyHistory=new Button(this);legacyHistory.setText("Проверить историю xDrip (V2)");
+                legacyHistory.setOnClickListener(v->beginHistory());panel.addView(legacyHistory);
+            }
         }
         result=new TextView(this);result.setText(INITIAL);
         result.setSaveEnabled(false);
@@ -362,6 +368,53 @@ public final class WorkSourceStatusActivity extends Activity {
         }
     }
 
+    private void beginHistory(){
+        if(legacyHistory==null || legacyPolling || !visible || !hasWindowFocus() || current!=null
+                || WorkXdripPin.APK_SHA.isEmpty() || !WorkLedgerMode.canStart(this)
+                || !new WorkingOwnerState(this).ready() || isFinishing() || isDestroyed())return;
+        main.removeCallbacks(expireRecent);
+        var signal=new CancellationSignal();current=signal;setButtons(false);
+        result.setText("Сверяю опорное показание для истории…");
+        deadline=()->{if(current==signal){cancel(signal);result.setText("Проверка истории не завершилась вовремя.");}};
+        main.postDelayed(deadline,9_000);
+        try{
+            worker.execute(()->{
+                String status;
+                try{
+                    var clock=Clock.systemUTC();var intake=new CgmIntake(Duration.ZERO);
+                    var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
+                        WorkXdripPin.SHA,WorkXdripPin.VERSION,WorkXdripPin.VERSION_NAME);
+                    var anchor=AndroidDisplayStatus.preview(getApplicationContext(),signal,"local-owner",pin,
+                        WorkXdripPin.APK_SHA,clock,SOURCE_MAX_AGE,intake);
+                    signal.throwIfCanceled();
+                    if(anchor.displayMgDl()==null)status="Опорное показание xDrip недоступно. История не запрашивалась.";
+                    else{
+                        var reference=new XdripSgvAdapter.HistoryAnchor(anchor.status().measuredAt(),clock.instant(),anchor.displayMgDl());
+                        var reviewed=XdripHttpReader.readHistoryV2("local-owner",reference,clock,intake);
+                        status=switch(reviewed.state()){
+                            case NEEDS_ANCHOR -> "Опорное показание устарело. История не принята.";
+                            case EMPTY -> "Веб-служба не вернула историю.";
+                            case INVALID -> "Формат или время записей истории не прошли проверку.";
+                            case ANCHOR_MISMATCH -> "История не совпала с опорным показанием. Записи не приняты.";
+                            case CONFLICT -> "В истории разные значения с одинаковым временем. Записи не приняты.";
+                            case MATCHED_UNVERIFIED -> "История совпала с опорой: "+reviewed.readings().size()
+                                +". Источник истории не подтверждён, журнал не изменён.";
+                        };
+                    }
+                }catch(IOException|RuntimeException failed){status="История недоступна, журнал не изменён.";}
+                String shown=status;
+                main.post(()->{
+                    if(current!=signal || !visible || isFinishing() || isDestroyed())return;
+                    finish(signal);
+                    if(!hasWindowFocus() || !new WorkingOwnerState(this).ready())return;
+                    result.setText(shown);main.postDelayed(expireRecent,RECENT_STATUS_MS);
+                });
+            });
+        }catch(RejectedExecutionException busy){
+            finish(signal);result.setText("Предыдущий запрос ещё завершается.");
+        }
+    }
+
     private void begin(boolean show){
         if(!visible || current!=null || (hidesWhenCovered() && !hasWindowFocus())
             || (show && (!WorkLedgerMode.functional() || !WorkLedgerMode.canStart(this))))return;
@@ -428,6 +481,7 @@ public final class WorkSourceStatusActivity extends Activity {
         check.setEnabled(enabled&&!legacyPolling);
         if(preview!=null)preview.setEnabled(enabled&&!legacyPolling);
         if(legacy!=null)legacy.setEnabled(enabled&&!legacyPolling);
+        if(legacyHistory!=null)legacyHistory.setEnabled(enabled&&!legacyPolling);
         if(versionOnly!=null)versionOnly.setEnabled(enabled&&!legacyPolling);
     }
     private void cancel(CancellationSignal signal){
