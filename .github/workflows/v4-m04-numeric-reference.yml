@@ -1,0 +1,23 @@
+name: V4 Lite isolated numerical COB
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - 'modules/m04/research/numeric/**'
+      - 'tests/m04-gamma-reference/vectors.csv'
+      - 'tests/m04-loopkit-reference/vectors.csv'
+      - '.github/workflows/v4-m04-numeric-reference.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Exercise both numerical models and fixture admission
+        run: bash modules/m04/research/numeric/run.sh
