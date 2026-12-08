@@ -67,7 +67,8 @@ public abstract class WorkingJournalActivity extends Activity {
     private final BroadcastReceiver localDayReceiver=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             String action=intent.getAction();
-            if(visible && (Intent.ACTION_DATE_CHANGED.equals(action) || Intent.ACTION_TIME_CHANGED.equals(action))
+            if(visible && (Intent.ACTION_DATE_CHANGED.equals(action) || Intent.ACTION_TIME_CHANGED.equals(action)
+                    || Intent.ACTION_TIMEZONE_CHANGED.equals(action))
                     && refreshCalendar(Instant.now())){
                 forgetReturn();load(false);
             }
@@ -252,6 +253,7 @@ public abstract class WorkingJournalActivity extends Activity {
         super.onStart();visible=true;nutritionFocus.start(hasWindowFocus());
         var dates=new IntentFilter(Intent.ACTION_DATE_CHANGED);
         dates.addAction(Intent.ACTION_TIME_CHANGED);
+        dates.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(localDayReceiver,dates,Context.RECEIVER_NOT_EXPORTED);
         if(returnAnchor==null)load(false);
     }

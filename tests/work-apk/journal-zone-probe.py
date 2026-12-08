@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A real timezone change in a disposable Android 16, no seeded journal."""
-from datetime import datetime
+from datetime import datetime, timedelta
 import importlib.util
 import pathlib
 import sys
@@ -38,13 +38,28 @@ def main(folder):
         u.launch(u.M01_ACTIVITY)
         u.node(u.M01, "Журнал · " + str(first))
         u.node(u.M01, "Нет записей за этот день.")
+        u.click(u.M01, "Только инъекции")
+        u.node(u.M01, "Нет записей выбранного типа.")
+        pid = adb("shell", "pidof", u.M01)
+        if not pid.isdecimal():
+            raise AssertionError("Expected one foreground journal process")
         second = change_zone("Pacific/Kiritimati")
         if second <= first:
             raise AssertionError("Fixture zones did not cross a local date")
-        u.click(u.M01, "Обновить")
         u.node(u.M01, "Журнал · " + str(second))
-        u.node(u.M01, "Нет записей за этот день.")
-        print("PASS M01 refreshed the visible date after Android changed timezone, without relaunch", flush=True)
+        u.node(u.M01, "Нет записей выбранного типа.")
+        if u.node(u.M01, "Только инъекции").get("enabled") != "false":
+            raise AssertionError("Zone change reset the filter")
+        for offset in (1, 2, 3):
+            u.click(u.M01, "Предыдущий день")
+            archived = second - timedelta(days=offset)
+            u.node(u.M01, "Журнал · " + str(archived))
+        change_zone("Pacific/Honolulu")
+        u.node(u.M01, "Журнал · " + str(archived))
+        u.node(u.M01, "Нет записей выбранного типа.")
+        if adb("shell", "pidof", u.M01) != pid:
+            raise AssertionError("Journal process restarted")
+        print("PASS focused journal follows the Android timezone broadcast without manual reload and keeps the archived date and filter", flush=True)
     finally:
         adb("shell", "cmd", "alarm", "set-timezone", initial, check=False)
         adb("shell", "rm", "-f", u.DUMP, check=False)
