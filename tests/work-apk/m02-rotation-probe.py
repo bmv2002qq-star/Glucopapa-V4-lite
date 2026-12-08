@@ -86,13 +86,14 @@ def catalog_append_time(adb, role, pkg):
     e.tap(role,"Сохранить продукт")
     e.expect(role,product)
     e.enter(role,"Поле количества","6")
-    e.tap(role,"Состав тарелки")
-    e.tap(role,"Внести состав")
-    e.expect(role,"Состав тарелки: 1")
     e.tap(role,"Сейчас")
     rotation.await_rotation(0)
     stamp=re.search(r'\stext="(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2})"',adb("shell","cat",u.DUMP))
-    if not stamp:raise AssertionError("Missing time before catalog append")
+    if not stamp:raise AssertionError("Missing time before forming a catalog plate")
+    e.tap(role,"Состав тарелки")
+    e.tap(role,"Внести состав")
+    e.expect(role,"Состав тарелки: 1")
+    e.expect(role,stamp.group(1))
     e.tap(role,"Добавить из каталога")
     choice=u.node(pkg,product+" · "+source,True)
     x1,y1,x2,y2=map(int,re.findall(r"\d+",choice.get("bounds","")))
@@ -107,7 +108,7 @@ def catalog_append_time(adb, role, pkg):
         e.expect(role,f"{product} · {amount} г · из каталога")
     e.tap(role,"Отмена")
     e.journal("Нет записей за этот день.")
-    print("PASS appending a catalog portion preserves the selected meal time and writes no fact",flush=True)
+    print("PASS forming a catalog plate and appending preserve the same selected time and write no fact",flush=True)
 
 
 def main(folder, plan=False, composition=False, append_time=False):
