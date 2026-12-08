@@ -4,6 +4,7 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'tests/work-apk/journal-m01-detail-link-probe.py'
+      - 'core/working/functional/org/glukopapa/v4/lite/working/WorkJournalLinkActivity.java'
       - 'core/working/app/org/glukopapa/v4/lite/working/WorkJournalDetailsActivity.java'
       - '.github/workflows/v4-work-journal-detail.yml'
 

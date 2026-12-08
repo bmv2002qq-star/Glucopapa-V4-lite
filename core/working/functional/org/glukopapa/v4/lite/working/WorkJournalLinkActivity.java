@@ -10,7 +10,7 @@ import java.util.Set;
 public final class WorkJournalLinkActivity extends Activity {
     static final String ACTION="org.glukopapa.v4.lite.core.OPEN_EXACT_JOURNAL";
     private static final String M01=WorkingOwnerState.M01;
-    private static final ComponentName CALLER=new ComponentName(M01,"org.glukopapa.v4.lite.m01.WorkingJournalActivity");
+    private static final ComponentName CALLER=new ComponentName(M01,"org.glukopapa.v4.lite.m01.WorkJournalActivity");
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         setResult(RESULT_CANCELED);
