@@ -8,14 +8,17 @@ spec = importlib.util.spec_from_file_location("linked", pathlib.Path(__file__).w
 link = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(link)
 e, u = link.e, link.u
-def open_numbered_meal():
+def open_numbered_meal(expect_amended=False):
     e.journal("Показано записей: 2")
     nodes=ElementTree.fromstring(u.adb("shell", "cat", u.DUMP))
-    actions=[n.get("content-desc","") for n in nodes.iter("node")
-             if n.get("package")==u.M01 and n.get("content-desc","").startswith("Открыть в CORE · №")
-             and n.get("content-desc","").endswith(" · Еда")]
-    if len(actions)!=1:raise AssertionError("No unique numbered meal in M01")
-    e.tap("m01",actions[0])
+    rows=[n for n in nodes.iter("node")
+          if n.get("package")==u.M01 and n.get("content-desc","").startswith("Открыть в CORE · №")]
+    meals=[n for n in rows if n.get("content-desc","").endswith(" · Еда")]
+    shots=[n for n in rows if n.get("content-desc","").endswith(" · Инъекция")]
+    if len(meals)!=1 or len(shots)!=1:raise AssertionError("Expected two numbered rows")
+    if (" · Исправлено · " in meals[0].get("text",""))!=expect_amended or " · Исправлено · " in shots[0].get("text",""):
+        raise AssertionError("Amendment indicator did not match the exact meal and unchanged injection")
+    e.tap("m01",meals[0].get("content-desc",""))
 
 def main(out, from_m01=False):
     adb = u.adb
@@ -78,7 +81,7 @@ def main(out, from_m01=False):
         if from_m01:
             adb("shell","input","keyevent","KEYCODE_BACK")
             e.expect("m01","Показано записей: 2")
-            open_numbered_meal()
+            open_numbered_meal(expect_amended=True)
             e.expect("core","Код записи еды: "+code)
             e.expect("core","Исходная порция: 7 г")
             e.expect("core","Записанная порция: 5 г")
@@ -86,7 +89,7 @@ def main(out, from_m01=False):
                 raise AssertionError("An amended record offered a second exact correction")
             e.tap("core","Закрыть")
             e.receipt("m02")
-            print("PASS M01 opens read-only first; explicit CORE review preserves the exact ID and original receipt",flush=True)
+            print("PASS only the amended meal is marked in M01; original receipt and exact ID preserved",flush=True)
         adb("shell","am","force-stop",u.CORE)
         u.launch(u.CORE_ACTIVITY)
         e.tap("core","Подробности записей")

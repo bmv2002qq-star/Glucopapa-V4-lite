@@ -9,6 +9,7 @@ import android.os.Bundle;
 /** call-only adapter; registered explicitly by the selected build. */
 public abstract class WorkingJournalContentPort extends ContentProvider {
     abstract WorkingJournalPort journal();
+    boolean publishesAmendments(){return false;}
     @Override public final Bundle call(String method, String arg, Bundle extras) {
         var result = new Bundle();
         boolean withNutrition="readPageWithNutrition.v1".equals(method);
@@ -42,13 +43,16 @@ public abstract class WorkingJournalContentPort extends ContentProvider {
         if (reply.code() == WorkingJournalPort.Code.OK) {
             int n = reply.entries().size();
             String[] ids = new String[n], times = new String[n], kinds = new String[n];
+            boolean[] amended=publishesAmendments() && extras.getBoolean("rowAmendment",false) ? new boolean[n] : null;
             for (int i=0;i<n;i++) {
                 var entry = reply.entries().get(i);
                 ids[i]=entry.id(); times[i]=entry.occurred().toString(); kinds[i]=entry.kind();
+                if(amended!=null)amended[i]=entry.amended();
             }
             result.putStringArray("ids",ids);
             result.putStringArray("occurred",times);
             result.putStringArray("kind",kinds);
+            if(amended!=null)result.putBooleanArray("amended",amended);
             if (reply.next()!=null) result.putString("next",reply.next());
             if (nutrition!=null) result.putBundle("nutrition",nutritionBundle(nutrition));
         }

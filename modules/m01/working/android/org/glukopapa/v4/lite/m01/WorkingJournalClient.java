@@ -24,7 +24,8 @@ final class WorkingJournalClient {
                 certSha256==null || !certSha256.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid endpoint");
         }
     }
-    record Row(String id, Instant occurred, Kind kind) {}
+    record Row(String id, Instant occurred, Kind kind, Amendment amendment) {}
+    enum Amendment { NOT_REPORTED, ORIGINAL, AMENDED }
     enum Kind { MEAL, INJECTION }
     enum State { OK, DENIED, RESTART, UNAVAILABLE }
     record Page(State state,List<Row> rows,String next) {
@@ -67,6 +68,7 @@ final class WorkingJournalClient {
                 request.putString("from",from.toString());
                 request.putString("to",to.toString());
                 request.putInt("limit",limit);
+                request.putBoolean("rowAmendment",true);
                 if (cursor!=null) request.putString("cursor",cursor);
                 var result=client.call(withNutrition?"readPageWithNutrition.v1":"readPage.v1",null,request);
                 if (!trusted(context.getPackageManager(),target)) return View.empty(State.DENIED);
@@ -187,8 +189,11 @@ final class WorkingJournalClient {
             String[] ids=result.getStringArray("ids"), stamps=result.getStringArray("occurred"),
                 kinds=result.getStringArray("kind");
             String next=result.getString("next");
+            boolean reported=result.containsKey("amended");
+            boolean[] amended=reported?result.getBooleanArray("amended"):null;
             // A V2 projection can skip raw rows and still advance an opaque cursor.
             if (ids==null || stamps==null || kinds==null || ids.length!=stamps.length || ids.length!=kinds.length ||
+                (reported && (amended==null || amended.length!=ids.length)) ||
                 ids.length>limit || !token(next) || (next!=null && next.equals(previousCursor)))
                 return Page.empty(State.UNAVAILABLE);
             var rows=new ArrayList<Row>();
@@ -204,7 +209,8 @@ final class WorkingJournalClient {
                     if (last.occurred().isAfter(at) || (last.occurred().equals(at) && last.id().compareTo(id)>=0))
                         return Page.empty(State.UNAVAILABLE);
                 }
-                rows.add(new Row(id,at,Kind.valueOf(kinds[i])));
+                var amendment=!reported?Amendment.NOT_REPORTED:amended[i]?Amendment.AMENDED:Amendment.ORIGINAL;
+                rows.add(new Row(id,at,Kind.valueOf(kinds[i]),amendment));
             }
             return new Page(State.OK,rows,next);
         } catch (java.time.DateTimeException | IllegalArgumentException | ClassCastException | android.os.BadParcelableException ex) {

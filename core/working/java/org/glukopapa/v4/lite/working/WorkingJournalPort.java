@@ -20,7 +20,9 @@ final class WorkingJournalPort {
     interface ActiveProfile { ReadScope current(); }
     interface Authorization { int authorizedUid(String profile, int api); }
     enum Code { OK, DENIED, BAD_QUERY, RESTART, UNAVAILABLE }
-    record Entry(String id, Instant occurred, String kind) {}
+    record Entry(String id, Instant occurred, String kind, boolean amended) {
+        Entry(String id,Instant occurred,String kind){this(id,occurred,kind,false);}
+    }
     record Reply(Code code, List<Entry> entries, String next) {
         Reply { entries = List.copyOf(entries); }
         static Reply empty(Code code) { return new Reply(code,List.of(),null); }
@@ -101,7 +103,7 @@ final class WorkingJournalPort {
                         if (nutrition==null) yield View.empty(Code.RESTART);
                     }
                     List<Entry> entries = page.facts().stream().map(f -> new Entry(f.id(),f.occurred(),
-                        f.payload() instanceof WorkingFactPayload.MealFact ? "MEAL" : "INJECTION")).toList();
+                        f.payload() instanceof WorkingFactPayload.MealFact ? "MEAL" : "INJECTION",f.amended())).toList();
                     yield new View(new Reply(Code.OK,entries,page.next() == null ? null : issue(uid,scope,query,page.next())),nutrition);
                 }
                 case WRONG_CONTINUATION, STALE_EPOCH, STALE_SNAPSHOT -> View.empty(Code.RESTART);

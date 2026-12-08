@@ -15,6 +15,7 @@ public final class WorkJournalProvider extends WorkingJournalContentPort {
         ledger=new CoreFactLedger(context);
         return true;
     }
+    @Override boolean publishesAmendments(){return WorkLedgerMode.functional();}
     @Override synchronized WorkingJournalPort journal() {
         if (owner==null || WorkCorePeripheralMode.installBlocked(getContext())) return null;
         long grant=owner.grant();

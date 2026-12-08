@@ -386,7 +386,9 @@ public abstract class WorkingJournalActivity extends Activity {
             ++matched;lastMatchingTime=row.occurred();
             TextView label=exact?new Button(this):new TextView(this);
             var local=row.occurred().atZone(zone);
-            String title=(period==1?"":local.toLocalDate()+" · ")+TIME.format(local)+" · "+(type?"Еда":"Инъекция");
+            String title=(period==1?"":local.toLocalDate()+" · ")+TIME.format(local)
+                +(row.amendment()==WorkingJournalClient.Amendment.AMENDED?" · Исправлено":"")
+                +" · "+(type?"Еда":"Инъекция");
             String visibleLabel=exact?"№"+matched+" · "+title:title;
             label.setText(visibleLabel);
             label.setTextSize(18);
