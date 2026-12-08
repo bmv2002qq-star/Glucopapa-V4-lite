@@ -58,11 +58,13 @@ FUNCTIONAL_PRIVATE=tuple(WORK_ROOT+"working."+name for name in (
     "WorkCoreV2DetailsActivity","WorkFunctionalExportActivity"))
 FORBIDDEN_FUNCTIONAL_CLASSES=("BoundFactClient","WorkBoundAttemptProvider","WorkCoreV2FilesActivity",
     "WorkingV2FilesActivity","WorkingCorrectionRestore","WorkBackupActivity","WorkingLedgerRestore",
-    "WorkingLedgerBackup","ProtectedOriginalFile","WorkModuleInspectionActivity","WorkModuleInstallResult")
+    "WorkingLedgerBackup","ProtectedOriginalFile","WorkModuleInspectionActivity","WorkModuleInstallResult",
+    "WorkModuleArchive")
 FORBIDDEN_FUNCTIONAL_DEX=tuple(b"/"+name.encode()+sep
     for name in FORBIDDEN_FUNCTIONAL_CLASSES for sep in (b";",b"$"))
 REQUIRED_FUNCTIONAL_CORE_DEX={b"/WorkCoreV2DetailsActivity;",b"/WorkFunctionalExportActivity;",
-    b"/WorkMealLinkPickerActivity;"}
+    b"/WorkMealLinkPickerActivity;",
+    b"/WorkInstalledModule;"}
 WORK_ACTIVITY={role: WORK_ROOT+name for role,name in {
     "core":"working.WorkCoreActivity", "m01":"m01.WorkJournalActivity",
     "m02":"working.WorkMealEntryActivity","m03":"working.WorkInjectionEntryActivity"}.items()}
@@ -198,7 +200,7 @@ def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
                     raise ValueError("Validation-only route present")
                 if functional_v2_fresh_install:
                     if any(item in content for item in FORBIDDEN_FUNCTIONAL_DEX):
-                        raise ValueError("Isolated trial or legacy UI in fresh-install APK: "+role)
+                        raise ValueError("Isolated trial or legacy code in fresh-install APK: "+role)
                     required={entry for entry in required if entry not in content}
                 pinned={p for p in pinned if p not in content}
         if required:raise ValueError("Fresh-install routes unavailable in CORE DEX")
