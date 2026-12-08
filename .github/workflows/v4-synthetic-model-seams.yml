@@ -1,0 +1,41 @@
+name: V4 Lite host-only synthetic model seams
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - '.github/workflows/v4-synthetic-model-seams.yml'
+      - 'modules/m0[456]/research/java/**'
+      - 'modules/m02/domain/src/main/java/**'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/ResultStamp.java'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactCodec.java'
+      - 'contracts/src/main/java/org/glukopapa/v4/lite/contract/FactIntent.java'
+      - 'tests/m0[456]-research/**'
+      - 'tests/model-seams/**'
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: M04 invented residual fixtures
+        run: bash tests/m04-research/run.sh
+      - name: M05 invented history selection
+        run: bash tests/m05-research/run.sh
+      - name: M06 metadata and independent scenario expiry
+        run: bash tests/m06-research/run.sh
+      - name: M02 to M06 synthetic metadata only
+        run: bash tests/m06-research/run-meal-input.sh
+      - name: M04 to M06 synthetic metadata only
+        run: bash tests/m06-research/run-cob-input.sh
+      - name: Cross-module UNKNOWN boundaries
+        run: bash tests/model-seams/run.sh
