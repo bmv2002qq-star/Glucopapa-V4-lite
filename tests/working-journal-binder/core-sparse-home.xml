@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="org.glukopapa.v4.lite.core">
+  <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
+  <queries><package android:name="org.glukopapa.v4.lite.m01" /></queries>
+  <application android:allowBackup="false" android:label="Isolated sparse CORE home fixture">
+    <provider android:name="org.glukopapa.v4.lite.working.ProbeJournalProvider"
+      android:authorities="org.glukopapa.v4.lite.core.journal"
+      android:exported="true" android:grantUriPermissions="false" />
+    <activity android:name="org.glukopapa.v4.lite.working.WorkCoreActivity" android:exported="true" />
+  </application>
+</manifest>

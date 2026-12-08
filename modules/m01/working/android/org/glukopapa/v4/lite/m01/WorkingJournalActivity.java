@@ -79,6 +79,7 @@ public abstract class WorkingJournalActivity extends Activity {
     private long count,meals,injections,matched;
     private int period=1;
     private WorkingJournalClient.Row last;
+    private Instant lastMatchingTime;
     record Pairing(WorkingJournalClient.Endpoint core,String profile) {}
     abstract Pairing pairing();
     LocalDate initialDay() { return LocalDate.now(displayZone()); }
@@ -293,10 +294,16 @@ public abstract class WorkingJournalActivity extends Activity {
             || refreshZone(Instant.now())) { load(false); return; }
         var window=JournalLocalDay.window(day,period,zone);
         if (!window.start().isBefore(window.end())) { load(false); return; }
+        var anchor=lastMatchingTime;
         long request=++generation, ticket=nutritionFocus.token(), navEpoch=coreNavigationEpoch;
         busy=true; updateCoreHome();
         worker.execute(()->{
-            var page=WorkingJournalClient.read(this,paired.core(),paired.profile(),window.start(),window.end(),pageSize(),null);
+            var first=WorkingJournalClient.read(this,paired.core(),paired.profile(),window.start(),window.end(),pageSize(),null);
+            // A projected page can be empty and still have more raw rows. Prove current
+            // access to data with one fresh bounded read from the last displayed match.
+            boolean seek=first.state()==WorkingJournalClient.State.OK && first.rows().isEmpty() && first.next()!=null
+                && anchor!=null && anchor.isAfter(window.start()) && anchor.isBefore(window.end());
+            var page=seek?WorkingJournalClient.read(this,paired.core(),paired.profile(),anchor,window.end(),pageSize(),null):first;
             runOnUiThread(()->{
                 if (!visible || isFinishing() || request!=generation) return;
                 busy=false;
@@ -315,7 +322,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
 
     private void clearPages(){
-        pages.reset();cursor=null;last=null;count=meals=injections=matched=0;
+        pages.reset();cursor=null;last=null;lastMatchingTime=null;count=meals=injections=matched=0;
         totals.setText("");showNutrition(null);rows.removeAllViews();scroll.scrollTo(0,0);
         updateCoreHome();
     }
@@ -367,7 +374,7 @@ public abstract class WorkingJournalActivity extends Activity {
             if(type)meals++;else injections++;
             ++count;last=row;
             if(!matches(row))continue;
-            ++matched;
+            ++matched;lastMatchingTime=row.occurred();
             var label=new TextView(this);
             var local=row.occurred().atZone(zone);
             label.setText((period==1?"":local.toLocalDate()+" · ")+TIME.format(local)+" · "+(type?"Еда":"Инъекция"));

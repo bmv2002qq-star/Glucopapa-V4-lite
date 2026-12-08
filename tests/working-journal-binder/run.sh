@@ -3,18 +3,20 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 base=tests/working-journal-binder
 variant="${3:-binder}"
-[[ "$variant" == binder || "$variant" == ui || "$variant" == largeui || "$variant" == rangeui || "$variant" == sparseui ]]
+[[ "$variant" == binder || "$variant" == ui || "$variant" == largeui || "$variant" == rangeui || "$variant" == sparseui || "$variant" == sparsehome ]]
 mkdir -p "$2"; out="$(realpath "$2")"
 if [[ "$1" == test ]]; then
   target=org.glukopapa.v4.lite.m01
   provider=org.glukopapa.v4.lite.core.portprobe
+  if [[ "$variant" == sparsehome ]]; then provider=org.glukopapa.v4.lite.core; fi
   # Never replace an existing application or touch any existing device data.
   [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+  if [[ "$variant" == sparsehome ]]; then [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == 36 ]]; fi
   [[ -z "$(adb shell pm list packages "$target" | tr -d '\r')" ]]
   [[ -z "$(adb shell pm list packages "$provider" | tr -d '\r')" ]]
   trap 'adb uninstall "$target" >/dev/null 2>&1 || true; adb uninstall "$provider" >/dev/null 2>&1 || true' EXIT
   adb install "$out/core.apk"
-  if [[ "$variant" == ui || "$variant" == largeui || "$variant" == rangeui || "$variant" == sparseui ]]; then
+  if [[ "$variant" == ui || "$variant" == largeui || "$variant" == rangeui || "$variant" == sparseui || "$variant" == sparsehome ]]; then
     adb install "$out/client-ui.apk"
     adb shell am instrument -w "$target/org.glukopapa.v4.lite.m01.JournalScreenInstrument" | tee "$out/screen.txt"
     grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$out/screen.txt"
@@ -48,9 +50,11 @@ large=false
 if [[ "$variant" == largeui ]]; then large=true; fi
 range=false
 sparse=false
-if [[ "$variant" == sparseui ]]; then sparse=true; fi
+if [[ "$variant" == sparseui || "$variant" == sparsehome ]]; then sparse=true; fi
+home=false
+if [[ "$variant" == sparsehome ]]; then home=true; fi
 if [[ "$variant" == rangeui ]]; then range=true; fi
-printf 'package org.glukopapa.v4.lite.working; final class ProbePin { static final String SHA="%s"; static final boolean LARGE=%s; static final boolean RANGE=%s; static final boolean SPARSE=%s; }\n' "$pin" "$large" "$range" "$sparse" > "$tmp/ProbePin.java"
+printf 'package org.glukopapa.v4.lite.working; final class ProbePin { static final String SHA="%s"; static final boolean LARGE=%s; static final boolean RANGE=%s; static final boolean SPARSE=%s; static final boolean HOME=%s; }\n' "$pin" "$large" "$range" "$sparse" "$home" > "$tmp/ProbePin.java"
 compile() {
   local name="$1" manifest="$2" source_assets="$3"; shift 3
   mkdir -p "$tmp/$name/classes" "$tmp/$name/dex"
@@ -67,16 +71,25 @@ sign() {
   "$tools/apksigner" sign --ks "$tmp/$2.p12" --ks-pass env:JOURNAL_TEST_PASS --out "$out/$3.apk" "$tmp/$1.apk"
   "$tools/apksigner" verify "$out/$3.apk"
 }
-compile server "$base/core.xml" core/working/assets \
+server_manifest="$base/core.xml"
+client_manifest="$base/client-ui.xml"
+launcher=()
+if [[ "$variant" == sparsehome ]]; then
+  server_manifest="$base/core-sparse-home.xml"
+  client_manifest="$tmp/client-ui.xml"
+  sed 's/org.glukopapa.v4.lite.core.portprobe.journal/org.glukopapa.v4.lite.core.journal/' "$base/client-ui.xml" > "$client_manifest"
+  launcher+=("$base/WorkCoreActivity.java")
+fi
+compile server "$server_manifest" core/working/assets \
   contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
   core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
-  core/working/java/org/glukopapa/v4/lite/working/*.java "$base/ProbeJournalProvider.java" "$tmp/ProbePin.java"
+  core/working/java/org/glukopapa/v4/lite/working/*.java "$base/ProbeJournalProvider.java" "$tmp/ProbePin.java" "${launcher[@]}"
 sign server core core
-if [[ "$variant" == ui || "$variant" == largeui || "$variant" == rangeui || "$variant" == sparseui ]]; then
+if [[ "$variant" == ui || "$variant" == largeui || "$variant" == rangeui || "$variant" == sparseui || "$variant" == sparsehome ]]; then
   core_pin="$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/core.p12" -storepass:env JOURNAL_TEST_PASS -alias probe | sha256sum | cut -d ' ' -f 1)"
   [[ "$core_pin" =~ ^[0-9a-f]{64}$ ]]
-  printf 'package org.glukopapa.v4.lite.m01; final class ProbeServerPin { static final String SHA="%s"; static final boolean LARGE=%s; static final boolean RANGE=%s; static final boolean SPARSE=%s; }\n' "$core_pin" "$large" "$range" "$sparse" > "$tmp/ProbeServerPin.java"
-  compile client "$base/client-ui.xml" "" modules/m01/working/android/org/glukopapa/v4/lite/m01/*.java     "$base/ProbeJournalActivity.java" "$base/JournalScreenInstrument.java" "$tmp/ProbeServerPin.java"
+  printf 'package org.glukopapa.v4.lite.m01; final class ProbeServerPin { static final String SHA="%s"; static final boolean LARGE=%s; static final boolean RANGE=%s; static final boolean SPARSE=%s; static final boolean HOME=%s; }\n' "$core_pin" "$large" "$range" "$sparse" "$home" > "$tmp/ProbeServerPin.java"
+  compile client "$client_manifest" "" modules/m01/working/android/org/glukopapa/v4/lite/m01/*.java     "$base/ProbeJournalActivity.java" "$base/JournalScreenInstrument.java" "$tmp/ProbeServerPin.java"
   sign client allowed client-ui
 else
   compile client "$base/client.xml" "" "$base/JournalBinderInstrument.java"

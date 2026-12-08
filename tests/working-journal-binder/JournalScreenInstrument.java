@@ -5,6 +5,8 @@ import android.app.Instrumentation;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -24,6 +26,30 @@ public final class JournalScreenInstrument extends Instrumentation {
         }
         throw new AssertionError(message);
     }
+    private static Button coreButton(View node) {
+        if(node instanceof Button b && "Открыть CORE".contentEquals(b.getText()))return b;
+        if(node instanceof ViewGroup group){
+            for(int i=0;i<group.getChildCount();i++){
+                var found=coreButton(group.getChildAt(i));
+                if(found!=null)return found;
+            }
+        }
+        return null;
+    }
+    private void awaitExternalHome() {
+        var automation=getUiAutomation();
+        long until=SystemClock.elapsedRealtime()+12_000;
+        while(SystemClock.elapsedRealtime()<until){
+            var root=automation.getRootInActiveWindow();
+            if(root!=null && "org.glukopapa.v4.lite.core".equals(String.valueOf(root.getPackageName()))){
+                if(!root.findAccessibilityNodeInfosByText("SPARSE_HOME_FIXTURE_UNEXPECTED_DATA").isEmpty())
+                    throw new AssertionError("CORE opened with unexpected launch intent data");
+                if(!root.findAccessibilityNodeInfosByText("SPARSE_HOME_FIXTURE_NO_DATA").isEmpty())return;
+            }
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError("Pinned CORE fixture did not open without data from a sparse page");
+    }
     @Override public void onStart() {
         var report=new Bundle();
         try {
@@ -36,11 +62,22 @@ public final class JournalScreenInstrument extends Instrumentation {
                 await(()->rows.getChildCount()==0 && more.isEnabled()
                     && status.getText().toString().equals("На загруженных страницах записей нет."),
                     "Projected empty page still has an advancing continuation");
+                if(ProbeServerPin.HOME)
+                    await(()->{var action=coreButton(root);return action!=null && !action.isShown();},
+                        "Open CORE is hidden until a record is shown");
                 runOnMainSync(more::performClick);
                 await(()->rows.getChildCount()==1 && !more.isEnabled()
                     && status.getText().toString().equals("Показано записей: 1")
                     && ((TextView)rows.getChildAt(0)).getText().toString().equals("00:01:40 · Еда"),
                     "Valid record beyond the raw scan limit");
+                if(ProbeServerPin.HOME){
+                    await(()->{var action=coreButton(root);return action!=null && action.isShown() && action.isEnabled()
+                        && screen.hasWindowFocus();},"Open CORE is available after sparse continuation");
+                    runOnMainSync(()->coreButton(root).performClick());
+                    awaitExternalHome();
+                    await(()->rows.getChildCount()==0 && status.getText().length()==0,
+                        "Clears journal when external CORE is foregrounded");
+                }
             }else if(ProbeServerPin.LARGE){
                 await(()->rows.getChildCount()==30 && more.isEnabled(),"First 30 entries");
                 for(int step=2;step<=18;step++){
@@ -80,7 +117,7 @@ public final class JournalScreenInstrument extends Instrumentation {
             runOnMainSync(screen::finish);
             await(()->rows.getChildCount()==0 && status.getText().length()==0,"Clears displayed data after stop");
             report.putString("result","PASS");
-            report.putString("detail",ProbeServerPin.SPARSE?"Empty projected page is not an empty day; next bounded page retrieves the record":ProbeServerPin.LARGE?
+            report.putString("detail",ProbeServerPin.HOME?"One visible later fact enables pinned CORE home with no intent data":ProbeServerPin.SPARSE?"Empty projected page is not an empty day; next bounded page retrieves the record":ProbeServerPin.LARGE?
                 "531 real SQLite entries through cursor pages; 120 maximum onscreen; last entry visible; cleared on stop":
                 ProbeServerPin.RANGE?"Exact inclusive local day, 7-day and 30-day windows; record counts reset on switch; no future rows":
                 "pinned CORE; actual first and second page in M01; screen capture blocked; clears on stop");

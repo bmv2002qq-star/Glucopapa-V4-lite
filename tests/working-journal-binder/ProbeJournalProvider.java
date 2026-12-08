@@ -12,7 +12,8 @@ public final class ProbeJournalProvider extends WorkingJournalContentPort {
     @Override WorkingJournalPort journal() { return port; }
     @Override public boolean onCreate() {
         var context = getContext();
-        if (context == null || !context.getPackageName().equals("org.glukopapa.v4.lite.core.portprobe")) return false;
+        var expected=ProbePin.HOME?"org.glukopapa.v4.lite.core":"org.glukopapa.v4.lite.core.portprobe";
+        if (context == null || !context.getPackageName().equals(expected)) return false;
         var ledger = new CoreFactLedger(context);
         ledger.initializeProfile("probe");
         var writer = new ConfirmedFactWriter(ledger);
