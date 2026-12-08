@@ -68,7 +68,37 @@ def near_expiry(adb, before):
     print("PASS xDrip near-age-limit status and preview expire early, no reread", flush=True)
 
 
-def main(out, boundary=False):
+def source_loss(adb, before):
+    # The caller has just installed only a fresh signed simulator in a throwaway emulator.
+    pkey = p.SIM
+    u.click(u.CORE, PREVIEW)
+    read_preview()
+    if p.traces() != before + 1:
+        raise AssertionError("Initial preview did not read once")
+    active = wait_resumed(adb, lambda row: row[1].endswith("." + ACTIVITY),
+                          "Source screen not active")
+    changed = adb("shell", "pm", "disable-user", "--user", "0", pkey)
+    if "disabled-user" not in changed:
+        raise AssertionError("Disposable provider did not disable: " + changed)
+    wait_resumed(adb, lambda row: row == active, "Source screen changed on simulator loss")
+    u.click(u.CORE, PREVIEW)
+    u.node(u.CORE, "Провайдер xDrip не найден.")
+    xml = adb("shell", "cat", u.DUMP)
+    if "123.5" in xml or "123,5" in xml or p.traces() != before + 1:
+        raise AssertionError("Lost source kept a visible sample or was queried")
+    changed = adb("shell", "pm", "enable", "--user", "0", pkey)
+    if "enabled" not in changed:
+        raise AssertionError("Disposable provider did not re-enable: " + changed)
+    if p.traces() != before + 1:
+        raise AssertionError("Enabling the source caused an automatic read")
+    u.click(u.CORE, PREVIEW)
+    read_preview()
+    if p.traces() != before + 2:
+        raise AssertionError("Explicit preview after source return did not read exactly once")
+    print("PASS source loss clears prior preview on request; return requires a new explicit read", flush=True)
+
+
+def main(out, mode=None):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Disposable Android 16 only")
@@ -85,8 +115,11 @@ def main(out, boundary=False):
         u.click(u.CORE, "Состояние источника xDrip")
         u.node(u.CORE, INITIAL)
         before = p.traces()
-        if boundary:
+        if mode == "--near-expiry":
             near_expiry(adb, before)
+            return
+        if mode == "--source-loss":
+            source_loss(adb, before)
             return
         zone = ZoneInfo(adb("shell", "getprop", "persist.sys.timezone") or "UTC")
         lo = int(adb("shell", "date", "+%s"))
@@ -115,4 +148,6 @@ def main(out, boundary=False):
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]), sys.argv[2:] == ["--near-expiry"])
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"]):
+        raise SystemExit("Unrecognized preview probe mode")
+    main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))
