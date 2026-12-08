@@ -73,7 +73,7 @@ def main(out):
     installed=[]
     try:
         adb("shell","input","keyevent","82")
-        adb("shell","settings","put","secure","show_ime_with_hard_keyboard","1")
+        adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
         for role,pkg in PKGS.items():
             adb("install",str(out/(role+".apk")));installed.append(pkg)
         ui.launch(ACTS["core"])
@@ -82,7 +82,7 @@ def main(out):
         tap("core","Разрешить предложения еды")
         tap("core","Разрешить предложения инъекций")
         journal("Нет записей за этот день.")
-        write_form("m02","FixtureMeal","50","Граммы")
+        write_form("m02","FixtureMeal","5","Граммы")
         adb("shell","am","force-stop",PKGS["m02"])
         ui.launch(ACTS["m02"])
         expect("m02","Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.")
