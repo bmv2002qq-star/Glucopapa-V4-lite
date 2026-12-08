@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p artifacts/evidence
+BASE=org.glukopapa.v4.lite.g0
+CORE="$BASE.core"
+admin="$CORE.test/$CORE.ArchiveGateRunner"
+for name in core m04 m05; do
+  ! adb shell pm list packages "$BASE.$name" | grep -q '^package:'
+  adb install "artifacts/$name.apk"
+  adb install "artifacts/$name-test.apk"
+done
+guard(){
+  adb shell am instrument -w -e typedIpc "$1" "$admin" | tee "artifacts/evidence/admin-$1.txt"
+  grep -q '^INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/admin-$1.txt"
+}
+client(){
+  local mod="$1" mode="$2" tag="$3" pkg="$BASE.$1"
+  adb shell am instrument -w -e modelCut "$mode" "$pkg.test/$pkg.ResearchRunner" | tee "artifacts/evidence/$mod-$tag.txt"
+  grep -q '^INSTRUMENTATION_RESULT: result=PASS' "artifacts/evidence/$mod-$tag.txt"
+}
+cut(){ sed -n 's/^INSTRUMENTATION_RESULT: cut=//p' "$1" | tr -d '\r'; }
+uid(){ sed -n 's/^INSTRUMENTATION_RESULT: clientUid=//p' "$1" | tr -d '\r'; }
+guard seedModelInput
+guard enableModelInput
+client m04 before before;client m05 before before
+old="$(cut artifacts/evidence/m04-before.txt)"
+test -n "$old" && test "$old" = "$(cut artifacts/evidence/m05-before.txt)"
+cobuid="$(uid artifacts/evidence/m04-before.txt)"
+iobuid="$(uid artifacts/evidence/m05-before.txt)"
+test -n "$cobuid" && test -n "$iobuid" && test "$cobuid" != "$iobuid"
+guard restoreModelInput
+adb shell am force-stop "$CORE"
+client m04 stale stale;client m05 stale stale
+test "$(cut artifacts/evidence/m04-stale.txt)" = STALE_DENIED
+test "$(cut artifacts/evidence/m05-stale.txt)" = STALE_DENIED
+client m04 after after;client m05 after after
+next="$(cut artifacts/evidence/m04-after.txt)"
+test -n "$next" && test "$next" = "$(cut artifacts/evidence/m05-after.txt)" && test "$old" != "$next"
+guard cleanup
+adb shell "run-as $CORE sh -c 'test ! -e databases/g0_typed_fixture.db'"
+printf 'PASS two Android client UIDs, matching TEST cut before and after restore; old epoch rejected; metadata UNKNOWN, no numerical output\n'

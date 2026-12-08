@@ -20,6 +20,11 @@ public final class ResearchRunner extends Instrumentation{
         var result=new Bundle();Activity a=null;
         try{
             var c=getTargetContext();
+            String paired=args.getString("modelCut");
+            if(paired!=null){
+                result.putAll(org.glukopapa.v4.lite.research.ModelCutProof.run(c,"COB",paired));
+                result.putString("result","PASS");finish(Activity.RESULT_OK,result);return;
+            }
             String ui=args.getString("modelInputUi");
             if(ui!=null){
                 result.putString("detail",org.glukopapa.v4.lite.research.InputInventoryProof.run(this,c,ui));
