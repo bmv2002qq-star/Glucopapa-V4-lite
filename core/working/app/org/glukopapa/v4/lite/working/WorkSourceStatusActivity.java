@@ -13,6 +13,12 @@ import android.os.Looper;
 import android.os.PatternMatcher;
 import android.os.SystemClock;
 import android.view.WindowManager;
+import android.util.AtomicFile;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -68,6 +74,62 @@ public final class WorkSourceStatusActivity extends Activity {
     private Button check;
     private Button preview;
     private Button versionOnly;
+    private Button viewZone;
+    private record TimeView(long revision,boolean utc){}
+    private static final Object VIEW_ZONE_LOCK=new Object();
+    private static final TimeView DEFAULT_VIEW_ZONE=new TimeView(0,false);
+    private AtomicFile viewSettings;
+    private TimeView timeView=DEFAULT_VIEW_ZONE;
+
+    private TimeView loadTimeView(){
+        synchronized(VIEW_ZONE_LOCK){
+            try(var in=viewSettings.openRead()){
+                byte[] bytes=in.readNBytes(30);
+                if(bytes.length>=30)return null;
+                String raw=new String(bytes,StandardCharsets.US_ASCII);
+                if(!raw.matches("v1:[1-9][0-9]{0,18}:(UTC|LOCAL)"))return null;
+                var fields=raw.split(":");
+                return new TimeView(Long.parseLong(fields[1]),fields[2].equals("UTC"));
+            }catch(FileNotFoundException absent){
+                return viewSettings.getBaseFile().exists()?null:DEFAULT_VIEW_ZONE;
+            }catch(IOException|IllegalArgumentException damaged){return null;}
+        }
+    }
+    private boolean saveTimeView(TimeView next){
+        FileOutputStream out=null;
+        try{
+            out=viewSettings.startWrite();
+            byte[] bytes=("v1:"+next.revision()+":"+(next.utc()?"UTC":"LOCAL")).getBytes(StandardCharsets.US_ASCII);
+            out.write(bytes);
+            out.getFD().sync();
+            viewSettings.finishWrite(out);
+            return next.equals(loadTimeView());
+        }catch(IOException|RuntimeException failed){
+            if(out!=null)viewSettings.failWrite(out);
+            return false;
+        }
+    }
+    private void showTimeView(){
+        viewZone.setEnabled(timeView!=null);
+        viewZone.setText(timeView==null?"Настройка времени недоступна."
+            :"Время: "+(timeView.utc()?"UTC":"местное")+" · ревизия "+timeView.revision());
+    }
+    private void switchTimeView(){
+        if(!visible || !hasWindowFocus() || !(new WorkingOwnerState(this)).ready())return;
+        synchronized(VIEW_ZONE_LOCK){
+            var stored=loadTimeView();
+            if(stored!=null && stored.equals(timeView) && stored.revision()<Long.MAX_VALUE){
+                var next=new TimeView(stored.revision()+1,!stored.utc());
+                if(!saveTimeView(next)){
+                    forgetResult();result.setText("Не удалось сохранить настройку времени.");return;
+                }
+                stored=next;
+            }
+            if(!java.util.Objects.equals(timeView,stored)){
+                timeView=stored;forgetResult();showTimeView();
+            }
+        }
+    }
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -97,6 +159,12 @@ public final class WorkSourceStatusActivity extends Activity {
             versionOnly.setOnClickListener(v->readInstalledVersion());panel.addView(versionOnly);
         }
         if(canPreview){
+            if(new WorkingOwnerState(this).ready()){
+                viewSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-view-zone.v1"));
+                timeView=loadTimeView();
+                viewZone=new Button(this);viewZone.setOnClickListener(v->switchTimeView());panel.addView(viewZone);
+                showTimeView();
+            }
             preview=new Button(this);preview.setText("Показать одно показание xDrip");
             preview.setOnClickListener(v->begin(true));panel.addView(preview);
         }
@@ -110,6 +178,7 @@ public final class WorkSourceStatusActivity extends Activity {
         super.onResume();
         if(!WorkLedgerMode.functional())return;
         visible=true;
+        if(viewZone!=null){timeView=loadTimeView();showTimeView();}
         if((!WorkXdripPin.SHA.isEmpty() || versionOnly!=null) && !observingSource){
             var filter=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
             filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
@@ -185,6 +254,7 @@ public final class WorkSourceStatusActivity extends Activity {
         }
         var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
             WorkXdripPin.SHA,WorkXdripPin.VERSION,WorkXdripPin.VERSION_NAME);
+        var zone=timeView!=null && timeView.utc()?ZoneId.of("UTC"):ZoneId.systemDefault();
         var signal=new CancellationSignal();current=signal;setButtons(false);
         result.setText("Проверяю соединение…");
         deadline=()->{if(current==signal){cancel(signal);result.setText("xDrip не ответил вовремя.");}};
@@ -199,7 +269,7 @@ public final class WorkSourceStatusActivity extends Activity {
                     if(show){
                         var snapshot=AndroidDisplayStatus.preview(getApplicationContext(),signal,"local-owner",pin,clock,SOURCE_MAX_AGE,intake);
                         if(snapshot.displayMgDl()!=null){
-                            var time=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(ZoneId.systemDefault());
+                            var time=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(zone);
                             display="xDrip: "+snapshot.displayMgDl().stripTrailingZeros().toPlainString()
                                 +" mg/dL · "+time.format(snapshot.status().measuredAt())+"\nТолько просмотр. Не для расчёта доз.";
                         }

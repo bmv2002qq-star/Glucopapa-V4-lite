@@ -171,6 +171,42 @@ def clock_change(adb, before):
             adb("shell","settings","delete","global","auto_time",check=False)
 
 
+def zone_preference(adb, before):
+    original = adb("shell","getprop","persist.sys.timezone") or "UTC"
+    target = "Pacific/Kiritimati"
+    if target == original:
+        target = "Pacific/Honolulu"
+    adb("shell","cmd","alarm","set-timezone",target)
+    try:
+        if adb("shell","getprop","persist.sys.timezone") != target:
+            raise AssertionError("Expected a non-UTC disposable test timezone")
+        u.node(u.CORE,"Время: местное · ревизия 0")
+        u.click(u.CORE,"Время: местное · ревизия 0")
+        u.node(u.CORE,"Время: UTC · ревизия 1")
+        if p.traces()!=before:
+            raise AssertionError("Changing presentation queried the provider")
+        lo=int(adb("shell","date","+%s"))
+        u.click(u.CORE,PREVIEW)
+        seen=read_preview()
+        hi=int(adb("shell","date","+%s"))
+        if seen not in {dt.datetime.fromtimestamp(s,dt.timezone.utc).strftime("%d.%m %H:%M:%S") for s in range(lo-2,hi+1)}:
+            raise AssertionError("Saved UTC presentation did not apply")
+        adb("shell","am","force-stop",u.CORE)
+        u.launch(u.CORE_ACTIVITY)
+        u.click(u.CORE,"Состояние источника xDrip")
+        u.node(u.CORE,"Время: UTC · ревизия 1")
+        u.node(u.CORE,INITIAL)
+        if p.traces()!=before+1:
+            raise AssertionError("Restart repeated a provider query")
+        u.click(u.CORE,"Время: UTC · ревизия 1")
+        u.node(u.CORE,"Время: местное · ревизия 2")
+        if p.traces()!=before+1:
+            raise AssertionError("Local selection queried the provider")
+        print("PASS versioned display zone persists across process restart; UTC formatting; no automatic source read",flush=True)
+    finally:
+        adb("shell","cmd","alarm","set-timezone",original,check=False)
+
+
 def main(out, mode=None):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
@@ -185,9 +221,14 @@ def main(out, mode=None):
                 raise AssertionError("Fixture installation failed")
             installed.append(pkg)
         u.launch(u.CORE_ACTIVITY)
+        if mode == "--zone-preference":
+            u.click(u.CORE, "Создать локальный профиль")
         u.click(u.CORE, "Состояние источника xDrip")
         u.node(u.CORE, INITIAL)
         before = p.traces()
+        if mode == "--zone-preference":
+            zone_preference(adb,before)
+            return
         if mode == "--near-expiry":
             near_expiry(adb, before)
             return
@@ -229,6 +270,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))
