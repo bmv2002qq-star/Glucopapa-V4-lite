@@ -240,8 +240,8 @@ public abstract class WorkingJournalActivity extends Activity {
             showNutrition(null);
         } else if (returnAnchor!=null) {
             resumeReturn();
-        } else if (refresh && filter!=TypeFilter.INJECTION && !isFinishing()) {
-            // A fresh first page revalidates the grant and generates the matching snapshot/cursor.
+        } else if (refresh && !isFinishing()) {
+            // Recheck the grant and the snapshot on refocus even without a nutrition request.
             // Never attach a newly read aggregate to pages from the previous focused snapshot.
             load(false);
         }
