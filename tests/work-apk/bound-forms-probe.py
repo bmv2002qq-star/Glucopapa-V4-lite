@@ -69,7 +69,14 @@ def main(out):
         for role in ("m02","m03"):
             adb("shell","am","force-stop",e.PKGS[role])
             u.launch(e.ACTS[role]);e.tap(role,"Проверить квитанцию");e.expect(role,stale)
-            e.tap(role,"Повторить тот же запрос");e.expect(role,stale)
+            if role == "m03":
+                # A stale receipt is not NOT_CONFIRMED: injection resend must stay disabled.
+                retry = u.node(e.PKGS[role], "Сначала проверьте квитанцию")
+                if retry.get("enabled") != "false":
+                    raise AssertionError("M03 resend became actionable after stale receipt")
+                print("PASS stale M03 receipt leaves resend disabled", flush=True)
+            else:
+                e.tap(role,"Повторить тот же запрос");e.expect(role,stale)
         u.launch(u.CORE_ACTIVITY);e.tap("core","Проверить предложение")
         e.expect("core","Нет предложения для подтверждения.")
         for role in ("m02","m03"):
@@ -79,7 +86,7 @@ def main(out):
         e.write_form("m02","FixtureMealAfterRestore","39","Граммы");e.approve();e.receipt("m02")
         e.write_form("m03","FixtureShotAfterRestore","2","Быстрый");e.approve();e.receipt("m03")
         e.journal("Показано записей: 3")
-        print("PASS both pre-restore attempts rejected after restart, no stale offer; fresh signed M02 and M03 records confirmed with own receipts and exactly three journal rows",flush=True)
+        print("PASS both pre-restore receipt lookups rejected after restart, M02 resend rejected, M03 resend disabled, no stale offer; fresh signed M02 and M03 records confirmed with own receipts and exactly three journal rows",flush=True)
     except Exception:
         print(adb("logcat","-d","-b","crash","-t","40",check=False),flush=True);raise
     finally:
