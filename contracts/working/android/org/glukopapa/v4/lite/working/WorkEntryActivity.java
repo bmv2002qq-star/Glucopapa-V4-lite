@@ -42,6 +42,10 @@ public abstract class WorkEntryActivity extends Activity {
     protected boolean sourceSelected() { return false; }
     protected FactCodec.Meal preparedMeal() {return null;}
     protected String injectionMealId(){return null;}
+    protected final boolean hasEnteredFactFields(boolean includeNameAndUnit) {
+        return at!=null || !amount.getText().toString().isBlank()
+            || (includeNameAndUnit && (!name.getText().toString().isBlank() || enteredUnit()>0));
+    }
     protected final void clearEnteredAmount(){amount.setText("");}
     protected final void resetEnteredTime(){at=null;timeLabel.setText("Укажите время факта.");}
     protected void clearSource() {}

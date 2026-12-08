@@ -376,7 +376,11 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
                     var saved=entry==null?db.create(UUID.randomUUID().toString(),values):db.edit(entry.id(),entry.revision(),values);
                     runOnUiThread(()->{
                         if(!catalogVisible || !inputUnlocked() || catalogDialog!=dialog || !dialog.isShowing())return;
-                        dialog.dismiss();choose(saved);
+                        boolean keepPortion=prepared!=null || hasEnteredFactFields(selected==null);
+                        dialog.dismiss();
+                        if(keepPortion){
+                            setModuleMessage("Продукт сохранён в каталоге. Введённая порция не изменена.");
+                        }else choose(saved);
                     });
                 } catch(RuntimeException failure) {runOnUiThread(()->{
                     if(isFinishing() || isDestroyed())return;

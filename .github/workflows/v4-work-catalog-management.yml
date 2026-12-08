@@ -1,7 +1,7 @@
 name: V4 Lite reversible catalogue and search
 on:
   push:
-    branches: [work/dot-v4-work-catalog-management]
+    branches: [integration/v4-lite, work/dot-v4-work-catalog-management]
     paths:
       - 'core/working/**'
       - 'modules/m01/working/**'
@@ -18,6 +18,9 @@ permissions:
 
 jobs:
   diagnostic:
+    if: >-
+      github.ref != 'refs/heads/integration/v4-lite' ||
+      startsWith(github.event.head_commit.message, 'ci: check catalog draft preservation')
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     steps:
@@ -47,13 +50,15 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 catalogue search, hide and restore
+        env:
+          CATALOG_DRAFT: "${{ startsWith(github.event.head_commit.message, 'ci: check catalog draft preservation') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/catalog-management-probe.py artifacts 2>&1 | tee artifacts/catalog-management.txt'
+          script: bash -o pipefail -c 'probe=catalog-management-probe.py; if [[ "$CATALOG_DRAFT" == true ]]; then probe=catalog-preserves-draft-probe.py; fi; python3 "tests/work-apk/$probe" artifacts 2>&1 | tee artifacts/catalog-management.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
