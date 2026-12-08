@@ -1,6 +1,13 @@
 package org.glukopapa.v4.lite.working;
 
 import android.app.AlertDialog;
+import android.app.ActivityOptions;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.view.View;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.WindowManager;
@@ -11,7 +18,14 @@ import android.widget.TextView;
 
 /** A user-selected association between recorded facts, not a dosing decision. */
 public final class WorkInjectionEntryActivity extends WorkEntryActivity {
-    private Button link;
+    private static final int PICK_MEAL=303;
+    private static final String CORE="org.glukopapa.v4.lite.core";
+    private static final String ACTION="org.glukopapa.v4.lite.core.action.PICK_MEAL_LINK";
+    private static final String RESULT_ID="org.glukopapa.v4.lite.core.extra.MEAL_LINK_ID";
+    private static final ComponentName CORE_PICKER=new ComponentName(CORE,
+        "org.glukopapa.v4.lite.working.WorkMealLinkPickerActivity");
+    private Button link,chooseInCore;
+    private boolean waitingForCore,pickerAvailable;
     private String meal;
     private AlertDialog picker;
     @Override protected WorkingFactProposalClient.Kind kind(){return WorkingFactProposalClient.Kind.INJECTION;}
@@ -21,14 +35,73 @@ public final class WorkInjectionEntryActivity extends WorkEntryActivity {
     @Override protected void addModuleControls(LinearLayout container){
         link=new Button(this);link.setText("Связать с записью еды");container.addView(link);
         link.setOnClickListener(v->editLink());
+        chooseInCore=new Button(this);
+        chooseInCore.setText("Выбрать запись еды в CORE");
+        chooseInCore.setFilterTouchesWhenObscured(true);
+        chooseInCore.setVisibility(View.GONE);
+        chooseInCore.setOnClickListener(v->pickInCore());
+        container.addView(chooseInCore);
     }
     @Override protected void moduleBusyChanged(){
         if(link==null)return;
         link.setText(meal==null?"Связать с записью еды":"Изменить связь с едой");
-        link.setEnabled(inputUnlocked());
+        link.setEnabled(inputUnlocked() && !waitingForCore);
+        if(chooseInCore!=null){
+            chooseInCore.setVisibility(pickerAvailable?View.VISIBLE:View.GONE);
+            chooseInCore.setEnabled(pickerAvailable && inputUnlocked() && !waitingForCore);
+        }
+    }
+    @Override protected void onResume(){
+        super.onResume();pickerAvailable=trustedCorePicker();moduleBusyChanged();
+    }
+    private boolean trustedCorePicker(){
+        try {
+            var pm=getPackageManager();
+            var app=pm.getPackageInfo(CORE,PackageManager.PackageInfoFlags.of(
+                PackageManager.GET_SIGNING_CERTIFICATES|PackageManager.GET_META_DATA));
+            var info=pm.getActivityInfo(CORE_PICKER,PackageManager.ComponentInfoFlags.of(0));
+            var owner=app.applicationInfo;
+            var certs=app.signingInfo==null?null:app.signingInfo.getApkContentsSigners();
+            if(!CORE.equals(app.packageName) || owner==null || !owner.enabled || owner.metaData==null
+                || !owner.metaData.getBoolean("org.glukopapa.v4.lite.functionalLedgerV2")
+                || certs==null || certs.length!=1
+                || !corePin().equals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(certs[0].toByteArray())))
+                || !CORE_PICKER.getClassName().equals(info.name) || !CORE.equals(info.packageName)
+                || !info.enabled || !info.exported || info.targetActivity!=null || info.applicationInfo==null
+                || !info.applicationInfo.enabled || info.applicationInfo.uid!=owner.uid)return false;
+            var names=pm.getPackagesForUid(owner.uid);
+            return names!=null && names.length==1 && CORE.equals(names[0]);
+        }catch(PackageManager.NameNotFoundException|java.security.NoSuchAlgorithmException|RuntimeException unavailable){return false;}
+    }
+    private void pickInCore(){
+        if(!inputUnlocked() || waitingForCore || picker!=null || !trustedCorePicker())return;
+        waitingForCore=true;moduleBusyChanged();
+        try{
+            var options=ActivityOptions.makeBasic();
+            options.setShareIdentityEnabled(true);
+            startActivityForResult(new Intent(ACTION).setComponent(CORE_PICKER),PICK_MEAL,options.toBundle());
+        }catch(RuntimeException unavailable){
+            waitingForCore=false;pickerAvailable=false;moduleBusyChanged();
+            setModuleMessage("Выбор в CORE недоступен. Укажите код вручную при необходимости.");
+        }
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK_MEAL || !waitingForCore)return;
+        waitingForCore=false;
+        try {
+            if(result!=RESULT_OK || !inputUnlocked() || !trustedCorePicker() || data==null
+                || data.getAction()!=null || data.getData()!=null || data.getClipData()!=null || data.getExtras()==null
+                || !data.getExtras().keySet().equals(java.util.Set.of(RESULT_ID)))return;
+            var id=data.getStringExtra(RESULT_ID);
+            if(id==null || !id.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return;
+            meal=id;
+            setModuleMessage("Запись еды выбрана в CORE. Связь будет проверена при сохранении.");
+        }catch(RuntimeException invalid){/* no selection is applied */}
+        finally{moduleBusyChanged();}
     }
     private void editLink(){
-        if(!inputUnlocked() || picker!=null)return;
+        if(!inputUnlocked() || waitingForCore || picker!=null)return;
         var layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);
         var explanation=new TextView(this);
         explanation.setText("Необязательно. Код указан в CORE → Подробности записей → Еда. Приложение не подбирает еду по времени.");

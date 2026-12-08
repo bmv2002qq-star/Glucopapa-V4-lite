@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.glukopapa.v4.lite.m03">
   <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
   <queries>
+    <package android:name="org.glukopapa.v4.lite.core"/>
     <provider android:authorities="org.glukopapa.v4.lite.core.offer"/>
     <provider android:authorities="org.glukopapa.v4.lite.core.receipts"/>
   </queries>
