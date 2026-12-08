@@ -9,5 +9,7 @@ trap 'rm -rf "$classes"' EXIT
     modules/m06/research/java/SyntheticInputGate.java \
     modules/m06/research/java/SyntheticMealNutrition.java \
     modules/m06/research/java/SyntheticMealInput.java \
-    tests/m06-research/SyntheticMealInputTest.java
-"${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$classes" SyntheticMealInputTest
+    tests/m06-research/{SyntheticMealInputTest,SyntheticMealNutritionTest}.java
+"${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$classes" org.glukopapa.v4.lite.research.calc.SyntheticMealInputTest
+
+"${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$classes" org.glukopapa.v4.lite.research.calc.SyntheticMealNutritionTest

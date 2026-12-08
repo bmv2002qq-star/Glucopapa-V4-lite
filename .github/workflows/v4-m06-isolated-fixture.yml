@@ -4,6 +4,10 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'modules/m06/research/android/**'
+      - 'modules/m06/research/java/SyntheticMeal*.java'
+      - 'tests/m06-research/*Meal*Test.java'
+      - 'tests/m06-research/run-meal-input.sh'
+      - 'modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java'
       - 'tests/work-apk/m06-fixture/**'
       - '.github/workflows/v4-m06-isolated-fixture.yml'
 
@@ -20,6 +24,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Verify meal input and exact nutrition independently
+        run: bash tests/m06-research/run-meal-input.sh
       - name: Install Android build tools
         shell: bash
         run: |

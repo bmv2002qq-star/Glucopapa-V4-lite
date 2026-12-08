@@ -44,6 +44,7 @@ public final class FixtureCalcActivity extends Activity {
         add(body,"Другая единица CGM",Scenario.WRONG_UNIT);
         add(body,"Другой снимок",Scenario.DIFFERENT_SNAPSHOT);
         add(body,"Истёк срок входов",Scenario.EXPIRED);
+        add(body,"Неизвестные углеводы в порции",Scenario.MEAL_CARBS_UNKNOWN);
         var scroll=new ScrollView(this);scroll.addView(body);setContentView(scroll);body.requestApplyInsets();
     }
     private TextView text(LinearLayout parent,String caption){
@@ -67,7 +68,9 @@ public final class FixtureCalcActivity extends Activity {
         });
         reason.setText(switch(outcome.reason()){
             case NO_ENGINE -> "Испытательное ядро не подключено. Числа нет.";
-            case MISSING -> "Не хватает входа. Нулём не заменяется.";
+            case MISSING -> report.scenarioId().equals(Scenario.MEAL_CARBS_UNKNOWN.name())
+                ? "Углеводы одной порции неизвестны. Частичная сумма не считается итогом."
+                : "Не хватает входа. Нулём не заменяется.";
             case UNIT -> "Единицы не совпадают. Пересчёт не выполнялся.";
             case SNAPSHOT -> "Входы относятся к разным снимкам.";
             case EXPIRED -> "Срок синтетического сценария истёк.";

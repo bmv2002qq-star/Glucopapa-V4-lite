@@ -1,17 +1,18 @@
+package org.glukopapa.v4.lite.research.calc;
+
 import java.time.Instant;
 import java.util.Optional;
 import org.glukopapa.v4.lite.plate.PortionLedger;
-import org.glukopapa.v4.lite.research.calc.SyntheticInputGate;
 
-/** Host-only synthetic MEAL bridge; does not read or write records or produce a model result. */
-final class SyntheticMealInput {
+/** Synthetic-only MEAL bridge; does not read or write records or produce a model result. */
+public final class SyntheticMealInput {
     private SyntheticMealInput() {}
 
     /** Built independently by the fixture harness, never from the offered input. */
-    record Pin(SyntheticInputGate.Snapshot snapshot, PortionLedger.Plan plan, String evidence, Instant expires) {}
-    record Offered(SyntheticInputGate.Snapshot snapshot, PortionLedger.Plan plan) {}
+    public record Pin(SyntheticInputGate.Snapshot snapshot, PortionLedger.Plan plan, String evidence, Instant expires) {}
+    public record Offered(SyntheticInputGate.Snapshot snapshot, PortionLedger.Plan plan) {}
 
-    static Optional<SyntheticInputGate.Input> prepare(Pin pin, Offered offered) {
+    public static Optional<SyntheticInputGate.Input> prepare(Pin pin, Offered offered) {
         if (pin == null || offered == null || pin.plan() == null || pin.snapshot() == null
                 || pin.snapshot().scope() != SyntheticInputGate.Scope.FIXTURE
                 || pin.snapshot().captured() == null || pin.expires() == null

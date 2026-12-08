@@ -1,6 +1,9 @@
 package org.glukopapa.v4.lite.research.m06;
 
 import java.time.Instant;
+import java.math.BigDecimal;
+import org.glukopapa.v4.lite.plate.PortionLedger;
+import org.glukopapa.v4.lite.research.calc.SyntheticMealInput;
 import java.util.ArrayList;
 import java.util.List;
 import org.glukopapa.v4.lite.contract.ResultStamp;
@@ -10,7 +13,7 @@ import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 
 final class FixedCalcScenarios {
     private FixedCalcScenarios(){}
-    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED }
+    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN }
     private static final Instant CUT=Instant.parse("2000-01-01T00:00:00Z"),END=CUT.plusSeconds(10);
     private static final Snapshot STAMP=new Snapshot(Scope.FIXTURE,"qa-m06-android",1,4,2,"c".repeat(64),CUT);
     private static final List<Pin> PINS=List.of(new Pin(Role.MEAL,"fixture-meal",null,Shape.PREPARED),
@@ -26,7 +29,7 @@ final class FixedCalcScenarios {
             case SETTINGS->Unit.SETTINGS_VERSION;
         };
     }
-    static final String RESULT_VERSION="M06-INPUT-v1";
+    static final String RESULT_VERSION="M06-INPUT-v2";
     record Report(String version,String scenarioId,long inputRevision,long settingsRevision,Outcome outcome){}
     static Report run(Scenario scenario){
         return report(scenario.name(),run(scenario,null));
@@ -42,16 +45,39 @@ final class FixedCalcScenarios {
     private static Report report(String scenarioId,Outcome outcome){
         return new Report(RESULT_VERSION,scenarioId,STAMP.revision(),STAMP.settingsRevision(),outcome);
     }
+    private static final PortionLedger.Plan COMPLETE=meal("complete",new BigDecimal("8"));
+    private static final PortionLedger.Plan INCOMPLETE=meal("incomplete",null);
+    private static PortionLedger.Plan meal(String id,BigDecimal liquidCarbs){
+        return new PortionLedger.Plan("fixture-"+id,List.of(
+            portion("solid",PortionLedger.Unit.G,"12.5",new BigDecimal("32")),
+            portion("liquid",PortionLedger.Unit.ML,"50",liquidCarbs)));
+    }
+    private static PortionLedger.Portion portion(String id,PortionLedger.Unit unit,String amount,BigDecimal carbs){
+        var product=new PortionLedger.Product(id,"fixture-v1","synthetic",unit,
+            new PortionLedger.Nutrients(carbs,null,null,null));
+        return new PortionLedger.Portion(id,product,unit,new BigDecimal(amount));
+    }
     private static Outcome run(Scenario scenario,Role missing){
         // Nothing comes from Android, intents, user preferences, or another module.
+        var expectedStamp=scenario==Scenario.MEAL_CARBS_UNKNOWN
+            ?new Snapshot(Scope.FIXTURE,"qa-m06-meal-incomplete",STAMP.epoch(),STAMP.revision(),
+                STAMP.settingsRevision(),"d".repeat(64),CUT):STAMP;
         var input=new ArrayList<TaggedInput>();
         for(var pin:PINS){
             var role=pin.role();
             if(role==missing)continue;
             var stamp=role==Role.MEAL&&scenario==Scenario.DIFFERENT_SNAPSHOT
                 ?new Snapshot(Scope.FIXTURE,STAMP.fixtureId(),STAMP.epoch(),STAMP.revision()+1,
-                    STAMP.settingsRevision(),STAMP.inputDigest(),STAMP.captured()):STAMP;
+                    STAMP.settingsRevision(),STAMP.inputDigest(),STAMP.captured()):expectedStamp;
             var unit=role==Role.CGM&&scenario==Scenario.WRONG_UNIT?Unit.GLUCOSE_MG_DL:unit(role);
+            if(role==Role.MEAL&&scenario!=Scenario.DIFFERENT_SNAPSHOT){
+                var plan=scenario==Scenario.MEAL_CARBS_UNKNOWN?INCOMPLETE:COMPLETE;
+                var pinned=new SyntheticMealInput.Pin(expectedStamp,plan,pin.evidence(),END);
+                var offered=new SyntheticMealInput.Offered(stamp,plan);
+                SyntheticMealInput.prepare(pinned,offered)
+                    .ifPresent(prepared->input.add(new TaggedInput(prepared,unit)));
+                continue;
+            }
             var kind=role==Role.COB?ResultStamp.Model.COB:role==Role.IOB?ResultStamp.Model.IOB:null;
             // Control metadata only; no provider, measured values, algorithms, or results from M04/M05.
             var metadata=kind==null?null:new ResultStamp.Metadata(kind,ResultStamp.Scope.TEST,ResultStamp.Status.MODEL_ESTIMATE,
@@ -59,6 +85,6 @@ final class FixedCalcScenarios {
                 stamp.settingsRevision(),CUT.toString(),END.toString(),pin.evidence());
             input.add(new TaggedInput(new Input(role,stamp,pin.shape(),State.READY,pin.evidence(),END,metadata),unit));
         }
-        return SyntheticCalcContract.assess(new Expected(STAMP,scenario==Scenario.EXPIRED?END:CUT,END,PINS),input);
+        return SyntheticCalcContract.assess(new Expected(expectedStamp,scenario==Scenario.EXPIRED?END:CUT,END,PINS),input);
     }
 }

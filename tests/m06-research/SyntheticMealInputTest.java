@@ -1,9 +1,10 @@
+package org.glukopapa.v4.lite.research.calc;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import org.glukopapa.v4.lite.contract.ResultStamp;
 import org.glukopapa.v4.lite.plate.PortionLedger;
-import org.glukopapa.v4.lite.research.calc.SyntheticInputGate;
 import static org.glukopapa.v4.lite.research.calc.SyntheticInputGate.*;
 
 final class SyntheticMealInputTest {
