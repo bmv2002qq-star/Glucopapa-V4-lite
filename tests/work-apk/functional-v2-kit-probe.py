@@ -411,8 +411,42 @@ def refresh_calendar(out):
             adb("uninstall", pkg, check=False)
 
 
+def refresh_version_only(out):
+    """WORK-202: confirm the exact unconfigured CORE can read metadata, not the provider."""
+    spec = importlib.util.spec_from_file_location(
+        "version_only", pathlib.Path(__file__).with_name("xdrip-version-only-probe.py"))
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    probe.main(out)
+    adb = u.adb
+    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in e.PKGS.values()):
+        raise RuntimeError("Refusing existing apps")
+    installed = []
+    try:
+        for role, pkg in e.PKGS.items():
+            install(out / ("functional/core.apk" if role == "core" else role + ".apk"))
+            installed.append(pkg)
+        u.launch(e.ACTS["core"])
+        for label in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды",
+                      "Разрешить предложения инъекций"):
+            e.tap("core", label)
+        e.expect("core", "Техническая схема журнала: 2")
+        e.journal("Нет записей за этот день.")
+        u.launch(e.ACTS["m02"])
+        e.expect("m02", "Подтверждение проходит в CORE.")
+        u.launch(e.ACTS["m03"])
+        e.expect("m03", "Записать уже сделанную инъекцию")
+        print("PASS exact unconfigured Android 16 kit opens all four packages and never reads xDrip through the version control", flush=True)
+    finally:
+        adb("shell", "rm", "-f", u.DUMP, check=False)
+        for pkg in reversed(installed):
+            adb("uninstall", pkg, check=False)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-calendar":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-version-only":
+        refresh_version_only(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-calendar":
         refresh_calendar(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-journal-and-plate":
         refresh_journal_and_plate(pathlib.Path(sys.argv[1]))
@@ -423,4 +457,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only]")
