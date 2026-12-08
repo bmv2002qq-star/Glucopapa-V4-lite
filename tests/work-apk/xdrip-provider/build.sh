@@ -6,8 +6,8 @@ cd "$(dirname "$0")/../../.."
 case "${2:-pair}" in
   pair) modes=(trusted foreign); manifest=AndroidManifest.xml ;;
   --permission-only) modes=(trusted); manifest=PermissionManifest.xml ;;
-  --functional-preview|--near-expiry) modes=(trusted); manifest=AndroidManifest.xml ;;
-  *) echo "Expected --permission-only, --functional-preview, --near-expiry or no option" >&2; exit 2 ;;
+  --functional-preview|--near-expiry|--metadata-only) modes=(trusted); manifest=AndroidManifest.xml ;;
+  *) echo "Expected --permission-only, --functional-preview, --near-expiry, --metadata-only or no option" >&2; exit 2 ;;
 esac
 mkdir -p "$1"; out="$(realpath "$1")"
 tmp="$(mktemp -d)"
@@ -37,6 +37,10 @@ for mode in "${modes[@]}"; do
     --out "$out/sim-$mode.apk" "$tmp/aligned.apk"
   "$t/apksigner" verify "$out/sim-$mode.apk"
 done
+if [[ "${2:-}" == --metadata-only ]]; then
+  env -u WORK_XDRIP_SIGNER_SHA256 -u WORK_XDRIP_VERSION_CODE bash tests/work-apk/build-entry-probe.sh "$out" functional
+  exit 0
+fi
 cert() { "$t/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
 pin="$(cert "$out/sim-trusted.apk")"
 [[ "$pin" =~ ^[0-9a-f]{64}$ ]]

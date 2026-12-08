@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
@@ -47,7 +48,7 @@ public final class WorkSourceStatusActivity extends Activity {
                 || !XdripDisplayContract.DEFAULT_PACKAGE.equals(intent.getData().getSchemeSpecificPart()))return;
             main.removeCallbacks(expireRecent);
             if(current!=null)cancel(current);
-            result.setText(SOURCE_CHANGED);
+            result.setText(versionOnly!=null ? "Пакет xDrip изменился. Уточните код версии снова." : SOURCE_CHANGED);
         }
     };
     private CancellationSignal current;
@@ -56,6 +57,7 @@ public final class WorkSourceStatusActivity extends Activity {
     private TextView result;
     private Button check;
     private Button preview;
+    private Button versionOnly;
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -80,6 +82,10 @@ public final class WorkSourceStatusActivity extends Activity {
                 : "Только проверка источника. Значения не показываются, история не ведётся.");
         panel.addView(note);
         check=new Button(this);check.setText("Проверить источник");check.setOnClickListener(v->begin(false));panel.addView(check);
+        if(functional && !hasConfiguredSource && WorkLedgerMode.canStart(this)){
+            versionOnly=new Button(this);versionOnly.setText("Узнать код версии xDrip");
+            versionOnly.setOnClickListener(v->readInstalledVersion());panel.addView(versionOnly);
+        }
         if(canPreview){
             preview=new Button(this);preview.setText("Показать одно показание xDrip");
             preview.setOnClickListener(v->begin(true));panel.addView(preview);
@@ -94,7 +100,7 @@ public final class WorkSourceStatusActivity extends Activity {
         super.onResume();
         if(!WorkLedgerMode.functional())return;
         visible=true;
-        if(!WorkXdripPin.SHA.isEmpty() && !observingSource){
+        if((!WorkXdripPin.SHA.isEmpty() || versionOnly!=null) && !observingSource){
             var filter=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
             filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
             filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
@@ -131,6 +137,23 @@ public final class WorkSourceStatusActivity extends Activity {
         result.setText(INITIAL);
     }
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+
+    private void readInstalledVersion(){
+        if(!visible || !hasWindowFocus() || versionOnly==null || !WorkXdripPin.SHA.isEmpty()
+                || !WorkLedgerMode.canStart(this) || isFinishing() || isDestroyed())return;
+        try {
+            // Package metadata only. Do not ask the provider, trust a certificate or enable preview.
+            var direct=getPackageManager().getPackageInfo(XdripDisplayContract.DEFAULT_PACKAGE,
+                PackageManager.PackageInfoFlags.of(0));
+            long version=direct.getLongVersionCode();
+            if(version<=0){result.setText("Код версии xDrip недоступен. Показания не читались.");return;}
+            result.setText("Код версии xDrip: "+version+". Источник не подтверждён. Показания не читались.");
+        }catch(PackageManager.NameNotFoundException missing){
+            result.setText("Пакет xDrip не найден. Показания не читались.");
+        }catch(RuntimeException unavailable){
+            result.setText("Код версии xDrip недоступен. Показания не читались.");
+        }
+    }
 
     private void begin(boolean show){
         if(!visible || current!=null || (hidesWhenCovered() && !hasWindowFocus())
