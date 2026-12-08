@@ -1,0 +1,17 @@
+name: V4 Lite pinned LoopKit COB reference
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - 'tests/m04-loopkit-reference/**'
+      - '.github/workflows/v4-m04-loopkit-reference.yml'
+permissions:
+  contents: read
+jobs:
+  static-shape:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare unmodified upstream static shape with Q14 fixtures
+        run: bash tests/m04-loopkit-reference/run.sh
