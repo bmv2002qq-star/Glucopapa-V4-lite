@@ -207,6 +207,30 @@ def zone_preference(adb, before):
         adb("shell","cmd","alarm","set-timezone",original,check=False)
 
 
+def check_owner_notes(adb):
+    label="УК, г/ЕД"
+    u.click(u.CORE,"Создать локальный профиль")
+    u.click(u.CORE,"Ручные настройки")
+    u.node(u.CORE,"Ревизия 0. Только запись. Расчёты не используют эти данные.")
+    raw=u.node(u.CORE,label).get("text","")
+    if raw not in ("",label):
+        raise AssertionError("Unexpected default in manual note")
+    u.click(u.CORE,label)
+    adb("shell","input","text","1.25")
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    u.click(u.CORE,"Сохранить")
+    u.node(u.CORE,"Ревизия 1. Сохранено как запись, без расчётов.")
+    adb("shell","am","force-stop",u.CORE)
+    u.launch(u.CORE_ACTIVITY)
+    u.click(u.CORE,"Ручные настройки")
+    u.node(u.CORE,"Ревизия 1. Только запись. Расчёты не используют эти данные.")
+    if u.node(u.CORE,label).get("text")!="1.25":
+        raise AssertionError("Fixture note was not restored exactly")
+    if u.node(u.CORE,"Цель, ммоль/л").get("text","") not in ("","Цель, ммоль/л"):
+        raise AssertionError("An unspecified field was filled")
+    print("PASS owner note persists across CORE restart, blank stays unset and no calculation runs",flush=True)
+
+
 def main(out, mode=None):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
@@ -221,6 +245,9 @@ def main(out, mode=None):
                 raise AssertionError("Fixture installation failed")
             installed.append(pkg)
         u.launch(u.CORE_ACTIVITY)
+        if mode == "--owner-notes":
+            check_owner_notes(adb)
+            return
         if mode == "--zone-preference":
             u.click(u.CORE, "Создать локальный профиль")
         u.click(u.CORE, "Состояние источника xDrip")
@@ -270,6 +297,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))

@@ -84,6 +84,10 @@ public final class WorkCoreActivity extends Activity {
         button(panel,"Состояние источника xDrip",()->startActivity(new Intent(this,WorkSourceStatusActivity.class)));
         button(panel,"Модули V4 Lite",()->startActivity(new Intent(this,WorkModuleStatusActivity.class)));
         if(WorkLedgerMode.functional()){
+            button(panel,"Ручные настройки",()->{
+                if(owner.ready())WorkOwnerParameterNotes.open(this);
+                else status.setText("Сначала создайте локальный профиль.");
+            });
             backup=button(panel,"Зашифрованная копия журнала",()->{
                 if(owner.ready() && WorkLedgerMode.canStart(this) && hasWindowFocus())WorkLedgerMode.openExport(this);
             });
