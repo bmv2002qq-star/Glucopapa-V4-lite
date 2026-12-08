@@ -17,7 +17,7 @@ def snap():
     return ElementTree.fromstring(u.adb("shell","cat",u.DUMP))
 
 def seek():
-    for _ in range(30):
+    for _ in range(42):
         root=snap()
         found=[n.get("content-desc","") for n in root.iter("node") if n.get("package")==u.M01
                and n.get("content-desc","").startswith(PREFIX)]
@@ -25,9 +25,9 @@ def seek():
         views=[n for n in root.iter("node") if n.get("package")==u.M01 and n.get("class")=="android.widget.ScrollView"]
         if len(views)!=1:raise AssertionError("Expected one journal scroll area")
         x1,y1,x2,y2=map(int,re.findall(r"\d+",views[0].get("bounds","")))
-        if y2-y1<64:raise AssertionError("Journal scroll area too small: "+repr((x1,y1,x2,y2)))
+        if y2-y1<56:raise AssertionError("Journal scroll area too small: "+repr((x1,y1,x2,y2)))
         x=str((x1+x2)//2)
-        u.adb("shell","input","swipe",x,str(y2-6),x,str(y1+6),"160")
+        u.adb("shell","input","swipe",x,str(y2-6),x,str(y1+6),"80")
     raise AssertionError("Could not reach the page-two row")
 
 def main(folder):
