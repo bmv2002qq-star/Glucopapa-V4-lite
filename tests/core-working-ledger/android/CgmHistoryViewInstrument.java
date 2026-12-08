@@ -68,6 +68,14 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
                     check(colorNear(bitmap,111,141) && colorNear(bitmap,321,141),"Both segments render");
                     check(!colorNear(bitmap,216,141),"No line is drawn across the gap");
                     bitmap.recycle();
+                    view.showHistory(data,FROM.plusMillis(1),TO);
+                    check(view.getContentDescription().toString().contains("для этого периода не загружена"),"Previous interval is refused");
+                    bitmap=render(view);
+                    check(!colorNear(bitmap,111,141) && !colorNear(bitmap,321,141),"Previous period leaves no plotted points");
+                    bitmap.recycle();
+                    view.showHistory(empty,FROM,TO.plusMillis(1));
+                    check(view.getContentDescription().toString().contains("для этого периода не загружена"),
+                        "An old empty result cannot classify a new period");
                     view.showHistory(mixed,FROM,TO);
                     check(view.getContentDescription().toString().contains("Последняя запись непригодна"),"Latest conflict is explained");
                     bitmap=render(view);
@@ -89,7 +97,7 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
             });
             if(error[0]!=null)throw new AssertionError("Native view",error[0]);
             result.putString("result","PASS");
-            result.putString("detail","SQLite history rendered on Android Canvas; separate segments, no connecting pixels across gap, accessible stale state, unusable, unapproved or detached view clears prior data; empty and unusable are distinct; latest conflict is explicit and not replaced with an older value");
+            result.putString("detail","SQLite history rendered on Android Canvas; separate segments, no connecting pixels across gap, accessible stale state, unusable, unapproved or detached view clears prior data; empty and unusable are distinct; latest conflict is explicit and not replaced with an older value; result for a different period clears the graph and does not classify new data");
             finish(Activity.RESULT_OK,result);
         }catch(Exception|AssertionError e){
             result.putString("result","FAIL");result.putString("reason",android.util.Log.getStackTraceString(e));

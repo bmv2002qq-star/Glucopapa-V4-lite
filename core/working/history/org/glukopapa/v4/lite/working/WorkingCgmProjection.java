@@ -15,7 +15,13 @@ import org.glukopapa.v4.lite.chart.CgmChart;
  */
 final class WorkingCgmProjection {
     enum Status { SOURCE_NOT_APPROVED, NO_LOCAL_ROWS, LOCAL_ROWS_UNUSABLE, WINDOW_TOO_DENSE, LOCAL_ROWS }
-    record Result(Status status, Optional<CgmChart.Graph> graph) {}
+    record Result(Status status, Optional<CgmChart.Graph> graph, Instant start, Instant end) {
+        Result {
+            Objects.requireNonNull(status);Objects.requireNonNull(graph);
+            if(start==null || end==null || !start.isBefore(end) || (status==Status.LOCAL_ROWS)!=graph.isPresent())
+                throw new IllegalArgumentException("Invalid CGM history result");
+        }
+    }
     private WorkingCgmProjection(){}
 
     static Result read(WorkingCgmStore store,String profile,Optional<WorkingCgmStore.Source> approvedHistory,
@@ -27,12 +33,12 @@ final class WorkingCgmProjection {
             || rowLimit<1 || rowLimit>WorkingCgmStore.MAX_ROWS || gap==null || gap.isNegative() || gap.isZero()
             || maxAge==null || maxAge.isNegative() || maxAge.isZero())
             throw new IllegalArgumentException("Invalid chart window");
-        if(approvedHistory.isEmpty())return empty(Status.SOURCE_NOT_APPROVED);
+        if(approvedHistory.isEmpty())return empty(Status.SOURCE_NOT_APPROVED,start,end);
         var window=store.window(profile,approvedHistory.orElseThrow(),start.toEpochMilli(),end.toEpochMilli(),rowLimit);
         // A LIMIT boundary can cut a conflicting timestamp in half. Do not graph any partial window.
-        if(window.truncated())return empty(Status.WINDOW_TOO_DENSE);
+        if(window.truncated())return empty(Status.WINDOW_TOO_DENSE,start,end);
         var rows=window.samples();
-        if(rows.isEmpty())return empty(Status.NO_LOCAL_ROWS);
+        if(rows.isEmpty())return empty(Status.NO_LOCAL_ROWS,start,end);
         var source=new CgmIntake.Source(profile,"approved-local-history",true);
         var intake=new CgmIntake(Duration.ZERO);
         var readings=new ArrayList<CgmIntake.Reading>(rows.size());
@@ -46,8 +52,8 @@ final class WorkingCgmProjection {
         }
         var graph=CgmChart.project(profile,source.id(),start,end,now,gap,maxAge,readings);
         // Retain the difference between no local data and a window containing only unusable samples.
-        if(graph.segments().isEmpty())return empty(Status.LOCAL_ROWS_UNUSABLE);
-        return new Result(Status.LOCAL_ROWS,Optional.of(graph));
+        if(graph.segments().isEmpty())return empty(Status.LOCAL_ROWS_UNUSABLE,start,end);
+        return new Result(Status.LOCAL_ROWS,Optional.of(graph),start,end);
     }
-    private static Result empty(Status status){return new Result(status,Optional.empty());}
+    private static Result empty(Status status,Instant start,Instant end){return new Result(status,Optional.empty(),start,end);}
 }

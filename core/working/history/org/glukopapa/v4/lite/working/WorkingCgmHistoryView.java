@@ -32,13 +32,18 @@ final class WorkingCgmHistoryView extends View {
         clearHistory();
         Objects.requireNonNull(result);Objects.requireNonNull(from);Objects.requireNonNull(until);
         if(!from.isBefore(until))throw new IllegalArgumentException("Empty chart period");
+        // A delayed response for different bounds must not be drawn in the new period.
+        if(!from.equals(result.start()) || !until.equals(result.end())){
+            setContentDescription(TITLE+". История для этого периода не загружена.");
+            return;
+        }
         switch(result.status()){
             case SOURCE_NOT_APPROVED -> setContentDescription(TITLE+". Источник истории не подтверждён.");
             case NO_LOCAL_ROWS -> setContentDescription(TITLE+". Нет локальных записей за период.");
             case LOCAL_ROWS_UNUSABLE -> setContentDescription(TITLE+". Записи есть, но ни одна не пригодна для отображения.");
             case WINDOW_TOO_DENSE -> setContentDescription(TITLE+". Слишком много записей. Сократите период.");
             case LOCAL_ROWS -> {
-                graph=result.graph().orElseThrow();start=from;end=until;
+                graph=result.graph().orElseThrow();start=result.start();end=result.end();
                 var recent=graph.latest();
                 String latestStatus=recent==null ? " Последняя запись недоступна."
                     : recent.quality()!=CgmIntake.Quality.VALID || recent.mmolL()==null
