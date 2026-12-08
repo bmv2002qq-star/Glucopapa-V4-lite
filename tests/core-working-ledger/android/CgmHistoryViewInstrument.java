@@ -60,7 +60,7 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
             runOnMainSync(()->{
                 try {
                     var view=new WorkingCgmHistoryView(context);
-                    view.showHistory(data,FROM,TO);
+                    view.showHistory(data,new WorkingCgmProjection.Request("render",Optional.of(source),FROM,TO));
                     String label=view.getContentDescription().toString();
                     check(label.contains("Точек: 4. Разрывов: 1.") && label.contains("устарело"),"Accessible gap and freshness");
                     var bitmap=render(view);
@@ -68,36 +68,44 @@ public final class CgmHistoryViewInstrument extends Instrumentation {
                     check(colorNear(bitmap,111,141) && colorNear(bitmap,321,141),"Both segments render");
                     check(!colorNear(bitmap,216,141),"No line is drawn across the gap");
                     bitmap.recycle();
-                    view.showHistory(data,FROM.plusMillis(1),TO);
+                    view.showHistory(data,new WorkingCgmProjection.Request("render",Optional.of(source),FROM.plusMillis(1),TO));
                     check(view.getContentDescription().toString().contains("для этого периода не загружена"),"Previous interval is refused");
                     bitmap=render(view);
                     check(!colorNear(bitmap,111,141) && !colorNear(bitmap,321,141),"Previous period leaves no plotted points");
                     bitmap.recycle();
-                    view.showHistory(empty,FROM,TO.plusMillis(1));
+                    view.showHistory(empty,new WorkingCgmProjection.Request("empty",Optional.of(source),FROM,TO.plusMillis(1)));
                     check(view.getContentDescription().toString().contains("для этого периода не загружена"),
                         "An old empty result cannot classify a new period");
-                    view.showHistory(mixed,FROM,TO);
+                    var changed=new WorkingCgmStore.Source("fixture.source","fixture.data","b".repeat(64),12);
+                    view.showHistory(data,new WorkingCgmProjection.Request("render",Optional.of(changed),FROM,TO));
+                    check(view.getContentDescription().toString().contains("Источник или профиль изменился"),"Different signer rejected");
+                    bitmap=render(view);check(!colorNear(bitmap,111,141),"No points after source switch");bitmap.recycle();
+                    view.showHistory(data,new WorkingCgmProjection.Request("other",Optional.of(source),FROM,TO));
+                    check(view.getContentDescription().toString().contains("Источник или профиль изменился"),"Different profile rejected");
+                    view.showHistory(data,new WorkingCgmProjection.Request("render",Optional.empty(),FROM,TO));
+                    check(view.getContentDescription().toString().contains("Источник или профиль изменился"),"Source revoked before display is rejected");
+                    view.showHistory(mixed,new WorkingCgmProjection.Request("mixed",Optional.of(source),FROM,TO));
                     check(view.getContentDescription().toString().contains("Последняя запись непригодна"),"Latest conflict is explained");
                     bitmap=render(view);
                     check(colorNear(bitmap,111,141) && !colorNear(bitmap,321,141),"Earlier segment only, no conflicting point");
                     bitmap.recycle();
-                    view.showHistory(unusable,FROM,TO);
+                    view.showHistory(unusable,new WorkingCgmProjection.Request("conflicts",Optional.of(source),FROM,TO));
                     check(view.getContentDescription().toString().contains("ни одна не пригодна"),"Explicit unusable history status");
                     bitmap=render(view);check(!colorNear(bitmap,111,141),"Conflicting history clears previous pixels");bitmap.recycle();
-                    view.showHistory(empty,FROM,TO);
+                    view.showHistory(empty,new WorkingCgmProjection.Request("empty",Optional.of(source),FROM,TO));
                     check(view.getContentDescription().toString().contains("Нет локальных записей"),"Empty history is distinguished");
-                    view.showHistory(data,FROM,TO);
-                    view.showHistory(blocked,FROM,TO);
+                    view.showHistory(data,new WorkingCgmProjection.Request("render",Optional.of(source),FROM,TO));
+                    view.showHistory(blocked,new WorkingCgmProjection.Request("render",Optional.empty(),FROM,TO));
                     check(view.getContentDescription().toString().contains("не подтверждён"),"Explicit unapproved status");
                     bitmap=render(view);check(!colorNear(bitmap,111,141),"Unapproved replaces previous pixels");bitmap.recycle();
-                    view.showHistory(data,FROM,TO);
+                    view.showHistory(data,new WorkingCgmProjection.Request("render",Optional.of(source),FROM,TO));
                     view.onDetachedFromWindow();
                     bitmap=render(view);check(!colorNear(bitmap,321,141),"Detach removes previous history");bitmap.recycle();
                 }catch(Throwable t){error[0]=t;}
             });
             if(error[0]!=null)throw new AssertionError("Native view",error[0]);
             result.putString("result","PASS");
-            result.putString("detail","SQLite history rendered on Android Canvas; separate segments, no connecting pixels across gap, accessible stale state, unusable, unapproved or detached view clears prior data; empty and unusable are distinct; latest conflict is explicit and not replaced with an older value; result for a different period clears the graph and does not classify new data");
+            result.putString("detail","SQLite history rendered on Android Canvas; separate segments, no connecting pixels across gap, accessible stale state, unusable, unapproved or detached view clears prior data; empty and unusable are distinct; latest conflict is explicit and not replaced with an older value; result for a different period clears the graph and does not classify new data; source and profile changes also invalidate prior results");
             finish(Activity.RESULT_OK,result);
         }catch(Exception|AssertionError e){
             result.putString("result","FAIL");result.putString("reason",android.util.Log.getStackTraceString(e));

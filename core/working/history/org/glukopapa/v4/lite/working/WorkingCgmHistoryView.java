@@ -28,13 +28,17 @@ final class WorkingCgmHistoryView extends View {
         clearHistory();
     }
 
-    void showHistory(WorkingCgmProjection.Result result,Instant from,Instant until){
+    void showHistory(WorkingCgmProjection.Result result,WorkingCgmProjection.Request expected){
         clearHistory();
-        Objects.requireNonNull(result);Objects.requireNonNull(from);Objects.requireNonNull(until);
-        if(!from.isBefore(until))throw new IllegalArgumentException("Empty chart period");
+        Objects.requireNonNull(result);Objects.requireNonNull(expected);
+        var received=result.request();
         // A delayed response for different bounds must not be drawn in the new period.
-        if(!from.equals(result.start()) || !until.equals(result.end())){
+        if(!expected.start().equals(received.start()) || !expected.end().equals(received.end())){
             setContentDescription(TITLE+". История для этого периода не загружена.");
+            return;
+        }
+        if(!expected.equals(received)){
+            setContentDescription(TITLE+". Источник или профиль изменился. История не загружена.");
             return;
         }
         switch(result.status()){
@@ -43,7 +47,7 @@ final class WorkingCgmHistoryView extends View {
             case LOCAL_ROWS_UNUSABLE -> setContentDescription(TITLE+". Записи есть, но ни одна не пригодна для отображения.");
             case WINDOW_TOO_DENSE -> setContentDescription(TITLE+". Слишком много записей. Сократите период.");
             case LOCAL_ROWS -> {
-                graph=result.graph().orElseThrow();start=result.start();end=result.end();
+                graph=result.graph().orElseThrow();start=received.start();end=received.end();
                 var recent=graph.latest();
                 String latestStatus=recent==null ? " Последняя запись недоступна."
                     : recent.quality()!=CgmIntake.Quality.VALID || recent.mmolL()==null
