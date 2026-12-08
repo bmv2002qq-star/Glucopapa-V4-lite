@@ -75,6 +75,10 @@ final class SyntheticCobInputTest {
         var unknownRef=new SyntheticCobContract.Reference(provenance,fixture(SyntheticResidual.Shape.RANGE,List.of(unknown),true));
         want(SyntheticCobInput.prepareBound(new SyntheticCobInput.BoundPin(S,unknownRef,coverage,"cob"),
             new SyntheticCobContract.Submission(provenance,offer(unknown)),T).isEmpty(),"unknown row cannot produce a tagged input");
+        want(typedGate(accepted).reason()==SyntheticCalcContract.Reason.UNIT,
+            "M06 will not call unitless fixture COB grams");
+    }
+    static SyntheticCalcContract.Outcome typedGate(SyntheticCalcContract.TaggedInput cob){
         var expected=new Expected(S,T,END,List.of());
         var tags=List.of(
             new SyntheticCalcContract.TaggedInput(new Input(Role.MEAL,S,Shape.PREPARED,State.READY,"meal",END,null),
@@ -83,11 +87,10 @@ final class SyntheticCobInputTest {
                 SyntheticCalcContract.Unit.GLUCOSE_MMOL_L),
             new SyntheticCalcContract.TaggedInput(new Input(Role.SETTINGS,S,Shape.PREPARED,State.READY,"settings",END,null),
                 SyntheticCalcContract.Unit.SETTINGS_VERSION),
-            accepted,
+            cob,
             new SyntheticCalcContract.TaggedInput(new Input(Role.IOB,S,Shape.POINT,State.UNKNOWN,"iob",END,null),
                 SyntheticCalcContract.Unit.INSULIN_UNITS));
-        want(SyntheticCalcContract.assess(expected,tags).reason()==SyntheticCalcContract.Reason.UNIT,
-            "M06 will not call unitless fixture COB grams");
+        return SyntheticCalcContract.assess(expected,tags);
     }
 
     public static void main(String[] args) {
@@ -99,10 +102,9 @@ final class SyntheticCobInputTest {
                 && metadataGate(range,Shape.RANGE)==Decision.READY_FOR_FIXTURE,"verified RANGE");
         want(point.input().shape()==Shape.POINT && metadataGate(point,Shape.POINT)==Decision.READY_FOR_FIXTURE,"verified POINT");
         want(metadataGate(range,Shape.POINT)==Decision.REFUSE_SHAPE && metadataGate(point,Shape.RANGE)==Decision.REFUSE_SHAPE,"no shape coercion");
-        var onlyCob=new Expected(S,T,END,List.of());
         for(var produced:List.of(point,range)){
             want(produced.unit()==SyntheticCalcContract.Unit.FIXTURE_UNITLESS
-                    && SyntheticCalcContract.assess(onlyCob,List.of(produced)).reason()==SyntheticCalcContract.Reason.UNIT,
+                    && typedGate(produced).reason()==SyntheticCalcContract.Reason.UNIT,
                     "legacy input retains the unit tag and cannot enter the typed gate as grams");
         }
         var empty = pin(S,SyntheticResidual.Shape.RANGE,List.of(),true,"cob");
