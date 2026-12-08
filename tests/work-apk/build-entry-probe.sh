@@ -13,7 +13,7 @@ done
 pin() { "$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/$1.p12" -storepass:env WORK_ENTRY_PASS \
   -alias "$WORK_ENTRY_ALIAS" | sha256sum | cut -d ' ' -f 1; }
 export WORK_CORE_SIGNER_SHA256="$(pin core)" WORK_M02_SIGNER_SHA256="$(pin m02)" WORK_M03_SIGNER_SHA256="$(pin m03)"
-if [[ "${2:-}" == functional-meal-picker || "${2:-}" == functional-journal-head ]]; then
+if [[ "${2:-}" == functional-meal-picker || "${2:-}" == functional-journal-head || "${2:-}" == functional-journal-live ]]; then
   WORK_M01_KEYSTORE="$tmp/m01.p12" WORK_M01_ALIAS="$WORK_ENTRY_ALIAS" WORK_M01_PASS="$WORK_ENTRY_PASS" \
     WORK_PEER_SIGNER_SHA256="$WORK_CORE_SIGNER_SHA256" WORK_M01_VERSION_CODE=1 bash tools/build-work-pair.sh "$1" m01
 else
@@ -56,8 +56,8 @@ with open(sys.argv[1],"x",encoding="utf-8") as f:
 INNER
 fi
 journal_head_probe=false
-if [[ "${2:-}" == functional-journal-head ]]; then journal_head_probe=true; fi
-if [[ "${2:-}" == functional || "${2:-}" == functional-meal-picker || "${2:-}" == functional-module-compat || "${2:-}" == functional-journal-head ]]; then
+if [[ "${2:-}" == functional-journal-head || "${2:-}" == functional-journal-live ]]; then journal_head_probe=true; fi
+if [[ "${2:-}" == functional || "${2:-}" == functional-meal-picker || "${2:-}" == functional-module-compat || "${2:-}" == functional-journal-head || "${2:-}" == functional-journal-live ]]; then
   WORK_JOURNAL_HEAD_PROBE="$journal_head_probe" WORK_LEDGER_V2_FUNCTIONAL=true WORK_CORE_KEYSTORE="$tmp/core.p12" WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" \
     WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=2 WORK_PEER_SIGNER_SHA256="$(pin m01)" \
     bash tools/build-work-pair.sh "$1/functional" core
@@ -69,7 +69,7 @@ if [[ "${2:-}" == functional-module-compat ]]; then
   WORK_ENTRY_BOUND_TRIAL=true WORK_ENTRY_KEYSTORE="$tmp/m02.p12" WORK_ENTRY_VERSION_CODE=1 \
     bash tools/build-work-entry.sh m02 "$1/incompatible"
 fi
-if [[ "${2:-}" == functional-meal-picker ]]; then
+if [[ "${2:-}" == functional-meal-picker || "${2:-}" == functional-journal-live ]]; then
   PROBE_CORE_KEY="$tmp/core.p12" bash tests/work-apk/transfer/build-instrument.sh "$1/functional" meal-picker
 fi
 if [[ "${2:-}" == core-v2 || "${2:-}" == bound-v2 ]]; then
@@ -97,7 +97,7 @@ if [[ "${2:-}" == module-verify ]]; then
     bash tools/build-work-entry.sh m02 "$1/bound"
 fi
 out="$(realpath "$1")"
-if [[ "${2:-}" == functional-meal-picker || "${2:-}" == functional-journal-head ]]; then
+if [[ "${2:-}" == functional-meal-picker || "${2:-}" == functional-journal-head || "${2:-}" == functional-journal-live ]]; then
   (cd "$out"; sha256sum functional/core.apk m01.apk m02.apk m03.apk > SHA256SUMS)
 else
   (cd "$out"; sha256sum core.apk m01.apk m02.apk m03.apk > SHA256SUMS)

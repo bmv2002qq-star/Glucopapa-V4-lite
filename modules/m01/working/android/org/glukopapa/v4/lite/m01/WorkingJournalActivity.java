@@ -96,6 +96,10 @@ public abstract class WorkingJournalActivity extends Activity {
     private enum TypeFilter { ALL, MEAL, INJECTION }
     private TypeFilter filter=TypeFilter.ALL;
     private boolean visible,busy;
+    private static final long CHANGE_CHECK_MS=8_000;
+    private String changeTag;
+    private boolean checkingChange;
+    private final Runnable checkChange=this::checkCurrentChange;
     private long generation;
     private String cursor;
     private Pairing displayed;
@@ -261,7 +265,7 @@ public abstract class WorkingJournalActivity extends Activity {
         super.onResume(); resumed=true;resumeReturn();updateCoreHome();
     }
     @Override protected final void onPause() {
-        resumed=false;coreNavigationEpoch++;updateCoreHome();
+        resumed=false;coreNavigationEpoch++;cancelChangeCheck();updateCoreHome();
         if(nutritionDialog!=null){var dialog=nutritionDialog;nutritionDialog=null;dialog.dismiss();}
         super.onPause();
     }
@@ -270,6 +274,7 @@ public abstract class WorkingJournalActivity extends Activity {
         if (!visible) return;
         boolean refresh = nutritionFocus.change(focused);
         if (!focused) {
+            cancelChangeCheck();
             showNutrition(null);
         } else if (returnAnchor!=null) {
             resumeReturn();
@@ -282,6 +287,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
     @Override protected final void onStop() {
         visible=false;
+        cancelChangeCheck();
         unregisterReceiver(localDayReceiver);
         if(returnSearching)forgetReturn();
         nutritionFocus.stop();
@@ -404,7 +410,7 @@ public abstract class WorkingJournalActivity extends Activity {
         if (!window.start().isBefore(window.end())) { load(false); return; }
         var anchor=lastMatchingTime;
         long request=++generation, ticket=nutritionFocus.token(), navEpoch=coreNavigationEpoch;
-        busy=true; updateCoreHome();
+        busy=true; cancelChangeCheck(); updateCoreHome();
         worker.execute(()->{
             var first=WorkingJournalClient.read(this,paired.core(),paired.profile(),window.start(),window.end(),pageSize(),null);
             // A projected page can be empty and still have more raw rows. Prove current
@@ -416,7 +422,7 @@ public abstract class WorkingJournalActivity extends Activity {
                 if (!visible || isFinishing() || request!=generation) return;
                 busy=false;
                 if (!resumed || navEpoch!=coreNavigationEpoch || !nutritionFocus.allows(ticket) || !hasWindowFocus()) {
-                    updateCoreHome(); return;
+                    updateCoreHome(); scheduleChangeCheck(); return;
                 }
                 if (!paired.equals(pairing()) || !zone.equals(displayZone())) { load(false); return; }
                 if (page.state()!=WorkingJournalClient.State.OK) { show(page); return; }
@@ -429,7 +435,51 @@ public abstract class WorkingJournalActivity extends Activity {
         });
     }
 
+    private void cancelChangeCheck(){
+        if(scroll!=null)scroll.removeCallbacks(checkChange);
+    }
+
+    private boolean canCheckChange(){
+        return visible && resumed && hasWindowFocus() && !busy && !checkingChange
+            && !returnSearching && returnAnchor==null && !isFinishing() && !isDestroyed()
+            && displayed!=null && changeTag!=null;
+    }
+
+    private void scheduleChangeCheck(){
+        cancelChangeCheck();
+        if(canCheckChange())scroll.postDelayed(checkChange,CHANGE_CHECK_MS);
+    }
+
+    private void checkCurrentChange(){
+        if(!canCheckChange())return;
+        var paired=displayed;
+        if(!paired.equals(pairing()) || refreshCalendar(Instant.now())){load(false);return;}
+        var tag=changeTag;
+        long atGeneration=generation;
+        long atNavigation=coreNavigationEpoch;
+        checkingChange=true;
+        worker.execute(()->{
+            var state=WorkingJournalClient.checkSnapshot(this,paired.core(),paired.profile(),tag);
+            runOnUiThread(()->{
+                checkingChange=false;
+                if(!visible || !resumed || !hasWindowFocus() || isFinishing() || isDestroyed()
+                    || atGeneration!=generation || atNavigation!=coreNavigationEpoch
+                    || !paired.equals(displayed) || !tag.equals(changeTag)){
+                    scheduleChangeCheck();return;
+                }
+                if(!paired.equals(pairing()) || refreshCalendar(Instant.now())){load(false);return;}
+                switch(state){
+                    case UNCHANGED -> scheduleChangeCheck();
+                    case CHANGED -> load(false);
+                    case DENIED -> show(WorkingJournalClient.Page.empty(WorkingJournalClient.State.DENIED));
+                    case UNAVAILABLE -> show(WorkingJournalClient.Page.empty(WorkingJournalClient.State.UNAVAILABLE));
+                }
+            });
+        });
+    }
+
     private void clearPages(){
+        cancelChangeCheck();changeTag=null;
         pages.reset();cursor=null;last=null;lastMatchingTime=null;count=meals=injections=matched=0;
         totals.setText("");showNutrition(null);rows.removeAllViews();scroll.scrollTo(0,0);
         updateCoreHome();
@@ -474,6 +524,11 @@ public abstract class WorkingJournalActivity extends Activity {
             });
             return;
         }
+        if(changeTag!=null && !changeTag.equals(page.changeTag())){
+            show(WorkingJournalClient.Page.empty(WorkingJournalClient.State.RESTART));
+            return;
+        }
+        changeTag=page.changeTag();
         if(last!=null && !page.rows().isEmpty()){
             var first=page.rows().get(0);
             int order=last.occurred().compareTo(first.occurred());
@@ -542,6 +597,7 @@ public abstract class WorkingJournalActivity extends Activity {
             else if(cursor==null || returnPages<=0 || !exact)forgetReturn();
             else resumeReturn();
         }
+        scheduleChangeCheck();
     }
     private void showLimit(){
         forgetReturn();

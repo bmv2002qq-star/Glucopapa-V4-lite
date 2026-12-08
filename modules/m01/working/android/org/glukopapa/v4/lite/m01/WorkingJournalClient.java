@@ -28,7 +28,8 @@ final class WorkingJournalClient {
     enum Amendment { NOT_REPORTED, ORIGINAL, AMENDED }
     enum Kind { MEAL, INJECTION }
     enum State { OK, DENIED, RESTART, UNAVAILABLE }
-    record Page(State state,List<Row> rows,String next) {
+    record Page(State state,List<Row> rows,String next,String changeTag) {
+        Page(State state,List<Row> rows,String next){this(state,rows,next,null);}
         Page { rows=List.copyOf(rows); }
         static Page empty(State state) { return new Page(state,List.of(),null); }
     }
@@ -69,6 +70,7 @@ final class WorkingJournalClient {
                 request.putString("to",to.toString());
                 request.putInt("limit",limit);
                 request.putBoolean("rowAmendment",true);
+                if(isWorkCore(target)) request.putBoolean("wantChangeTag",true);
                 if (cursor!=null) request.putString("cursor",cursor);
                 var result=client.call(withNutrition?"readPageWithNutrition.v1":"readPage.v1",null,request);
                 if (!trusted(context.getPackageManager(),target)) return View.empty(State.DENIED);
@@ -80,6 +82,37 @@ final class WorkingJournalClient {
             return View.empty(State.DENIED);
         } catch (android.os.RemoteException | android.os.BadParcelableException | IllegalArgumentException e) {
             return View.empty(State.UNAVAILABLE);
+        }
+    }
+
+    enum Change { UNCHANGED, CHANGED, DENIED, UNAVAILABLE }
+    static Change checkSnapshot(Context context,Endpoint target,String profile,String tag) {
+        if(!isWorkCore(target) || profile==null || !profile.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+            || tag==null || !tag.matches("[0-9a-f]{64}"))return Change.UNAVAILABLE;
+        var pm=context.getPackageManager();
+        try {
+            if(!trusted(pm,target))return Change.DENIED;
+            var uri=new Uri.Builder().scheme("content").authority(target.authority()).build();
+            try(var client=context.getContentResolver().acquireUnstableContentProviderClient(uri)){
+                if(client==null)return Change.UNAVAILABLE;
+                if(!trusted(pm,target))return Change.DENIED;
+                var request=new Bundle();
+                request.putInt("api",1);
+                request.putString("profile",profile);
+                request.putString("changeTag",tag);
+                var result=client.call("checkSnapshot.v1",null,request);
+                if(!trusted(pm,target))return Change.DENIED;
+                if(result==null || !result.keySet().equals(Set.of("code")))return Change.UNAVAILABLE;
+                return switch(result.getString("code","")){
+                    case "UNCHANGED" -> Change.UNCHANGED;
+                    case "CHANGED" -> Change.CHANGED;
+                    case "DENIED" -> Change.DENIED;
+                    default -> Change.UNAVAILABLE;
+                };
+            }
+        } catch(SecurityException unavailable){return Change.DENIED;}
+        catch(android.os.RemoteException | android.os.BadParcelableException | IllegalArgumentException unavailable){
+            return Change.UNAVAILABLE;
         }
     }
 
@@ -212,7 +245,10 @@ final class WorkingJournalClient {
                 var amendment=!reported?Amendment.NOT_REPORTED:amended[i]?Amendment.AMENDED:Amendment.ORIGINAL;
                 rows.add(new Row(id,at,Kind.valueOf(kinds[i]),amendment));
             }
-            return new Page(State.OK,rows,next);
+            String changeTag=result.getString("changeTag");
+            if(result.containsKey("changeTag") && (changeTag==null || !changeTag.matches("[0-9a-f]{64}")))
+                return Page.empty(State.UNAVAILABLE);
+            return new Page(State.OK,rows,next,changeTag);
         } catch (java.time.DateTimeException | IllegalArgumentException | ClassCastException | android.os.BadParcelableException ex) {
             return Page.empty(State.UNAVAILABLE);
         }
