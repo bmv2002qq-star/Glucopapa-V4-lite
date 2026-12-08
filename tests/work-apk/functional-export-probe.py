@@ -22,6 +22,10 @@ def field(role, label, value):
     u.node(e.PKGS[role], label, True)
     time.sleep(.35)
     u.adb("shell", "input", "text", value)
+    ime = u.adb("shell", "dumpsys", "input_method", check=False)
+    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime or "isInputViewShown=true" in ime:
+        u.adb("shell", "input", "keyevent", "4")
+        time.sleep(.35)
 
 def run(folder):
     adb = u.adb
