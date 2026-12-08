@@ -13,7 +13,8 @@ if [[ "${2:-}" == meal-picker ]]; then
   "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
-    core/working/java/org/glukopapa/v4/lite/working/*.java "$testdir/FixtureMealPicker.java"
+    core/working/java/org/glukopapa/v4/lite/working/*.java \
+    core/working/app/org/glukopapa/v4/lite/working/WorkingOwnerState.java "$testdir/FixtureMealPicker.java"
   "$JAVA_HOME/bin/jar" cf "$tmp/only-probe.jar" -C "$tmp/classes" org/glukopapa/v4/lite/working/FixtureMealPicker.class
   "$tools/d8" --release --min-api 36 --lib "$api" --classpath "$tmp/classes" --output "$tmp/dex" "$tmp/only-probe.jar"
   "$tools/aapt2" link -I "$api" --manifest "$testdir/AndroidManifest.xml" -o "$tmp/unsigned.apk"

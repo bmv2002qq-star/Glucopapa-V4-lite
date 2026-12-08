@@ -11,12 +11,13 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** Same-signer, separately installed test instrumentation; no classes bundled in CORE. */
 public final class FixtureMealPicker extends Instrumentation {
-    private boolean returnJournal;
+    private boolean returnJournal,revokeJournal;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         String mode=args==null?"":args.getString("fixture","");
         returnJournal="GP4JOURNALRETURN".equals(mode);
-        if (!returnJournal && !"GP4MEALPICKER".equals(mode)) {
+        revokeJournal="GP4JOURNALREVOKE".equals(mode);
+        if (!returnJournal && !revokeJournal && !"GP4MEALPICKER".equals(mode)) {
             finish(Activity.RESULT_CANCELED, new Bundle());
             return;
         }
@@ -33,6 +34,15 @@ public final class FixtureMealPicker extends Instrumentation {
                 throw new IllegalStateException();
             try (var ledger = new CoreFactLedger(core)) {
                 var head = ledger.head("local-owner");
+                if(revokeJournal){
+                    if(head==null || head.epoch()!=0 || head.revision()!=2)
+                        throw new IllegalStateException("Expected only the disposable seeded journal");
+                    var fixtureOwner=new WorkingOwnerState(core);
+                    if(!fixtureOwner.enabled() || !fixtureOwner.toggle() || fixtureOwner.enabled())
+                        throw new IllegalStateException("Expected disposable journal grant revocation");
+                    var output=new Bundle();output.putString("journal_revoked","true");
+                    finish(Activity.RESULT_OK,output);return;
+                }
                 if (head == null || head.epoch() != 0 || head.revision() != 0)
                     throw new IllegalStateException();
                 var writer = new ConfirmedFactWriter(ledger);
