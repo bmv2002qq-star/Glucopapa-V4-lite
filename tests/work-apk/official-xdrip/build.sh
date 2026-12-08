@@ -18,5 +18,14 @@ python3 tools/check-xdrip-apk-pin.py "$file" --build-tools "$tools" \
   --installed-version-code "$version" --installed-version-name "$release" \
   --approved-cert-sha256 "$cert" --published-apk-sha256 "$digest"
 python3 tools/check-installed-xdrip.py --offline-apk --build-tools "$tools" --trusted-apk "$file"
-WORK_XDRIP_SIGNER_SHA256="$cert" WORK_XDRIP_VERSION_CODE="$version" WORK_XDRIP_VERSION_NAME="$release" WORK_XDRIP_APK_SHA256="$digest" \
+mode="${2:-}"
+app_pin="$digest"
+if [[ "$mode" == --wrong-digest ]]; then
+  # Exact publisher APK is still independently verified above. Only CORE's test pin differs.
+  app_pin="$(printf 'different synthetic pin' | sha256sum | cut -d ' ' -f 1)"
+elif [[ -n "$mode" ]]; then
+  echo "Unknown xDrip evidence mode" >&2
+  exit 2
+fi
+WORK_XDRIP_SIGNER_SHA256="$cert" WORK_XDRIP_VERSION_CODE="$version" WORK_XDRIP_VERSION_NAME="$release" WORK_XDRIP_APK_SHA256="$app_pin" \
   bash tests/work-apk/build-entry-probe.sh "$out" functional

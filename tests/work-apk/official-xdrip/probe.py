@@ -16,7 +16,7 @@ def digest(path):
     with path.open("rb") as handle:
         return hashlib.file_digest(handle,"sha256").hexdigest()
 
-def main(folder):
+def main(folder,wrong_digest=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Requires a disposable Android 16 emulator")
@@ -43,15 +43,22 @@ def main(folder):
         u.click(u.CORE,"Разрешить журнал")
         u.click(u.CORE,"Состояние источника xDrip")
         u.click(u.CORE,"Проверить источник")
-        u.node(u.CORE,"xDrip не вернул показание. Причина не подтверждена. История не проверена.")
+        outcome=("Установка xDrip не совпадает с проверенным APK. Чтение запрещено." if wrong_digest
+          else "xDrip не вернул показание. Причина не подтверждена. История не проверена.")
+        u.node(u.CORE,outcome)
         if "mg/dL" in adb("shell","cat",u.DUMP):
             raise AssertionError("Empty source unexpectedly displayed a value")
         u.launch(u.M01_ACTIVITY)
         u.node(u.M01,"Нет записей за этот день.")
-        print("PASS official xDrip APK matches publisher bytes; clean Android 16 CORE receives no display value and writes no journal record",flush=True)
+        if wrong_digest:
+            print("PASS publisher APK with matching release and signer is refused when the approved APK digest differs",flush=True)
+        else:
+            print("PASS official xDrip APK matches publisher bytes; clean Android 16 CORE receives no display value and writes no journal record",flush=True)
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
         for pkg in reversed(installed):adb("uninstall",pkg,check=False)
 
 if __name__=="__main__":
-    main(pathlib.Path(sys.argv[1]))
+    if sys.argv[2:] not in ([],["--wrong-digest"]):
+        raise SystemExit("Unknown xDrip evidence mode")
+    main(pathlib.Path(sys.argv[1]),bool(sys.argv[2:]))
