@@ -46,6 +46,8 @@ public final class FixtureCalcActivity extends Activity {
         add(body,"Истёк срок входов",Scenario.EXPIRED);
         add(body,"Неизвестные углеводы в порции",Scenario.MEAL_CARBS_UNKNOWN);
         add(body,"Устаревшее показание CGM",Scenario.CGM_SAMPLE_STALE);
+        add(body,"Полная история без модели IOB",Scenario.IOB_HISTORY_ONLY);
+        add(body,"Неполная история инъекций",Scenario.IOB_HISTORY_INCOMPLETE);
         var scroll=new ScrollView(this);scroll.addView(body);setContentView(scroll);body.requestApplyInsets();
     }
     private TextView text(LinearLayout parent,String caption){
@@ -72,7 +74,11 @@ public final class FixtureCalcActivity extends Activity {
             case MISSING -> switch(report.scenarioId()){
                 case "MEAL_CARBS_UNKNOWN" -> "Углеводы одной порции неизвестны. Частичная сумма не считается итогом.";
                 case "CGM_SAMPLE_STALE" -> "Показание CGM слишком старое для этого испытания.";
-                default -> "Не хватает входа. Нулём не заменяется.";
+                default -> report.iobReason()==null ? "Не хватает входа. Нулём не заменяется." : switch(report.iobReason()){
+                    case MODEL_UNAVAILABLE -> "История полная, но модели IOB нет. Нулём не заменяется.";
+                    case HISTORY_UNAVAILABLE -> "История инъекций неполная. IOB недоступен.";
+                    default -> "История инъекций не прошла проверку. IOB недоступен.";
+                };
             };
             case UNIT -> "Единицы не совпадают. Пересчёт не выполнялся.";
             case SNAPSHOT -> "Входы относятся к разным снимкам.";

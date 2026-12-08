@@ -6,13 +6,13 @@ import org.glukopapa.v4.lite.research.iob.SyntheticHistory;
 import org.glukopapa.v4.lite.research.iob.SyntheticHistoryAdmission;
 import org.glukopapa.v4.lite.research.iob.SyntheticIobContract;
 
-/** Host-only refusal status. Validated history is not a model result and never enters M06 as READY. */
-final class SyntheticIobAvailability {
+/** Fixture-only refusal status. Validated history is not a model result and never enters M06 as READY. */
+public final class SyntheticIobAvailability {
     private SyntheticIobAvailability() {}
-    enum Reason { HISTORY_UNAVAILABLE, INVALID_HISTORY, SNAPSHOT_MISMATCH, STALE_HISTORY, MODEL_UNAVAILABLE }
+    public enum Reason { HISTORY_UNAVAILABLE, INVALID_HISTORY, SNAPSHOT_MISMATCH, STALE_HISTORY, MODEL_UNAVAILABLE }
 
     /** Accepts only the independently pinned host fixture inventory, never an IOB result. */
-    static Reason inspectPinned(SyntheticInputGate.Snapshot scope, SyntheticHistoryAdmission.Pinned pinned,
+    public static Reason inspectPinned(SyntheticInputGate.Snapshot scope, SyntheticHistoryAdmission.Pinned pinned,
                                 SyntheticHistoryAdmission.Offered offered, Instant now) {
         if(scope==null || scope.scope()!=SyntheticInputGate.Scope.FIXTURE || pinned==null
                 || pinned.cut()==null || pinned.cut().stamp()==null)return Reason.SNAPSHOT_MISMATCH;

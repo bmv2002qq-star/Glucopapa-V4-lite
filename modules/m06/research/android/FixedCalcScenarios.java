@@ -1,6 +1,9 @@
 package org.glukopapa.v4.lite.research.m06;
 
 import java.time.Instant;
+import org.glukopapa.v4.lite.research.calc.SyntheticIobAvailability;
+import org.glukopapa.v4.lite.research.iob.SyntheticHistory;
+import org.glukopapa.v4.lite.research.iob.SyntheticHistoryAdmission;
 import java.time.Duration;
 import org.glukopapa.v4.lite.cgm.CgmIntake;
 import org.glukopapa.v4.lite.research.calc.SyntheticCgmInput;
@@ -16,7 +19,7 @@ import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 
 final class FixedCalcScenarios {
     private FixedCalcScenarios(){}
-    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN, CGM_SAMPLE_STALE }
+    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN, CGM_SAMPLE_STALE, IOB_HISTORY_ONLY, IOB_HISTORY_INCOMPLETE }
     private static final Instant CUT=Instant.parse("2000-01-01T00:00:00Z"),END=CUT.plusSeconds(10);
     private static final Snapshot STAMP=new Snapshot(Scope.FIXTURE,"qa-m06-android",1,4,2,"c".repeat(64),CUT);
     private static final List<Pin> PINS=List.of(new Pin(Role.MEAL,"fixture-meal",null,Shape.PREPARED),
@@ -32,21 +35,27 @@ final class FixedCalcScenarios {
             case SETTINGS->Unit.SETTINGS_VERSION;
         };
     }
-    static final String RESULT_VERSION="M06-INPUT-v3";
-    record Report(String version,String scenarioId,long inputRevision,long settingsRevision,Outcome outcome){}
+    static final String RESULT_VERSION="M06-INPUT-v4";
+    record Report(String version,String scenarioId,long inputRevision,long settingsRevision,Outcome outcome,SyntheticIobAvailability.Reason iobReason){}
     static Report run(Scenario scenario){
-        return report(scenario.name(),run(scenario,null));
+        var iob=switch(scenario){
+            case IOB_HISTORY_ONLY -> inspectIob(STAMP,true);
+            case IOB_HISTORY_INCOMPLETE -> inspectIob(STAMP,false);
+            default -> null;
+        };
+        var result=run(scenario,null,iob);
+        return new Report(RESULT_VERSION,scenario.name(),STAMP.revision(),STAMP.settingsRevision(),result,iob);
     }
     static Report missingEach(){
         var results=new ArrayList<Outcome>();
-        for(var role:Role.values())results.add(run(Scenario.MATCHED,role));
+        for(var role:Role.values())results.add(run(Scenario.MATCHED,role,null));
         // No aggregate success if any required input was accepted or rejected for another reason.
         if(results.stream().anyMatch(result->result.status()!=SyntheticCalcContract.Status.UNKNOWN
                 || result.reason()!=Reason.MISSING))return null;
         return report("MISSING_EACH",results.get(0));
     }
     private static Report report(String scenarioId,Outcome outcome){
-        return new Report(RESULT_VERSION,scenarioId,STAMP.revision(),STAMP.settingsRevision(),outcome);
+        return new Report(RESULT_VERSION,scenarioId,STAMP.revision(),STAMP.settingsRevision(),outcome,null);
     }
     private static final PortionLedger.Plan COMPLETE=meal("complete",new BigDecimal("8"));
     private static final PortionLedger.Plan INCOMPLETE=meal("incomplete",null);
@@ -60,7 +69,17 @@ final class FixedCalcScenarios {
             new PortionLedger.Nutrients(carbs,null,null,null));
         return new PortionLedger.Portion(id,product,unit,new BigDecimal(amount));
     }
-    private static Outcome run(Scenario scenario,Role missing){
+    private static SyntheticIobAvailability.Reason inspectIob(Snapshot snapshot,boolean complete){
+        var stamp=new SyntheticHistory.Stamp(SyntheticHistory.Scope.SYNTHETIC,snapshot.fixtureId(),snapshot.epoch(),
+            snapshot.revision(),snapshot.settingsRevision(),CUT.minusSeconds(10),CUT);
+        var cut=new SyntheticHistoryAdmission.Cut(stamp,snapshot.inputDigest(),"fixture-iob-control","fixture-v1",END);
+        var actual=new SyntheticHistory.Head("fixture-rapid",1,3,CUT.minusSeconds(5),CUT.minusSeconds(4),
+            SyntheticHistory.Kind.RAPID,SyntheticHistory.State.CONFIRMED,cut.model(),"fixture-q",BigDecimal.ONE);
+        var pinned=new SyntheticHistoryAdmission.Pinned(cut,true,List.of(actual));
+        return SyntheticIobAvailability.inspectPinned(snapshot,pinned,
+            new SyntheticHistoryAdmission.Offered(cut,complete,List.of(actual)),CUT);
+    }
+    private static Outcome run(Scenario scenario,Role missing,SyntheticIobAvailability.Reason history){
         // Nothing comes from Android, intents, user preferences, or another module.
         var expectedStamp=scenario==Scenario.MEAL_CARBS_UNKNOWN
             ?new Snapshot(Scope.FIXTURE,"qa-m06-meal-incomplete",STAMP.epoch(),STAMP.revision(),
@@ -72,7 +91,7 @@ final class FixedCalcScenarios {
         var input=new ArrayList<TaggedInput>();
         for(var pin:PINS){
             var role=pin.role();
-            if(role==missing)continue;
+            if(role==missing||(role==Role.IOB&&history!=null))continue; // A history status is never an IOB value.
             var stamp=role==Role.MEAL&&scenario==Scenario.DIFFERENT_SNAPSHOT
                 ?new Snapshot(Scope.FIXTURE,STAMP.fixtureId(),STAMP.epoch(),STAMP.revision()+1,
                     STAMP.settingsRevision(),STAMP.inputDigest(),STAMP.captured()):expectedStamp;
