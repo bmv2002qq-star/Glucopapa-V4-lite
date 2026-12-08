@@ -128,7 +128,8 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
         trace("query_start");
         try(Cursor c=context.getContentResolver().query(Uri.parse(XdripDisplayContract.URI),null,
                 XdripDisplayContract.SELECTION,null,null,cancellation)){
-            if(c==null||!c.moveToFirst()){trace("query_empty");return null;}
+            if(c==null){trace("query_null_cursor");return null;}
+            if(!c.moveToFirst()){trace("query_empty");return null;}
             int ti=required(c,"timestamp"),vi=required(c,"mgdl"),di=required(c,"delta_name");
             if(c.isNull(ti)||c.getType(ti)!=Cursor.FIELD_TYPE_INTEGER)throw new IllegalArgumentException("Missing timestamp");
             BigDecimal value=null;

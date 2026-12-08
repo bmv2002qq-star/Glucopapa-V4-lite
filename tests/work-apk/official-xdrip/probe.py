@@ -42,6 +42,7 @@ def main(folder,wrong_digest=False):
         u.click(u.CORE,"Создать локальный профиль")
         u.click(u.CORE,"Разрешить журнал")
         u.click(u.CORE,"Состояние источника xDrip")
+        adb("logcat","-c")  # Disposable emulator; only trace this request.
         u.click(u.CORE,"Проверить источник")
         outcome=("Установка xDrip не совпадает с проверенным APK. Чтение запрещено." if wrong_digest
           else "xDrip не вернул показание. Причина не подтверждена. История не проверена.")
@@ -50,13 +51,18 @@ def main(folder,wrong_digest=False):
             raise AssertionError("Empty source unexpectedly displayed a value")
         u.launch(u.M01_ACTIVITY)
         u.node(u.M01,"Нет записей за этот день.")
+        audit=adb("logcat","-d","-s","GP4SourceProof:W","*:S",check=False)
         if wrong_digest:
-            audit=adb("logcat","-d","-s","GP4SourceProof:W","*:S",check=False)
             if any(marker not in audit for marker in ("metadata_matched","opened_base","digest_rejected")) or "query_start" in audit:
                 raise AssertionError("Missing digest-specific refusal before the provider query")
             print("PASS publisher APK with matching release and signer is refused before any query when the approved APK digest differs",flush=True)
         else:
-            print("PASS official xDrip APK matches publisher bytes; clean Android 16 CORE receives no display value and writes no journal record",flush=True)
+            expected=("metadata_matched","opened_base","digest_matched","query_start","query_empty")
+            if (any(marker not in audit for marker in expected)
+                    or [audit.index(marker) for marker in expected]!=sorted(audit.index(marker) for marker in expected)
+                    or any(bad in audit for bad in ("query_null_cursor","query_exception_","digest_rejected"))):
+                raise AssertionError("The authentic provider did not return a non-null empty cursor")
+            print("PASS official xDrip APK: verified digest, actual empty provider cursor, no journal write",flush=True)
     except Exception:
         trace=adb("logcat","-d","-s","GP4SourceProof:W","*:S",check=False)
         print(trace,flush=True)
