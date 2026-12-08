@@ -153,9 +153,8 @@ public final class WorkCoreActivity extends Activity {
                 result.code()==WorkingFactIntake.Code.CONFLICT?
                     "Новая запись не создана: по этому запросу уже есть запись. Проверьте исходную квитанцию в модуле.":
                 result.code()==WorkingFactIntake.Code.UNAVAILABLE?"Сохранение не подтверждено. Проверьте Журнал.":
-                result.code()==WorkingFactIntake.Code.INVALID
-                    && offer.draft().data() instanceof WorkingFactPayload.InjectionFact i && i.injection().mealFactId()!=null
-                    ? "Факт не сохранён. Проверьте код записи еды и данные."
+                result.rejectedMealLink()
+                    ? "Инъекция не записана: связанная запись еды недоступна. Проверьте Журнал."
                     : "Факт не сохранён.");
         });
     }

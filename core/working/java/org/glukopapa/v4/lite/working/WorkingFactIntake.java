@@ -19,7 +19,8 @@ final class WorkingFactIntake {
         ConfirmedFactWriter.VerifiedScope scope() { return new ConfirmedFactWriter.VerifiedScope(profile,epoch,role); }
     }
     interface Authorization { Lease authorize(Operation operation,String profile,int api); }
-    record Reply(Code code,String id,long revision,String digest) {
+    record Reply(Code code,String id,long revision,String digest,boolean rejectedMealLink) {
+        Reply(Code code,String id,long revision,String digest){this(code,id,revision,digest,false);}
         static Reply empty(Code code) { return new Reply(code,null,0,null); }
     }
     private final Authorization authorization;
@@ -102,7 +103,8 @@ final class WorkingFactIntake {
             case COMMITTED -> new Reply(Code.OK,r.factId(),r.revision(),r.digest());
             case STALE_EPOCH, PROFILE_ABSENT -> Reply.empty(Code.RESTART);
             case CONFLICT -> Reply.empty(Code.CONFLICT);
-            case INVALID_MEAL_LINK -> Reply.empty(Code.INVALID);
+            // Keep generic INVALID for callers; the private CORE screen can explain this denial.
+            case INVALID_MEAL_LINK -> new Reply(Code.INVALID,null,0,null,true);
             case NOT_FOUND -> Reply.empty(Code.NOT_FOUND);
         };
     }
