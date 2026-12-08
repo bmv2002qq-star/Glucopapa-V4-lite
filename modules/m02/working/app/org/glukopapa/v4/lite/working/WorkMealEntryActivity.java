@@ -14,10 +14,11 @@ import org.glukopapa.v4.lite.plate.PortionLedger;
 import org.glukopapa.v4.lite.plate.PrivateManualCatalog;
 
 public final class WorkMealEntryActivity extends WorkEntryActivity {
+    private static final int MAX_PLATE_ROWS=8;
     private static final int FROM_PLAN=2747;
     private final java.util.concurrent.ExecutorService catalogExecutor=Executors.newSingleThreadExecutor();
     private ManualCatalog.Version selected;
-    private Button browse,add,manual,plan,plate,portionPreview;
+    private Button browse,add,manual,plan,plate,portionPreview,appendCatalog;
     private FactCodec.Meal prepared;
     private AlertDialog catalogDialog;
     private long catalogGeneration;
@@ -31,6 +32,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         var modes=new LinearLayout(this);box.addView(modes);
         plan=button(modes,"План еды",()->startActivityForResult(new android.content.Intent(this,MealPlanActivity.class),FROM_PLAN));
         plate=button(modes,"Состав тарелки",this::openPlate);
+        appendCatalog=button(box,"Добавить из каталога",this::loadCatalogForPlate);
         portionPreview=button(box,"БЖУ и калории порции",this::showPortionPreview);
         manual=button(box,"Вернуться к ручному вводу",this::clearMealSelection);
     }
@@ -39,7 +41,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data) {
         super.onActivityResult(request,result,data);
-        if(request!=FROM_PLAN || result!=RESULT_OK || data==null || !inputUnlocked())return;
+        if(request!=FROM_PLAN || result!=RESULT_OK || data==null || prepared!=null || !inputUnlocked())return;
         var title=data.getStringExtra(MealPlanActivity.LABEL);
         String unit=data.getStringExtra(MealPlanActivity.UNIT);
         if(prepareManualEntry(title,"G".equals(unit)?1:"ML".equals(unit)?2:0))
@@ -47,7 +49,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     }
     @Override protected boolean sourceSelected() {return selected!=null || prepared!=null;}
     @Override protected FactCodec.Meal preparedMeal(){return prepared;}
-    @Override protected void clearSource() { selected=null;prepared=null; }
+    @Override protected void clearSource() { catalogGeneration++;selected=null;prepared=null; }
     private void clearMealSelection(){
         if(!inputUnlocked())return;
         clearSource();clearEnteredAmount();resetEnteredTime();replaceNameAndUnit("",0);
@@ -73,18 +75,22 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     }
     @Override protected void moduleBusyChanged() {
         boolean okay=inputUnlocked();
-        boolean frozen=prepared!=null && prepared.items().stream().anyMatch(row->row.source().startsWith("USER_CATALOG:"));
-        if(browse!=null)browse.setEnabled(okay && !frozen);
+        boolean hasPlate=prepared!=null;
+        if(browse!=null)browse.setEnabled(okay && !hasPlate);
         if(plate!=null)plate.setEnabled(okay);
-        if(add!=null)add.setEnabled(okay && !frozen);
-        if(plan!=null)plan.setEnabled(!frozen);
+        if(add!=null)add.setEnabled(okay && !hasPlate);
+        if(plan!=null)plan.setEnabled(okay && !hasPlate);
+        if(appendCatalog!=null){
+            appendCatalog.setVisibility(hasPlate?android.view.View.VISIBLE:android.view.View.GONE);
+            appendCatalog.setEnabled(okay && hasPlate && prepared.items().size()<MAX_PLATE_ROWS);
+        }
         if(portionPreview!=null) {
             portionPreview.setVisibility(selected==null?android.view.View.GONE:android.view.View.VISIBLE);
             portionPreview.setEnabled(okay && selected!=null);
         }
         if(manual!=null) {
             manual.setVisibility(selected==null && prepared==null?android.view.View.GONE:android.view.View.VISIBLE);
-            manual.setText(frozen?"Сбросить состав тарелки":"Вернуться к ручному вводу");
+            manual.setText(hasPlate?"Сбросить состав тарелки":"Вернуться к ручному вводу");
             manual.setEnabled(okay);
         }
     }
@@ -113,9 +119,85 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
     @Override protected FactCodec.Meal mealFrom(String n,BigDecimal q,int unit) {
         return selected==null?super.mealFrom(n,q,unit):CatalogPortion.meal(selected,q,unit);
     }
+    private boolean appendCurrent(FactCodec.Meal base,long generation) {
+        return catalogVisible && !isDestroyed() && inputUnlocked() && generation==catalogGeneration
+            && base!=null && prepared==base && base.planId()==null && base.items().size()<MAX_PLATE_ROWS;
+    }
+    private boolean activeAppendDialog(AlertDialog dialog,FactCodec.Meal base,long generation) {
+        var window=dialog.getWindow();
+        return appendCurrent(base,generation) && catalogDialog==dialog && dialog.isShowing()
+            && window!=null && window.getDecorView().hasWindowFocus();
+    }
+    private void loadCatalogForPlate() {
+        var base=prepared;
+        if(!hasWindowFocus() || (catalogDialog!=null && catalogDialog.isShowing())
+            || !appendCurrent(base,catalogGeneration))return;
+        long generation=++catalogGeneration;
+        catalogExecutor.execute(()->{
+            List<ManualCatalog.Version> rows;
+            try(var catalog=new PrivateManualCatalog(this,"local-owner")) {
+                rows=catalog.visible();
+            }catch(RuntimeException error){
+                runOnUiThread(()->{
+                    if(appendCurrent(base,generation) && hasWindowFocus())setModuleMessage("Каталог недоступен.");
+                });
+                return;
+            }
+            runOnUiThread(()->{
+                if(!appendCurrent(base,generation) || !hasWindowFocus()
+                    || (catalogDialog!=null && catalogDialog.isShowing()))return;
+                if(rows.isEmpty()){setModuleMessage("В каталоге нет видимых продуктов.");return;}
+                catalogSearch(rows,false,false,base,generation);
+            });
+        });
+    }
+    private void catalogPortionForPlate(ManualCatalog.Version version,FactCodec.Meal base,long generation) {
+        if(!appendCurrent(base,generation))return;
+        boolean grams=version.product().basis()==PortionLedger.Unit.G;
+        var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        labelLine(body,"Источник: "+version.declaredSource()+"\nВерсия: "+version.revision());
+        var input=field(body,grams?"Съеденное количество, г":"Съеденное количество, мл",12,true);
+        var status=new TextView(this);body.addView(status);
+        body.setFocusableInTouchMode(true);body.requestFocus();
+        var dialog=new AlertDialog.Builder(this).setTitle(version.displayName())
+            .setView(body).setNegativeButton("Отмена",null)
+            .setPositiveButton("Добавить в состав",null).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        show(dialog);
+        var submit=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        submit.setFilterTouchesWhenObscured(true);
+        submit.setOnClickListener(v->{
+            if(!activeAppendDialog(dialog,base,generation))return;
+            try {
+                String number=text(input).trim().replace(',','.');
+                if(!number.matches("[0-9]{1,7}(\\.[0-9]{1,4})?"))throw new IllegalArgumentException("Invalid amount");
+                var frozen=CatalogPortion.meal(version,new BigDecimal(number),grams?1:2).items().get(0);
+                var rows=new java.util.ArrayList<>(base.items());
+                var identifiers=new java.util.HashSet<String>();
+                for(var row:rows)identifiers.add(row.rowId());
+                String id=null;
+                for(int n=1;n<=MAX_PLATE_ROWS;n++){
+                    String candidate="actual-"+n;
+                    if(!identifiers.contains(candidate)){id=candidate;break;}
+                }
+                if(id==null || rows.size()>=MAX_PLATE_ROWS)throw new IllegalArgumentException("Too many rows");
+                rows.add(new FactCodec.MealLine(id,frozen.productId(),frozen.source(),frozen.version(),
+                    frozen.unit(),frozen.portion(),frozen.nutrients()));
+                var next=new FactCodec.Meal(rows,null);
+                if(!activeAppendDialog(dialog,base,generation))return;
+                catalogGeneration++;
+                dialog.dismiss();
+                selected=null;prepared=next;clearEnteredAmount();resetEnteredTime();
+                replaceNameAndUnit("Состав тарелки: "+next.items().size(),0);
+                setModuleMessage("Порция добавлена в состав. Укажите время и отправьте на подтверждение.");
+            }catch(IllegalArgumentException invalid){
+                status.setText("Укажите допустимое съеденное количество.");
+            }
+        });
+    }
     private void loadCatalog() { loadCatalog(false); }
     private void loadCatalog(boolean hidden) {
-        if(!catalogVisible || !inputUnlocked())return;
+        if(!catalogVisible || !inputUnlocked() || prepared!=null)return;
         long generation=++catalogGeneration;
         catalogExecutor.execute(()->{
             List<ManualCatalog.Version> rows;
@@ -123,13 +205,13 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
             try(var catalog=new PrivateManualCatalog(this,"local-owner")) {
                 rows=hidden?catalog.hidden():catalog.visible();
                 other=hidden || !catalog.hidden().isEmpty();
-            }catch(RuntimeException error){runOnUiThread(()->{if(catalogVisible && generation==catalogGeneration && inputUnlocked())setModuleMessage("Каталог недоступен.");});return;}
+            }catch(RuntimeException error){runOnUiThread(()->{if(catalogVisible && generation==catalogGeneration && inputUnlocked() && prepared==null)setModuleMessage("Каталог недоступен.");});return;}
             runOnUiThread(()->{
-                if(!catalogVisible || generation!=catalogGeneration || !inputUnlocked())return;
+                if(!catalogVisible || generation!=catalogGeneration || !inputUnlocked() || prepared!=null)return;
                 if(rows.isEmpty() && !other){
                     setModuleMessage("Каталог пуст. Добавьте продукт с этикетки.");return;
                 }
-                catalogSearch(rows,hidden,other);
+                catalogSearch(rows,hidden,other,null,generation);
             });
         });
     }
@@ -137,7 +219,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         return java.text.Normalizer.normalize(text.strip(),java.text.Normalizer.Form.NFC)
             .toLowerCase(java.util.Locale.ROOT).replace('ё','е');
     }
-    private void catalogSearch(List<ManualCatalog.Version> entries,boolean hidden,boolean other) {
+    private void catalogSearch(List<ManualCatalog.Version> entries,boolean hidden,boolean other,FactCodec.Meal base,long generation) {
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         var query=field(body,"Поиск по названию или источнику",120,false);
         var summary=new TextView(this);body.addView(summary);
@@ -160,14 +242,22 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
             public void afterTextChanged(android.text.Editable s){}
         });
         refresh.run();
-        var builder=new AlertDialog.Builder(this).setTitle(hidden?"Скрытые продукты":"Каталог еды")
+        var builder=new AlertDialog.Builder(this).setTitle(base!=null?"Добавить из каталога":hidden?"Скрытые продукты":"Каталог еды")
             .setView(body).setNegativeButton("Закрыть",null);
-        if(other)builder.setNeutralButton(hidden?"Видимые продукты":"Скрытые продукты",(d,w)->loadCatalog(!hidden));
+        if(base==null && other)builder.setNeutralButton(hidden?"Видимые продукты":"Скрытые продукты",(d,w)->loadCatalog(!hidden));
         var dialog=builder.create();
         list.setOnItemClickListener((view,node,pos,id)->{
-            if(!inputUnlocked() || pos<0 || pos>=filtered.size())return;
-            var selected=filtered.get(pos);dialog.dismiss();
-            if(hidden)chooseToRestore(selected);else product(selected);
+            if(pos<0 || pos>=filtered.size())return;
+            if(base!=null){
+                if(!activeAppendDialog(dialog,base,generation))return;
+                var version=filtered.get(pos);dialog.dismiss();
+                catalogPortionForPlate(version,base,generation);
+            }else{
+                if(!catalogVisible || !inputUnlocked() || prepared!=null || catalogGeneration!=generation
+                    || catalogDialog!=dialog || !dialog.isShowing())return;
+                var version=filtered.get(pos);dialog.dismiss();
+                if(hidden)chooseToRestore(version);else product(version);
+            }
         });
         body.setFocusableInTouchMode(true);body.requestFocus();
         if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -205,7 +295,8 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         return name+": "+(value==null?"не указано":value.stripTrailingZeros().toPlainString().replace('.',',')+unit);
     }
     private void choose(ManualCatalog.Version item) {
-        if(!inputUnlocked())return;
+        if(!inputUnlocked() || prepared!=null)return;
+        catalogGeneration++;
         clearEnteredAmount();resetEnteredTime();
         prepared=null;selected=item;
         replaceNameAndUnit(item.displayName(),item.product().basis()==PortionLedger.Unit.G?1:2);
@@ -289,6 +380,7 @@ public final class WorkMealEntryActivity extends WorkEntryActivity {
         dialog.show();
     }
     @Override protected void onStart(){super.onStart();catalogVisible=true;}
+    @Override protected void onPause(){catalogGeneration++;super.onPause();}
     @Override protected void onStop() {
         catalogVisible=false;catalogGeneration++;
         if(catalogDialog!=null){catalogDialog.dismiss();catalogDialog=null;}

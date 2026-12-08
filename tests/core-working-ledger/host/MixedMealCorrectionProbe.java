@@ -56,8 +56,22 @@ public final class MixedMealCorrectionProbe {
             check(!WorkingCorrectionPreview.amountOnly(mixed,meal(catalog,change)),"manual non-quantity mutation: "+change);
 
         check(!WorkingCorrectionPreview.editableManualMeal(meal(catalog)),"pure catalog remains read-only");
-        check(!WorkingCorrectionPreview.editableManualMeal(meal(manual,catalog,line("z","Other",SOURCE,"manual-v1",ml,"50",LABEL))),
-            "do not extend beyond the one frozen catalog row supported by M02");
+        var frozenNeighbour=line("z","Other","USER_CATALOG:other-id:other-label","manual-v2",g,"50",LABEL);
+        var multi=meal(manual,catalog,frozenNeighbour);
+        check(WorkingCorrectionPreview.editableManualMeal(multi),"several frozen catalog rows and manual row are eligible");
+        check(WorkingCorrectionPreview.amountOnly(multi,meal(frozenNeighbour,adjusted,catalog)),"both catalog rows stay frozen during the one manual amendment");
+        check(!WorkingCorrectionPreview.editableManualMeal(meal(catalog,frozenNeighbour)),"no manual row remains read-only");
+        for(var change:List.of(
+            line("z","Other",frozenNeighbour.source(),"manual-v2",g,"51",LABEL),
+            line("y","Other",frozenNeighbour.source(),"manual-v2",g,"50",LABEL),
+            line("z","Changed",frozenNeighbour.source(),"manual-v2",g,"50",LABEL),
+            line("z","Other","USER_CATALOG:another-id:other-label","manual-v2",g,"50",LABEL),
+            line("z","Other",frozenNeighbour.source(),"manual-v3",g,"50",LABEL),
+            line("z","Other",frozenNeighbour.source(),"manual-v2",ml,"50",LABEL),
+            line("z","Other",frozenNeighbour.source(),"manual-v2",g,"50",UNKNOWN)))
+            check(!WorkingCorrectionPreview.amountOnly(multi,meal(catalog,adjusted,change)),"second frozen catalog mutation: "+change);
+        check(!WorkingCorrectionPreview.amountOnly(multi,meal(catalog,adjusted)),"cannot remove second catalog row");
+        check(!WorkingCorrectionPreview.editableManualMeal(meal(manual,catalog,line("z","Other","USER_CATALOG:","manual-v2",g,"50",LABEL))),"empty catalog source suffix remains invalid");
         check(!WorkingCorrectionPreview.editableManualMeal(new FactCodec.Meal(List.of(catalog,manual),"plan")),"no plan");
         check(!WorkingCorrectionPreview.amountOnly(mixed,meal(adjusted)),"never remove the catalog portion");
         check(!WorkingCorrectionPreview.amountOnly(mixed,meal(catalog,adjusted,second)),"never add a portion");

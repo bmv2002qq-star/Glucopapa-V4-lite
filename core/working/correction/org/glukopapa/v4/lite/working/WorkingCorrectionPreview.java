@@ -116,11 +116,10 @@ final class WorkingCorrectionPreview {
 
     static boolean editableManualMeal(FactCodec.Meal meal) {
         if(meal==null || meal.planId()!=null || meal.items().isEmpty() || meal.items().size()>8)return false;
-        int manual=0,catalog=0;
+        int manual=0;
         for(var row:meal.items()){
             if(editableManualRow(row))manual++;
-            else if(!row.source().startsWith(CATALOG_SOURCE) || row.source().length()==CATALOG_SOURCE.length()
-                    || ++catalog>1)return false;
+            else if(!row.source().startsWith(CATALOG_SOURCE) || row.source().length()==CATALOG_SOURCE.length())return false;
         }
         return manual>0;
     }
@@ -129,7 +128,7 @@ final class WorkingCorrectionPreview {
         if(!editableManualMeal(before) || !editableManualMeal(after)
             || before.items().size()!=after.items().size())return false;
         // FactCodec sorts canonical rows by ID. Unchanged rows, including the frozen
-        // label-backed row, keep all fields; only one unknown-nutrition manual amount may differ.
+        // label-backed rows, keep all fields; only one unknown-nutrition manual amount may differ.
         int changed=0;
         for(int i=0;i<before.items().size();i++){
             var a=before.items().get(i);
