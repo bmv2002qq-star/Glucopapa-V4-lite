@@ -9,7 +9,12 @@ e=p.e
 u=p.u
 
 
-def main(out):
+def check_cut(adb,facts,corrections,settings):
+    u.click(u.CORE,"Ручные настройки")
+    u.node(u.CORE,f"Срез учёта: факты {facts} · поправки {corrections} · настройки {settings}. CGM в этот срез не входит.")
+
+
+def main(out,cut=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Requires disposable Android 16")
@@ -45,6 +50,14 @@ def main(out):
         e.approve();e.receipt("m02")
         adb("shell","am","force-stop",u.CORE)
         u.launch(u.CORE_ACTIVITY);u.node(u.CORE,"Техническая схема журнала: 2")
+        if cut:
+            check_cut(adb,1,0,0)
+            e.enter("core","УК, г/ЕД","1.25")
+            u.click(u.CORE,"Сохранить")
+            u.node(u.CORE,"Срез изменился. Откройте экран снова для проверки версий.")
+            u.click(u.CORE,"Закрыть")
+            check_cut(adb,1,0,1)
+            u.click(u.CORE,"Закрыть")
         u.click(u.CORE,"Журнал: поправки")
         u.node(u.CORE,"Еда · №1");u.node(u.CORE,"Исходная порция: 3 г")
         e.enter("core","Уточнённая порция","5");u.click(u.CORE,"Проверить поправку")
@@ -54,7 +67,14 @@ def main(out):
         summary="Исходная порция: 3 г\nИсправленная порция: 5 г"
         u.node(u.CORE,summary)
         adb("shell","am","force-stop",u.CORE)
-        u.launch(u.CORE_ACTIVITY);u.click(u.CORE,"Журнал: поправки");u.node(u.CORE,summary)
+        u.launch(u.CORE_ACTIVITY)
+        if cut:
+            check_cut(adb,1,1,1)
+            if u.node(u.CORE,"УК, г/ЕД").get("text")!="1.25":
+                raise AssertionError("Snapshot hid or changed the note after an accounting correction")
+            print("PASS CORE accounting cut follows distinct revisions: fact 1, note 1, correction 1; no CGM",flush=True)
+            return
+        u.click(u.CORE,"Журнал: поправки");u.node(u.CORE,summary)
         assert u.node(u.CORE,"Проверить поправку").get("enabled")=="false"
         adb("shell","am","force-stop",e.PKGS["m02"])
         e.receipt("m02")
@@ -72,4 +92,6 @@ def main(out):
 
 
 if __name__=="__main__":
-    main(pathlib.Path(sys.argv[1]))
+    if sys.argv[2:] not in ([],["--accounting-cut"]):
+        raise SystemExit("Unrecognized probe mode")
+    main(pathlib.Path(sys.argv[1]),cut="--accounting-cut" in sys.argv[2:])
