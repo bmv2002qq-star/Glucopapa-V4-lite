@@ -68,7 +68,7 @@ public abstract class WorkEntryActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         drafts=new PrivateFactDraftFile(this);
-        boundTrial=BoundFactClient.enabled(this);
+        boundTrial=EntryAttemptPort.boundEnabled(this);
         var root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
         root.setOnApplyWindowInsetsListener((v,i)->{
@@ -300,7 +300,7 @@ public abstract class WorkEntryActivity extends Activity {
             Draft staged=proposal;
             try {
                 if(fresh){
-                    if(boundTrial)staged=BoundFactClient.issue(this,endpoint("attempts"),proposal);
+                    if(boundTrial)staged=EntryAttemptPort.prepare(this,endpoint("offer"),proposal);
                     if(staged==null){
                         runOnUiThread(()->complete("CORE не выдал разрешение на новую попытку. Отправки не было."));return;
                     }
@@ -309,7 +309,7 @@ public abstract class WorkEntryActivity extends Activity {
             }catch(Exception e) { runOnUiThread(()->complete("Черновик не сохранён. Отправки не было."));return; }
             var persisted=staged;
             State sent;
-            try { sent=boundTrial?BoundFactClient.offer(this,endpoint("attempts"),persisted):offer(this,endpoint("offer"),persisted); }
+            try { sent=EntryAttemptPort.offer(this,endpoint("offer"),persisted,boundTrial); }
             catch(IllegalArgumentException e) { sent=State.UNAVAILABLE; }
             String text=switch(sent) {
                 case STAGED -> "Предложение отправлено. Откройте CORE и подтвердите факт.";
@@ -330,8 +330,7 @@ public abstract class WorkEntryActivity extends Activity {
             // An authenticated client can check an existing legacy receipt before any
             // recovery. CORE applies the same profile/role/grant/epoch checks; never
             // offer or renew the old draft through the retired write route.
-            try { receipt=boundTrial && !legacyReadOnly(desired)?BoundFactClient.lookup(this,endpoint("attempts"),desired):
-                WorkingFactProposalClient.lookup(this,endpoint("receipts"),desired); }
+            try { receipt=EntryAttemptPort.lookup(this,endpoint("receipts"),desired,boundTrial); }
             catch(IllegalArgumentException e) { receipt=Receipt.absent(ReceiptState.UNAVAILABLE); }
             String text=switch(receipt.state()) {
                 case RECEIPT_FOUND -> "Для этой попытки найдена квитанция CORE. Запись проверяйте в Журнале.";

@@ -16,6 +16,52 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/classes" "$tmp/dex"
 printf 'package org.glukopapa.v4.lite.working; final class EntryCorePin { static final String SHA="%s"; }\n' \
   "$WORK_CORE_SIGNER_SHA256" > "$tmp/EntryCorePin.java"
+bound_trial="${WORK_ENTRY_BOUND_TRIAL:-false}"
+[[ "$bound_trial" == true || "$bound_trial" == false ]]
+entry_sources=()
+bound_source=contracts/working/android/org/glukopapa/v4/lite/working/BoundFactClient.java
+for source in contracts/working/android/org/glukopapa/v4/lite/working/*.java; do
+  if [[ "$bound_trial" == true || "$source" != "$bound_source" ]]; then entry_sources+=("$source"); fi
+done
+if [[ "$bound_trial" == true ]]; then
+  cat > "$tmp/EntryAttemptPort.java" <<'JAVA'
+package org.glukopapa.v4.lite.working;
+import android.content.Context;
+import static org.glukopapa.v4.lite.working.WorkingFactProposalClient.*;
+final class EntryAttemptPort {
+    static boolean boundEnabled(Context context){return BoundFactClient.enabled(context);}
+    private static CoreEndpoint bound(CoreEndpoint v1){
+        return new CoreEndpoint("org.glukopapa.v4.lite.core.attempts",v1.packageName(),v1.signerSha256());
+    }
+    static Draft prepare(Context context,CoreEndpoint ordinary,Draft draft){
+        return BoundFactClient.issue(context,bound(ordinary),draft);
+    }
+    static State offer(Context context,CoreEndpoint ordinary,Draft draft,boolean boundTrial){
+        return boundTrial?BoundFactClient.offer(context,bound(ordinary),draft):WorkingFactProposalClient.offer(context,ordinary,draft);
+    }
+    static Receipt lookup(Context context,CoreEndpoint ordinary,Draft draft,boolean boundTrial){
+        return boundTrial && draft.proof()!=null?BoundFactClient.lookup(context,bound(ordinary),draft)
+            :WorkingFactProposalClient.lookup(context,ordinary,draft);
+    }
+}
+JAVA
+else
+  cat > "$tmp/EntryAttemptPort.java" <<'JAVA'
+package org.glukopapa.v4.lite.working;
+import android.content.Context;
+import static org.glukopapa.v4.lite.working.WorkingFactProposalClient.*;
+final class EntryAttemptPort {
+    static boolean boundEnabled(Context context){return false;}
+    static Draft prepare(Context context,CoreEndpoint ordinary,Draft draft){return null;}
+    static State offer(Context context,CoreEndpoint ordinary,Draft draft,boolean boundTrial){
+        return boundTrial?State.UNAVAILABLE:WorkingFactProposalClient.offer(context,ordinary,draft);
+    }
+    static Receipt lookup(Context context,CoreEndpoint ordinary,Draft draft,boolean boundTrial){
+        return boundTrial?Receipt.absent(ReceiptState.UNAVAILABLE):WorkingFactProposalClient.lookup(context,ordinary,draft);
+    }
+}
+JAVA
+fi
 m02_sources=()
 if [[ "$role" == m02 ]]; then
   m02_sources=(modules/m02/catalog/src/main/java/org/glukopapa/v4/lite/plate/ManualCatalog.java
@@ -25,13 +71,11 @@ fi
 "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$platform" -d "$tmp/classes" \
   contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
   core/working/java/org/glukopapa/v4/lite/working/WorkingFactPayload.java \
-  contracts/working/android/org/glukopapa/v4/lite/working/*.java "${m02_sources[@]}" \
+  "${entry_sources[@]}" "${m02_sources[@]}" "$tmp/EntryAttemptPort.java" \
   modules/"$role"/working/app/org/glukopapa/v4/lite/working/*.java "$tmp/EntryCorePin.java"
 "$JAVA_HOME/bin/jar" cf "$tmp/client.jar" -C "$tmp/classes" .
 "$tools/d8" --release --min-api 34 --lib "$platform" --output "$tmp/dex" "$tmp/client.jar"
 manifest="modules/$role/working/AndroidManifest.xml"
-bound_trial="${WORK_ENTRY_BOUND_TRIAL:-false}"
-[[ "$bound_trial" == true || "$bound_trial" == false ]]
 if [[ "$bound_trial" == true ]]; then
   sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.internalAttemptV2" android:value="true"/>' \
     -e '/<\/queries>/i\        <provider android:authorities="org.glukopapa.v4.lite.core.attempts"/>' "$manifest" > "$tmp/TrialManifest.xml"
