@@ -251,9 +251,6 @@ public final class WorkJournalDetailsActivity extends Activity {
         if(active!=null){active.dismiss();active=null;}
         super.onPause();
     }
-    private void detailDialog(WorkingJournalReader.Fact fact) {
-        detailDialog(fact,java.util.Map.of());
-    }
     private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original) {
         if(active!=null && active.isShowing())return;
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
@@ -309,12 +306,21 @@ public final class WorkJournalDetailsActivity extends Activity {
         reading=true;controls();
         io.execute(()->{
             WorkingJournalReader.Fact found=null;
+            java.util.Map<String,java.math.BigDecimal> original=null;
             try(var ledger=new CoreFactLedger(this)){
                 var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,expected.epoch());
-                found=journalReader(ledger).linkedMeal(scope,expected,sequence,injection.id());
-                if(!expected.equals(ledger.head(WorkingOwnerState.PROFILE)))found=null;
+                var reader=journalReader(ledger);
+                var candidate=reader.linkedMeal(scope,expected,sequence,injection.id());
+                if(candidate!=null){
+                    var before=candidate.amended()?reader.originalMealPortions(scope,expected,sequence,candidate):java.util.Map.<String,java.math.BigDecimal>of();
+                    if(before!=null && expected.equals(ledger.head(WorkingOwnerState.PROFILE)) && reader.snapshotSequence(scope,expected)==sequence){
+                        found=candidate;
+                        original=before;
+                    }
+                }
             }catch(RuntimeException ignored){}
             var target=found;
+            var verifiedOriginal=original;
             runOnUiThread(()->{
                 if(!foreground || ticket!=generation || !owner.ready() || isFinishing() || isDestroyed())return;
                 if(refreshZone()){reset();return;}
@@ -323,7 +329,7 @@ public final class WorkJournalDetailsActivity extends Activity {
                     cursor=null;visibleHead=null;records.removeAllViews();controls();
                     status.setText("Связанная запись недоступна или журнал изменился. Обновите день.");return;
                 }
-                controls();detailDialog(target);
+                controls();detailDialog(target,verifiedOriginal);
             });
         });
     }
