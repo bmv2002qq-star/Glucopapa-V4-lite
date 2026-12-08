@@ -71,7 +71,10 @@ def main(folder):
         e.tap("core", link.detail_button("Еда · "))
         older_id = link.exact_meal_code()
         e.tap("core", "Закрыть")
-        adb("shell", "input", "keyevent", "4")
+        # The first fact is already confirmed. Clear any retained details task before staging the next draft.
+        adb("shell", "am", "force-stop", u.CORE)
+        u.launch(u.CORE_ACTIVITY)
+        e.expect("core", "Проверить предложение")
         u.launch(e.ACTS["m02"])
         e.tap("m02", "Закрыть попытку")
         e.tap("m02", "Закрыть")
