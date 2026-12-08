@@ -594,8 +594,69 @@ def refresh_module_live(out):
             adb("uninstall", pkg, check=False)
 
 
+def refresh_journal_live(out):
+    """Exact functional CORE and all three shipped modules; fixture is not packaged."""
+    spec = importlib.util.spec_from_file_location(
+        "picker", pathlib.Path(__file__).with_name("functional-meal-picker-probe.py"))
+    picker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(picker)
+    adb = u.adb
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
+        raise RuntimeError("Requires a clean Android 16 emulator")
+    if any(adb("shell","pm","list","packages",pkg) for pkg in (*e.PKGS.values(),picker.FIXTURE)):
+        raise RuntimeError("Refusing existing packages")
+    installed = []
+    try:
+        adb("shell","input","keyevent","82")
+        for role,pkg in e.PKGS.items():
+            install(out/("functional/core.apk" if role=="core" else role+".apk"))
+            installed.append(pkg)
+        u.launch(e.ACTS["core"])
+        for label in ("Создать локальный профиль","Разрешить журнал","Разрешить предложения еды",
+                      "Разрешить предложения инъекций"):
+            e.tap("core",label)
+        e.expect("core","Техническая схема журнала: 2")
+        u.launch(e.ACTS["m02"])
+        e.expect("m02","Подтверждение проходит в CORE.")
+        u.launch(e.ACTS["m03"])
+        e.expect("m03","Записать уже сделанную инъекцию")
+        u.launch(e.ACTS["m01"])
+        e.tap("m01","Только еда")
+        e.expect("m01","Нет записей выбранного типа.")
+        pid=adb("shell","pidof",u.M01)
+        if not pid.isdecimal():
+            raise AssertionError("Missing journal process")
+        picker.seed(out)
+        e.expect("m01","Подходит записей: 2")
+        if u.node(u.M01,"Только еда").get("enabled")!="false" or adb("shell","pidof",u.M01)!=pid:
+            raise AssertionError("The journal filter or process changed")
+        if "Success" not in adb("install",str(out/"functional/fixture-meal-picker.apk")).splitlines():
+            raise AssertionError("Could not install disposable revocation fixture")
+        try:
+            result=adb("shell","am","instrument","-w","-e","fixture","GP4JOURNALREVOKE",
+                       picker.FIXTURE+"/org.glukopapa.v4.lite.working.FixtureMealPicker")
+            if result.splitlines()!=["INSTRUMENTATION_RESULT: journal_revoked=true","INSTRUMENTATION_CODE: -1"]:
+                raise AssertionError("Revocation not confirmed")
+            e.expect("m01","Нет доступа к журналу.")
+            xml=adb("shell","cat",u.DUMP)
+            if any(mark in xml for mark in (" · Еда","Итоги записанного питания","Подходит записей: 2","Открыть CORE")):
+                raise AssertionError("Revoked journal retained previous rows or actions")
+            if adb("shell","pidof",u.M01)!=pid:
+                raise AssertionError("Revocation restarted the journal")
+        finally:
+            if "Success" not in adb("uninstall",picker.FIXTURE).splitlines():
+                raise AssertionError("Disposable fixture was not removed")
+        print("PASS exact Android 16 kit refreshes the open journal and hides prior rows after revoked access",flush=True)
+    finally:
+        adb("shell","rm","-f",u.DUMP,check=False)
+        for pkg in reversed(installed):
+            adb("uninstall",pkg,check=False)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-module-live":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-journal-live":
+        refresh_journal_live(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-module-live":
         refresh_module_live(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 3 and sys.argv[2] == "--refresh-timezone":
         refresh_timezone(pathlib.Path(sys.argv[1]))
@@ -616,4 +677,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links|--refresh-catalog-plate-time|--refresh-timezone|--refresh-module-live]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate|--refresh-journal-and-plate|--refresh-calendar|--refresh-version-only|--refresh-injection-links|--refresh-catalog-plate-time|--refresh-timezone|--refresh-module-live|--refresh-journal-live]")

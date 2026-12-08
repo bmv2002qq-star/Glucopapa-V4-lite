@@ -55,10 +55,8 @@ with open(sys.argv[1],"x",encoding="utf-8") as f:
         "components":{r:{"versionCode":1,"certificateSha256":os.environ["EXPECTED_TEMP_"+r.upper()]} for r in roles}},f)
 INNER
 fi
-journal_head_probe=false
-if [[ "${2:-}" == functional-journal-head || "${2:-}" == functional-journal-live ]]; then journal_head_probe=true; fi
 if [[ "${2:-}" == functional || "${2:-}" == functional-meal-picker || "${2:-}" == functional-module-compat || "${2:-}" == functional-journal-head || "${2:-}" == functional-journal-live ]]; then
-  WORK_JOURNAL_HEAD_PROBE="$journal_head_probe" WORK_LEDGER_V2_FUNCTIONAL=true WORK_CORE_KEYSTORE="$tmp/core.p12" WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" \
+  WORK_LEDGER_V2_FUNCTIONAL=true WORK_CORE_KEYSTORE="$tmp/core.p12" WORK_CORE_ALIAS="$WORK_ENTRY_ALIAS" \
     WORK_CORE_PASS="$WORK_ENTRY_PASS" WORK_CORE_VERSION_CODE=2 WORK_PEER_SIGNER_SHA256="$(pin m01)" \
     bash tools/build-work-pair.sh "$1/functional" core
 fi
