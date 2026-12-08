@@ -19,7 +19,7 @@ def begin():
     u.click(u.CORE,"Состояние источника xDrip")
     u.click(u.CORE,"Проверить источник")
 
-def main(folder, expiry_only=False):
+def main(folder, expiry_only=False, no_display_row=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 only")
@@ -30,6 +30,17 @@ def main(folder, expiry_only=False):
         adb("shell","input","keyevent","82")
         adb("install",str(folder/"core.apk"));installed.append(u.CORE)
         start=traces()
+        if no_display_row:
+            adb("install",str(folder/"sim-trusted.apk"));installed.append(SIM)
+            begin()
+            u.node(u.CORE,"xDrip не вернул показание. Причина не подтверждена. История не проверена.")
+            if traces()!=start+1:
+                raise AssertionError("Empty response triggered retries or a second query")
+            dump=adb("shell","cat",u.DUMP)
+            if any(value in dump for value in ("123.5","123,5","0 mg/dL","0 ммоль/л")):
+                raise AssertionError("An empty reply invented a value")
+            print("PASS xDrip returned no display row; no value, history claim or automatic retry",flush=True)
+            return
         if expiry_only:
             adb("install",str(folder/"sim-trusted.apk"));installed.append(SIM)
             begin()
@@ -68,4 +79,4 @@ def main(folder, expiry_only=False):
         for pkg in reversed(installed):adb("uninstall",pkg,check=False)
 
 if __name__=="__main__":
-    main(pathlib.Path(sys.argv[1]), sys.argv[2:]==["--expiry-only"])
+    main(pathlib.Path(sys.argv[1]), sys.argv[2:]==["--expiry-only"], sys.argv[2:]==["--no-display-row"])

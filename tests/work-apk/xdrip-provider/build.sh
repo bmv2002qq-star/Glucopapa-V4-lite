@@ -6,8 +6,8 @@ cd "$(dirname "$0")/../../.."
 case "${2:-pair}" in
   pair) modes=(trusted foreign); manifest=AndroidManifest.xml ;;
   --permission-only) modes=(trusted); manifest=PermissionManifest.xml ;;
-  --functional-preview|--near-expiry|--metadata-only) modes=(trusted); manifest=AndroidManifest.xml ;;
-  *) echo "Expected --permission-only, --functional-preview, --near-expiry, --metadata-only or no option" >&2; exit 2 ;;
+  --functional-preview|--near-expiry|--metadata-only|--no-display-row) modes=(trusted); manifest=AndroidManifest.xml ;;
+  *) echo "Expected --permission-only, --functional-preview, --near-expiry, --metadata-only --no-display-row or no option" >&2; exit 2 ;;
 esac
 mkdir -p "$1"; out="$(realpath "$1")"
 tmp="$(mktemp -d)"
@@ -17,6 +17,13 @@ api="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
 src=tests/work-apk/xdrip-provider
 mkdir -p "$tmp/classes" "$tmp/dex"
 provider="$src/DisplayProvider.java"
+if [[ "${2:-}" == --no-display-row ]]; then
+  # Compile a separate disposable simulator that logs the read but returns no row.
+  sed '/        var row=new MatrixCursor/,/        return row;/c\        return null;' "$provider" >"$tmp/DisplayProvider.java"
+  grep -q 'Log.i("GP4_SIM_READ"' "$tmp/DisplayProvider.java"
+  ! grep -q 'var row=new MatrixCursor' "$tmp/DisplayProvider.java"
+  provider="$tmp/DisplayProvider.java"
+fi
 if [[ "${2:-}" == --near-expiry ]]; then
   # Only the disposable simulator changes its synthetic timestamp.
   sed 's/System.currentTimeMillis()-1000L/System.currentTimeMillis()-590000L/' "$provider" >"$tmp/DisplayProvider.java"

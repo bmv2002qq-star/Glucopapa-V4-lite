@@ -234,7 +234,7 @@ public final class WorkSourceStatusActivity extends Activity {
             case IDENTITY_CHANGED -> "Источник изменился во время запроса. Ответ отброшен.";
             case READ_DENIED -> "xDrip не разрешил чтение.";
             case UNAVAILABLE -> "Источник недоступен.";
-            case NO_SAMPLE -> "xDrip не вернул показание.";
+            case NO_SAMPLE -> "xDrip не вернул показание. Причина не подтверждена. История не проверена.";
             case INVALID_SAMPLE -> "Ответ xDrip отклонён.";
             case FRESHNESS_UNKNOWN -> "Свежесть ответа не подтверждена.";
             case STALE_DISPLAY_ONLY -> "Показание xDrip устарело. История не проверена.";
