@@ -182,10 +182,78 @@ def refresh(out):
             adb("uninstall", pkg, check=False)
 
 
+def refresh_plate(out):
+    """Confirm the catalogue and manual composer work together in the delivered APKs."""
+    adb = u.adb
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
+        raise RuntimeError("Requires disposable Android 16")
+    if any(adb("shell", "pm", "list", "packages", pkg) for pkg in e.PKGS.values()):
+        raise RuntimeError("Refusing existing apps")
+    probe = importlib.util.spec_from_file_location(
+        "catalog_draft", pathlib.Path(__file__).with_name("catalog-preserves-draft-probe.py"))
+    draft = importlib.util.module_from_spec(probe)
+    probe.loader.exec_module(draft)
+    installed = []
+    try:
+        adb("shell", "input", "keyevent", "82")
+        adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
+        for role, pkg in e.PKGS.items():
+            install(out / ("functional/core.apk" if role == "core" else role + ".apk"))
+            installed.append(pkg)
+        u.launch(e.ACTS["core"])
+        for label in ("Создать локальный профиль", "Разрешить журнал", "Разрешить предложения еды",
+                      "Разрешить предложения инъекций"):
+            e.tap("core", label)
+        e.expect("core", "Техническая схема журнала: 2")
+        u.launch(e.ACTS["m03"])
+        e.expect("m03", "Записать уже сделанную инъекцию")
+        u.launch(e.ACTS["m02"])
+        e.enter("m02", "Поле названия", "FixtureKitManual")
+        e.enter("m02", "Поле количества", "7.5")
+        e.tap("m02", "Выбор единицы или типа")
+        draft.catalog.select("Миллилитры")
+        e.tap("m02", "Сейчас")
+        entered = draft.meal_time()
+        e.tap("m02", "Новый продукт")
+        e.enter("m02", "Название продукта", "FixtureKitCatalog")
+        e.enter("m02", "Источник на этикетке", "FixtureKitLabel")
+        e.tap("m02", "Единица каталога")
+        draft.catalog.select("На 100 г")
+        e.tap("m02", "Сохранить продукт")
+        e.expect("m02", "Продукт сохранён в каталоге. Введённая порция не изменена.")
+        e.tap("m02", "Состав тарелки")
+        first = u.node(e.PKGS["m02"], "Название в составе 1")
+        if first.get("text") != "FixtureKitManual":
+            raise AssertionError("The saved catalogue product replaced the first manual row")
+        e.expect("m02", "7.5")
+        e.expect("m02", "Миллилитры")
+        e.tap("m02", "Добавить продукт в состав")
+        e.enter("m02", "Название в составе 2", "FixtureKitSecond")
+        e.enter("m02", "Съедено в составе 2", "12")
+        e.tap("m02", "Единица состава 2")
+        draft.catalog.select("Граммы")
+        e.tap("m02", "Внести состав")
+        e.expect("m02", "Состав тарелки: 2")
+        e.expect("m02", entered)
+        e.tap("m02", "Отправить на подтверждение")
+        e.expect("m02", "Предложение отправлено. Откройте CORE и подтвердите факт.")
+        e.journal("Нет записей за этот день.")
+        e.approve()
+        e.receipt("m02")
+        e.journal("Показано записей: 1")
+        print("PASS exact Android 16 kit preserves the manual draft through catalogue save and composer, then records one meal only after owner approval", flush=True)
+    finally:
+        adb("shell", "rm", "-f", u.DUMP, check=False)
+        for pkg in reversed(installed):
+            adb("uninstall", pkg, check=False)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] == "--refresh":
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh-plate":
+        refresh_plate(pathlib.Path(sys.argv[1]))
+    elif len(sys.argv) == 3 and sys.argv[2] == "--refresh":
         refresh(pathlib.Path(sys.argv[1]))
     elif len(sys.argv) == 2:
         main(pathlib.Path(sys.argv[1]))
     else:
-        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh]")
+        raise SystemExit("Usage: functional-v2-kit-probe.py ARTIFACTS [--refresh|--refresh-plate]")
