@@ -141,6 +141,19 @@ def refresh(out):
         e.approve()
         e.receipt("m02")
         e.journal("Показано записей: 1")
+        root = ElementTree.fromstring(adb("shell", "cat", u.DUMP))
+        row_prefix = "Открыть в CORE · №1 · "
+        names = [node.get("content-desc", "") for node in root.iter("node")
+                 if node.get("package") == u.M01 and node.get("content-desc", "").startswith(row_prefix)]
+        if len(names) != 1:
+            raise AssertionError("Exact kit has no unique link to the confirmed meal")
+        e.tap("m01", names[0])
+        e.expect("core", "Продукт: FixtureKitRefresh")
+        e.expect("core", "Записанная порция: 37 г")
+        assert_absent(("Исправить запись", "Открыть связанную запись еды"))
+        e.tap("core", "Закрыть")
+        e.expect("m01", "Показано записей: 1")
+        print("PASS exact release-shaped technical APKs opened the chosen read-only CORE journal row and returned to M01", flush=True)
         print("PASS exact fresh Android 16 kit: four installed; CORE V2, M03 opens, M02 owner receipt and one M01 record; xDrip unconfigured with no preview control", flush=True)
     finally:
         adb("shell", "rm", "-f", u.DUMP, check=False)
