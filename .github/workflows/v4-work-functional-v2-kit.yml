@@ -35,7 +35,7 @@ jobs:
       - name: Check test syntax
         run: python3 -m py_compile tests/work-apk/functional-v2-kit-probe.py
       - name: Build one functional kit and its ordinary V1 compatibility fixture
-        run: bash tests/work-apk/build-entry-probe.sh artifacts functional
+        run: env -u WORK_XDRIP_SIGNER_SHA256 -u WORK_XDRIP_VERSION_CODE bash tests/work-apk/build-entry-probe.sh artifacts functional
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -65,7 +65,7 @@ jobs:
           cp "artifacts/m02.apk" "artifacts/functional-kit/M02-Plate.apk"
           cp "artifacts/m03.apk" "artifacts/functional-kit/M03-Injection-Record.apk"
           cat > "artifacts/functional-kit/README.txt" <<'TXT'
-          ГлюкоПапа V4 Lite. Технический комплект Android 16, API 36.
+          ГлюкоПапа V4 Lite. WORK-193: технический комплект Android 16, API 36.
           Установка только на отдельный чистый тестовый профиль Android.
           НЕ обновляйте установленную ГлюкоПапу и НЕ удаляйте рабочие приложения или данные ради установки.
           Комплект временно подписан для технического тестирования; не совместим как обновление с ранее подписанными APK.
@@ -79,7 +79,7 @@ jobs:
           В CORE можно аннулировать одиночную ошибочную запись еды, не связанную с инъекцией; оригинал и квитанция сохраняются.
           Из меню «Модули V4 Lite» в CORE можно открыть разрешённые «Мою тарелку» и «Инсулин».
           В «Моей тарелке» можно посмотреть БЖУ и калории всего состава до отправки. Пропуск не считается нулём.
-          Просмотр показания xDrip закрывается, когда оно устаревает; отдельная проверка выполнена на имитаторе.
+          В этом комплекте источник xDrip не настроен. Кнопка показа скрыта, проверка объясняет, почему чтение не выполняется.
           В подробностях исправленной еды CORE показывает исходную порцию только у изменённого продукта.
           Журнал не объявляет период пустым, пока остаётся следующая страница после исключённых записей.
           После перехода к первой видимой записи из журнала можно открыть CORE.

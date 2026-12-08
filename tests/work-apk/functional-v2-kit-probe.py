@@ -2,6 +2,7 @@
 import importlib.util
 import pathlib
 import sys
+from xml.etree import ElementTree
 import xml.etree.ElementTree as ET
 
 spec = importlib.util.spec_from_file_location("link", pathlib.Path(__file__).with_name("explicit-meal-link-probe.py"))
@@ -124,6 +125,15 @@ def refresh(out):
                       "Разрешить предложения инъекций"):
             e.tap("core", label)
         u.node(u.CORE, "Техническая схема журнала: 2")
+        u.click(u.CORE, "Состояние источника xDrip")
+        u.node(u.CORE, "Источник xDrip не настроен в этой сборке.")
+        u.click(u.CORE, "Проверить источник")
+        u.node(u.CORE, "Источник не настроен. Чтение не выполнялось.")
+        screen = ElementTree.fromstring(adb("shell", "cat", u.DUMP))
+        if any(n.get("package") == u.CORE and n.get("text") == "Показать одно показание xDrip"
+               for n in screen.iter("node")):
+            raise AssertionError("Exact delivery CORE unexpectedly offers a preview without a source")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
         u.launch(e.ACTS["m03"])
         e.expect("m03", "Подтверждение проходит в CORE.")
         e.expect("m03", "Записать уже сделанную инъекцию")
@@ -131,7 +141,7 @@ def refresh(out):
         e.approve()
         e.receipt("m02")
         e.journal("Показано записей: 1")
-        print("PASS exact fresh Android 16 kit: four installed; CORE V2, M03 opens, M02 owner receipt and one M01 record", flush=True)
+        print("PASS exact fresh Android 16 kit: four installed; CORE V2, M03 opens, M02 owner receipt and one M01 record; xDrip unconfigured with no preview control", flush=True)
     finally:
         adb("shell", "rm", "-f", u.DUMP, check=False)
         for pkg in reversed(installed):
