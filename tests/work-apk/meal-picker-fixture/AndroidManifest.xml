@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.glukopapa.v4.lite.fixture.mealpicker">
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
+    <application android:label="Temporary meal picker instrumentation" android:allowBackup="false" android:hasCode="true"/>
+    <instrumentation android:name="org.glukopapa.v4.lite.working.FixtureMealPicker"
+        android:targetPackage="org.glukopapa.v4.lite.core" android:functionalTest="true"/>
+</manifest>

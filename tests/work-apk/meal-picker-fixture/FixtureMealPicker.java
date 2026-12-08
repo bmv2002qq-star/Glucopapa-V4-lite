@@ -1,0 +1,58 @@
+package org.glukopapa.v4.lite.working;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.os.Build;
+import android.os.Bundle;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import org.glukopapa.v4.lite.contract.FactCodec;
+
+/** Same-signer, separately installed test instrumentation; no classes bundled in CORE. */
+public final class FixtureMealPicker extends Instrumentation {
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        if (args == null || !"GP4MEALPICKER".equals(args.getString("fixture"))) {
+            finish(Activity.RESULT_CANCELED, new Bundle());
+            return;
+        }
+        start();
+    }
+
+    @Override public void onStart() {
+        var core = getTargetContext();
+        try {
+            if (Build.VERSION.SDK_INT != 36 || !"ranchu".equals(Build.HARDWARE)
+                || !"org.glukopapa.v4.lite.core".equals(core.getPackageName())
+                || core.getSharedPreferences("functional-ledger-v2", 0).getInt("freshProfileVersion", 0) != 2
+                || !core.getSharedPreferences("working-owner", 0).getBoolean("ownerConfigured", false))
+                throw new IllegalStateException();
+            try (var ledger = new CoreFactLedger(core)) {
+                var head = ledger.head("local-owner");
+                if (head == null || head.epoch() != 0 || head.revision() != 0)
+                    throw new IllegalStateException();
+                var writer = new ConfirmedFactWriter(ledger);
+                var owner = new ConfirmedFactWriter.VerifiedScope("local-owner", 0, ConfirmedFactWriter.Role.M02);
+                var now = Instant.now();
+                var old = writer.confirmMeal(owner, "fixture-picker-older", now.minusSeconds(120), now,
+                    meal("FixtureOlderMeal"));
+                var recent = writer.confirmMeal(owner, "fixture-picker-newer", now.minusSeconds(30), now,
+                    meal("FixtureNewerMeal"));
+                if (old.revision() != 1 || recent.revision() != 2 || old.factId().equals(recent.factId()))
+                    throw new IllegalStateException();
+                var result = new Bundle();
+                result.putString("older_id", old.factId());
+                finish(Activity.RESULT_OK, result);
+            }
+        } catch (RuntimeException unavailable) {
+            finish(Activity.RESULT_CANCELED, new Bundle());
+        }
+    }
+
+    private static FactCodec.Meal meal(String name) {
+        var unknown = new FactCodec.Nutrients(null, null, null, null);
+        return new FactCodec.Meal(List.of(new FactCodec.MealLine("r", name, "fixture", "v1",
+            FactCodec.Unit.G, BigDecimal.ONE, unknown)), null);
+    }
+}
