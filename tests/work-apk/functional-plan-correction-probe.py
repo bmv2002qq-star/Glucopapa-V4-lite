@@ -58,7 +58,9 @@ def main(out):
         assert u.node(u.CORE,"Проверить поправку").get("enabled")=="false"
         adb("shell","am","force-stop",e.PKGS["m02"])
         e.receipt("m02")
-        adb("shell","am","force-stop",e.PKGS["m02"])
+        # An authenticated receipt does not close the locally retained attempt.
+        # Finish it via the public UI before navigating to the saved plan.
+        e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
         p.open_plan();e.expect("m02","PlanItem · 7 г")
         e.journal("Показано записей: 1")
         print("PASS TC-PLATE clean functional CORE: plan 7 g unchanged, original 3 g and corrected 5 g after restart, original attempt receipt found, one journal entry",flush=True)
