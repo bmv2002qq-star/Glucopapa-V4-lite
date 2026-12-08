@@ -11,6 +11,14 @@ public final class XdripHttpReader {
     public static final int MAX_BYTES=262144;
     private XdripHttpReader(){}
     public static XdripSgvAdapter.Batch read(String profile,int count,Instant received,CgmIntake intake)throws IOException{
+        return read(profile,count,received,intake,false);
+    }
+    /** V2 live path: one web row, independent of the Android ContentProvider. */
+    public static XdripSgvAdapter.Batch readLatestV2(String profile,Instant received,CgmIntake intake)throws IOException{
+        return read(profile,1,received,intake,true);
+    }
+    private static XdripSgvAdapter.Batch read(String profile,int count,Instant received,CgmIntake intake,
+                                              boolean legacyLatest)throws IOException{
         if(count<1||count>1000)throw new IllegalArgumentException("Count limit");
         Objects.requireNonNull(received);Objects.requireNonNull(intake);
         URL endpoint=URI.create(XdripSgvAdapter.LOCAL_ENDPOINT+"?count="+count).toURL();
@@ -39,7 +47,8 @@ public final class XdripHttpReader {
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
             var rows=SgvJson.rows(json);
             if(rows.size()>count)throw new IOException("Unexpected row count");
-            return XdripSgvAdapter.decode(profile,rows,received,intake);
+            return legacyLatest ? XdripSgvAdapter.decodeLatestV2(profile,rows,received,intake)
+                                : XdripSgvAdapter.decode(profile,rows,received,intake);
         }catch(IllegalArgumentException|ArithmeticException e){throw new IOException("Invalid local SGV response",e);}
         finally{c.disconnect();}
     }

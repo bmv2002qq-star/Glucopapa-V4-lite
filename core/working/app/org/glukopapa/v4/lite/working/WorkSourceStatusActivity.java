@@ -265,7 +265,7 @@ public final class WorkSourceStatusActivity extends Activity {
                 String status;
                 try{
                     var requested=Instant.now();
-                    var batch=XdripHttpReader.read("local-owner",1,requested,new CgmIntake(Duration.ofSeconds(5)));
+                    var batch=XdripHttpReader.readLatestV2("local-owner",requested,new CgmIntake(Duration.ofSeconds(5)));
                     var received=Instant.now();
                     if(batch.readings().isEmpty()){
                         status="Локальная веб-служба ответила, но записей нет.";
@@ -275,7 +275,7 @@ public final class WorkSourceStatusActivity extends Activity {
                         if(reading.quality()!=CgmIntake.Quality.UNVERIFIED_SOURCE || received.isBefore(requested)
                                 || measured.isAfter(received)){
                             status="Ответ веб-службы не прошёл проверку формата или времени.";
-                        }else if(Duration.between(measured,received).compareTo(SOURCE_MAX_AGE)>0){
+                        }else if(Duration.between(measured,received).compareTo(Duration.ofMinutes(15))>0){
                             status="Локальная веб-служба вернула старую запись. Источник не подтверждён.";
                         }else{
                             status="Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.";

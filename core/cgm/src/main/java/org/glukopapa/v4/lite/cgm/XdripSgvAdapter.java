@@ -1,6 +1,8 @@
 package org.glukopapa.v4.lite.cgm;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 /** Independent read-only mapping of documented xDrip SGV response fields.
  * This class performs no HTTP request and cannot authenticate a loopback server.
@@ -23,6 +25,37 @@ public final class XdripSgvAdapter {
     private static String requiredText(Object v){
         if(!(v instanceof String s)||s.isBlank()||s.length()>256)throw new IllegalArgumentException("Missing or invalid text");
         return s;
+    }
+    /** Match the old V2 single-row timestamp contract without changing the strict history parser. */
+    static Batch decodeLatestV2(String profile,List<Map<String,?>> rows,Instant received,CgmIntake intake){
+        if(rows==null||rows.size()>1)throw new IllegalArgumentException("Expected zero or one latest SGV row");
+        if(rows.isEmpty())return new Batch(List.of(),false);
+        var row=rows.get(0);
+        if(row==null || row.containsKey("type")&&!"sgv".equals(row.get("type")))
+            throw new IllegalArgumentException("Unexpected record type");
+        var sgv=number(row.get("sgv"));
+        if(sgv.scale()!=0 || sgv.compareTo(BigDecimal.valueOf(28))<0 || sgv.compareTo(BigDecimal.valueOf(540))>0)
+            throw new IllegalArgumentException("Invalid SGV wire value");
+        Long epoch=null;
+        if(row.get("date")!=null){
+            var numeric=number(row.get("date"));
+            if(numeric.scale()!=0)throw new IllegalArgumentException("Non-integer measurement time");
+            epoch=numeric.longValueExact();
+        }
+        Long iso=null;
+        if(row.get("dateString")!=null){
+            var date=requiredText(row.get("dateString"));
+            if(date.length()>48)throw new IllegalArgumentException("Oversized measurement time");
+            try{iso=OffsetDateTime.parse(date.replaceFirst("([+-]\\d{2})(\\d{2})$","$1:$2")).toInstant().toEpochMilli();}
+            catch(DateTimeParseException bad){throw new IllegalArgumentException("Invalid measurement time",bad);}
+        }
+        if(epoch!=null && iso!=null && !epoch.equals(iso))throw new IllegalArgumentException("Conflicting measurement times");
+        var stamp=epoch!=null?epoch:iso;
+        if(stamp==null || stamp<946684800000L)throw new IllegalArgumentException("Missing or invalid measurement time");
+        var ts=Instant.ofEpochMilli(stamp);
+        var raw=new CgmIntake.Raw("local-web-"+stamp,sgv,CgmIntake.Unit.MG_DL,ts,null);
+        var source=new CgmIntake.Source(profile,SOURCE,false);
+        return new Batch(List.of(intake.normalize(source,raw,received)),false);
     }
     public static Batch decode(String profile,List<Map<String,?>> rows,Instant received,CgmIntake intake){
         Objects.requireNonNull(received);Objects.requireNonNull(intake);
