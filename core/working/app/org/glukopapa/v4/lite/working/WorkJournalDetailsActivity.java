@@ -224,20 +224,23 @@ public final class WorkJournalDetailsActivity extends Activity {
         if(refreshZone()){reset();return;}
         reading=true;controls();
         io.execute(()->{
-            boolean valid=false;
+            java.util.Map<String,java.math.BigDecimal> original=null;
             try(var ledger=new CoreFactLedger(this)){
                 var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
-                valid=journalReader(ledger).snapshotSequence(scope,head)==sequence;
+                var reader=journalReader(ledger);
+                if(fact.amended() && fact.payload() instanceof WorkingFactPayload.MealFact)
+                    original=reader.originalMealPortions(scope,head,sequence,fact);
+                else if(reader.snapshotSequence(scope,head)==sequence)original=java.util.Map.of();
             }
             catch(RuntimeException ignored){}
-            boolean show=valid;
+            var verified=original;
             runOnUiThread(()->{
                 if(pageToken!=generation || !foreground || isFinishing() || isDestroyed() || !owner.ready())return;
                 if(refreshZone()){reset();return;}
                 reading=false;controls();
-                if(!show){cursor=null;visibleHead=null;records.removeAllViews();controls();
+                if(verified==null){cursor=null;visibleHead=null;records.removeAllViews();controls();
                     status.setText(selected+" · Журнал изменился. Обновите день.");return;}
-                detailDialog(fact);
+                detailDialog(fact,verified);
             });
         });
     }
@@ -249,6 +252,9 @@ public final class WorkJournalDetailsActivity extends Activity {
         super.onPause();
     }
     private void detailDialog(WorkingJournalReader.Fact fact) {
+        detailDialog(fact,java.util.Map.of());
+    }
+    private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original) {
         if(active!=null && active.isShowing())return;
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         if(fact.amended())line(body,"Запись исправлена. Показаны значения с учётом поправки.");
@@ -268,7 +274,10 @@ public final class WorkJournalDetailsActivity extends Activity {
             }
             for(var item:f.meal().items()){
                 line(body,"Продукт: "+safe(item.productId()));
-                line(body,"Записанная порция: "+item.portion().toPlainString()+" "+(item.unit()==FactCodec.Unit.G?"г":"мл"));
+                var portionUnit=item.unit()==FactCodec.Unit.G?"г":"мл";
+                line(body,"Записанная порция: "+item.portion().toPlainString()+" "+portionUnit);
+                var before=original.get(item.rowId());
+                if(before!=null)line(body,"Исходная порция: "+before.toPlainString()+" "+portionUnit);
                 line(body,"Источник записи: "+safe(item.source())+" · версия "+safe(item.version()));
                 line(body,"Углеводы: "+nutrient(item.nutrients().carbsG(),"г"));
                 line(body,"Белки: "+nutrient(item.nutrients().proteinG(),"г"));

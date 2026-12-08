@@ -2,13 +2,17 @@ package org.glukopapa.v4.lite.working;
 
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** In-process journal projection. Caller must independently authorize the active profile.
  * Continuations are local objects; do not serialize them as public IPC tokens.
@@ -111,6 +115,38 @@ final class WorkingJournalReader {
             }
             return pin(db,scope,expected.revision()).sequence();
         }catch(RuntimeException damaged){return -1;}
+        finally{db.endTransaction();}
+    }
+
+    /** Owner-local amended meal detail; null means the visible fact cannot be revalidated. */
+    Map<String,BigDecimal> originalMealPortions(ReadScope scope,CoreFactLedger.Head expected,
+                                                long sequence,Fact visible) {
+        if(scope==null || expected==null || scope.epoch()!=expected.epoch() || sequence<=0
+            || visible==null || !visible.amended() || !(visible.payload() instanceof WorkingFactPayload.MealFact now)
+            || visible.id()==null || !visible.id().matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return null;
+        var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();
+        try {
+            try(var row=db.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
+                if(!row.moveToFirst() || row.getLong(0)!=expected.epoch() || row.getLong(1)!=expected.revision())return null;
+            }
+            var pinned=pin(db,scope,expected.revision());
+            if(pinned.sequence()!=sequence)return null;
+            var original=factById(db,scope.profile(),visible.id(),expected.revision());
+            if(original==null || !(original.payload() instanceof WorkingFactPayload.MealFact before)
+                || !visible.equals(effective(pinned,original)))return null;
+            if(!Objects.equals(before.meal().planId(),now.meal().planId())
+                || before.meal().items().size()!=now.meal().items().size())return null;
+            var byId=new HashMap<String,FactCodec.MealLine>();
+            for(var line:before.meal().items())byId.put(line.rowId(),line);
+            var changed=new HashMap<String,BigDecimal>();
+            for(var line:now.meal().items()){
+                var prior=byId.get(line.rowId());
+                if(prior==null || !prior.productId().equals(line.productId()) || prior.unit()!=line.unit()
+                    || !prior.source().equals(line.source()) || !prior.version().equals(line.version()))return null;
+                if(prior.portion().compareTo(line.portion())!=0)changed.put(line.rowId(),prior.portion());
+            }
+            return Map.copyOf(changed);
+        }catch(RuntimeException invalid){return null;}
         finally{db.endTransaction();}
     }
 
