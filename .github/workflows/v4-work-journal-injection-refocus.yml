@@ -32,8 +32,10 @@ jobs:
           "$sm" 'platforms;android-35' 'build-tools;34.0.0' 'platform-tools' 'emulator'
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+      - name: Check probe syntax
+        run: python3 -m py_compile tests/work-apk/journal-injection-refocus-probe.py
       - name: Build ordinary CORE and journal
-        run: bash tests/work-apk/build-entry-probe.sh artifacts
+        run: bash tests/work-apk/build-probe.sh artifacts
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
