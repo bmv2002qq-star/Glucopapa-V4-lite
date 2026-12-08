@@ -36,7 +36,7 @@ def main(folder):
         install(folder / "sim-trusted.apk")
         installed.append(p.SIM)
         u.click(u.CORE, "Узнать код версии xDrip")
-        u.node(u.CORE, "Код версии xDrip: 1. Источник не подтверждён. Показания не читались.")
+        u.node(u.CORE, "Код версии xDrip: 1. Полная версия: 0.1-sim. Источник не подтверждён. Показания не читались.")
         screen = ElementTree.fromstring(adb("shell", "cat", u.DUMP))
         if any(n.get("package") == u.CORE and n.get("text") == "Показать одно показание xDrip"
                for n in screen.iter("node")) or p.traces() != start:
@@ -48,7 +48,7 @@ def main(folder):
         u.node(u.CORE, "Источник не настроен. Чтение не выполнялось.")
         if p.traces() != start:
             raise AssertionError("Unconfigured diagnostic queried provider")
-        print("PASS unconfigured CORE shows only the installed xDrip versionCode, clears on removal, and makes no provider read", flush=True)
+        print("PASS unconfigured CORE shows installed xDrip versionCode and versionName only, clears on removal, and makes no provider read", flush=True)
     finally:
         adb("shell", "rm", "-f", u.DUMP, check=False)
         for pkg in reversed(installed):

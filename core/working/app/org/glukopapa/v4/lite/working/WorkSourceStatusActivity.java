@@ -147,7 +147,12 @@ public final class WorkSourceStatusActivity extends Activity {
                 PackageManager.PackageInfoFlags.of(0));
             long version=direct.getLongVersionCode();
             if(version<=0){result.setText("Код версии xDrip недоступен. Показания не читались.");return;}
-            result.setText("Код версии xDrip: "+version+". Источник не подтверждён. Показания не читались.");
+            String name=direct.versionName;
+            if(name==null || !name.matches("[A-Za-z0-9][A-Za-z0-9._+-]{0,79}")){
+                result.setText("Код версии xDrip: "+version+". Полная версия недоступна. Источник не подтверждён. Показания не читались.");
+                return;
+            }
+            result.setText("Код версии xDrip: "+version+". Полная версия: "+name+". Источник не подтверждён. Показания не читались.");
         }catch(PackageManager.NameNotFoundException missing){
             result.setText("Пакет xDrip не найден. Показания не читались.");
         }catch(RuntimeException unavailable){
