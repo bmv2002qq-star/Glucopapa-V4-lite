@@ -31,10 +31,14 @@ def main(out):
             e.tap("core",label)
         e.write_form("m02","FixtureM01ExactLink","6","Граммы");e.approve()
         e.journal("Показано записей: 1")
-        found=[n.get("content-desc","") for n in tree().iter("node")
+        found=[n for n in tree().iter("node")
                if n.get("package")==e.PKGS["m01"] and n.get("content-desc","").startswith("Открыть в CORE · №1 ·")]
         if len(found)!=1:raise AssertionError("Exact row does not advertise detail navigation")
-        e.tap("m01",found[0]);e.expect("core","Продукт: FixtureM01ExactLink")
+        label=found[0].get("text","")
+        action=found[0].get("content-desc","")
+        if not label.startswith("№1 · ") or action!="Открыть в CORE · "+label:
+            raise AssertionError("Number must be visible and match accessible navigation")
+        e.tap("m01",action);e.expect("core","Продукт: FixtureM01ExactLink")
         e.expect("core","Записанная порция: 6 г")
         details=[n.get("text","") for n in tree().iter("node") if n.get("package")==u.CORE]
         ids=[s.removeprefix("Код записи еды: ") for s in details if s.startswith("Код записи еды: ")]

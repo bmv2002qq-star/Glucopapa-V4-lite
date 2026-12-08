@@ -387,10 +387,11 @@ public abstract class WorkingJournalActivity extends Activity {
             TextView label=exact?new Button(this):new TextView(this);
             var local=row.occurred().atZone(zone);
             String title=(period==1?"":local.toLocalDate()+" · ")+TIME.format(local)+" · "+(type?"Еда":"Инъекция");
-            label.setText(title);
+            String visibleLabel=exact?"№"+matched+" · "+title:title;
+            label.setText(visibleLabel);
             label.setTextSize(18);
             if(exact){
-                label.setContentDescription("Открыть в CORE · №"+matched+" · "+title);
+                label.setContentDescription("Открыть в CORE · "+visibleLabel);
                 label.setFilterTouchesWhenObscured(true);
                 label.setOnClickListener(v->openExact(v,row));
             }
