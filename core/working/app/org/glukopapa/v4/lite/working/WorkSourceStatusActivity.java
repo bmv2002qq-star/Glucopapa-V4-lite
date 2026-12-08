@@ -1,10 +1,15 @@
 package org.glukopapa.v4.lite.working;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PatternMatcher;
 import android.os.SystemClock;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -33,7 +38,18 @@ public final class WorkSourceStatusActivity extends Activity {
     private static final Duration SOURCE_MAX_AGE=Duration.ofMinutes(10);
     private static final String EXPIRED="Проверка устарела. Проверьте источник снова.";
     private static final String INITIAL="Проверка ещё не выполнена.";
+    private static final String SOURCE_CHANGED="Пакет xDrip изменился. Проверьте источник снова.";
     private boolean visible;
+    private boolean observingSource;
+    private final BroadcastReceiver sourcePackageChange=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            if(!visible || !observingSource || isFinishing() || isDestroyed() || intent.getData()==null
+                || !XdripDisplayContract.DEFAULT_PACKAGE.equals(intent.getData().getSchemeSpecificPart()))return;
+            main.removeCallbacks(expireRecent);
+            if(current!=null)cancel(current);
+            result.setText(SOURCE_CHANGED);
+        }
+    };
     private CancellationSignal current;
     private Runnable deadline;
     private final Runnable expireRecent=()->expireRecent();
@@ -70,8 +86,29 @@ public final class WorkSourceStatusActivity extends Activity {
         outer.addView(panel);setContentView(outer);panel.requestApplyInsets();
     }
     @Override protected void onStart(){super.onStart();visible=true;}
-    @Override protected void onResume(){super.onResume();if(WorkLedgerMode.functional())visible=true;}
-    @Override protected void onPause(){if(WorkLedgerMode.functional())clearVisibleResult();super.onPause();}
+    @Override protected void onResume(){
+        super.onResume();
+        if(!WorkLedgerMode.functional())return;
+        visible=true;
+        if(!WorkXdripPin.SHA.isEmpty() && !observingSource){
+            var filter=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
+            filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+            filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
+            filter.addAction(Intent.ACTION_PACKAGE_ADDED);
+            filter.addDataScheme("package");
+            filter.addDataSchemeSpecificPart(XdripDisplayContract.DEFAULT_PACKAGE,PatternMatcher.PATTERN_LITERAL);
+            registerReceiver(sourcePackageChange,filter,Context.RECEIVER_NOT_EXPORTED);
+            observingSource=true;
+        }
+    }
+    @Override protected void onPause(){
+        if(observingSource){
+            observingSource=false;
+            unregisterReceiver(sourcePackageChange);
+        }
+        if(WorkLedgerMode.functional())clearVisibleResult();
+        super.onPause();
+    }
     @Override protected void onStop(){clearVisibleResult();super.onStop();}
     private void clearVisibleResult(){
         visible=false;main.removeCallbacks(expireRecent);

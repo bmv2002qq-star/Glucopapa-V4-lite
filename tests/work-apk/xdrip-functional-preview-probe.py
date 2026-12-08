@@ -81,6 +81,9 @@ def source_loss(adb, before):
     if "disabled-user" not in changed:
         raise AssertionError("Disposable provider did not disable: " + changed)
     wait_resumed(adb, lambda row: row == active, "Source screen changed on simulator loss")
+    u.node(u.CORE, "Пакет xDrip изменился. Проверьте источник снова.")
+    if "123.5" in adb("shell", "cat", u.DUMP) or p.traces() != before + 1:
+        raise AssertionError("Package event kept the previous value or queried the provider")
     u.click(u.CORE, PREVIEW)
     u.node(u.CORE, "Провайдер xDrip не найден.")
     xml = adb("shell", "cat", u.DUMP)
@@ -89,13 +92,14 @@ def source_loss(adb, before):
     changed = adb("shell", "pm", "enable", "--user", "0", pkey)
     if "enabled" not in changed:
         raise AssertionError("Disposable provider did not re-enable: " + changed)
+    u.node(u.CORE, "Пакет xDrip изменился. Проверьте источник снова.")
     if p.traces() != before + 1:
         raise AssertionError("Enabling the source caused an automatic read")
     u.click(u.CORE, PREVIEW)
     read_preview()
     if p.traces() != before + 2:
         raise AssertionError("Explicit preview after source return did not read exactly once")
-    print("PASS source loss clears prior preview on request; return requires a new explicit read", flush=True)
+    print("PASS package loss clears preview before a request, and source return requires explicit read", flush=True)
 
 
 def main(out, mode=None):
