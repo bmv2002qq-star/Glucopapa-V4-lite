@@ -316,8 +316,14 @@ def check_legacy_history(adb,out):
             ):
                 mode["kind"]=kind
                 u.click(u.CORE,"Проверить историю xDrip (V2)");u.node(u.CORE,status)
-            if paths!=["/sgv.json?count=288"]*3: raise AssertionError("Unexpected retrospective transport")
-            print("PASS native V4 history inspection: exact APK anchor, count=288, unverified duplicate collapse, mismatches and conflicts",flush=True)
+                if kind=="match":
+                    u.click(u.CORE,"Сохранить отдельно, без журнала")
+                    u.node(u.CORE,"Сохранено отдельно: 1, повторов: 0. Журнал не изменён.")
+                    u.click(u.CORE,"Проверить историю xDrip (V2)");u.node(u.CORE,status)
+                    u.click(u.CORE,"Сохранить отдельно, без журнала")
+                    u.node(u.CORE,"Сохранено отдельно: 0, повторов: 1. Журнал не изменён.")
+            if paths!=["/sgv.json?count=288"]*4: raise AssertionError("Unexpected retrospective transport")
+            print("PASS native V4 history inspection: exact APK anchor, count=288, unverified explicit archival and replay, mismatches and conflicts",flush=True)
         finally:
             adb("reverse","--remove","tcp:17580",check=False)
             server.shutdown();thread.join(timeout=5)
