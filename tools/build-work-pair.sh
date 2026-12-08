@@ -173,6 +173,7 @@ JAVA
       -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.functionalLedgerV2" android:value="true"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkCoreV2DetailsActivity" android:exported="false"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkFunctionalExportActivity" android:exported="false"/>' \
+      -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkReadOnlyModuleCheck" android:exported="false"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkMealLinkPickerActivity" android:exported="true"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkJournalLinkActivity" android:exported="true"/>' \
       core/working/AndroidManifest.xml > "$core_manifest"
@@ -184,6 +185,7 @@ JAVA
       core/working/correction/org/glukopapa/v4/lite/working/WorkingV2DetailActivity.java
       core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrectionExport.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkFunctionalExportActivity.java
+      core/working/functional/org/glukopapa/v4/lite/working/WorkReadOnlyModuleCheck.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkMealLinkPickerActivity.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkJournalLinkActivity.java
       "$t/WorkCoreV2DetailsActivity.java")
@@ -302,7 +304,7 @@ JAVA
   for source in core/working/app/org/glukopapa/v4/lite/working/*.java; do
     if [[ "$ledger_functional" == true ]]; then
       case "${source##*/}" in
-        WorkBackupActivity.java|WorkModuleArchive.java|WorkModuleInspectionActivity.java|WorkModuleInstallResult.java) continue ;;
+        WorkBackupActivity.java|WorkModuleInspectionActivity.java|WorkModuleInstallResult.java) continue ;;
       esac
     fi
     app_sources+=("$source")
@@ -315,7 +317,10 @@ final class WorkCorePeripheralMode {
     // This mode forbids the installer feature; retain exactly the prior non-installer policy.
     static boolean installBlocked(android.content.Context context){return false;}
     static void openLegacyBackup(android.app.Activity activity){}
-    static void openFileInspector(android.app.Activity activity,boolean readOnly){}
+    static void openFileInspector(android.app.Activity activity,boolean readOnly){
+        if(!readOnly || !WorkLedgerMode.canStart(activity) || !new WorkingOwnerState(activity).ready())return;
+        activity.startActivity(new android.content.Intent(activity,WorkReadOnlyModuleCheck.class));
+    }
 }
 JAVA
   else

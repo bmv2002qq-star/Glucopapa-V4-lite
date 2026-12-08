@@ -231,6 +231,23 @@ def check_owner_notes(adb):
     print("PASS owner note persists across CORE restart, blank stays unset and no calculation runs",flush=True)
 
 
+def readonly_module_picker(adb):
+    u.click(u.CORE,"Создать локальный профиль")
+    u.click(u.CORE,"Модули V4 Lite")
+    u.click(u.CORE,"Сверить APK модуля")
+    u.node(u.CORE,"Проверка APK модуля. Установка здесь недоступна.")
+    u.click(u.CORE,"Выбрать APK")
+    wait_resumed(adb,lambda row:"documentsui" in row[1].lower(),"System file picker did not open")
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    u.node(u.CORE,"Выбор отменён.")
+    if adb("shell","pm","list","packages",u.M01):
+        raise AssertionError("Read-only inspection installed a module")
+    raw=adb("shell","cat",u.DUMP)
+    if "Запросить установку" in raw:
+        raise AssertionError("Read-only inspector exposed installation")
+    print("PASS functional CORE manager opens read-only APK picker; cancellation installs nothing",flush=True)
+
+
 def main(out, mode=None):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
@@ -245,6 +262,9 @@ def main(out, mode=None):
                 raise AssertionError("Fixture installation failed")
             installed.append(pkg)
         u.launch(u.CORE_ACTIVITY)
+        if mode == "--module-picker":
+            readonly_module_picker(adb)
+            return
         if mode == "--owner-notes":
             check_owner_notes(adb)
             return
@@ -297,6 +317,6 @@ def main(out, mode=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"]):
+    if sys.argv[2:] not in ([], ["--near-expiry"], ["--source-loss"], ["--clock-change"], ["--zone-preference"], ["--owner-notes"], ["--module-picker"]):
         raise SystemExit("Unrecognized preview probe mode")
     main(pathlib.Path(sys.argv[1]), next(iter(sys.argv[2:]), None))
