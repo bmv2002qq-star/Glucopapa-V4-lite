@@ -60,7 +60,8 @@ public abstract class WorkingJournalActivity extends Activity {
     private LocalDate day;
     private ZoneId zone;
     private static final int VISIBLE_LIMIT=120;
-    private final JournalPageFence pages=new JournalPageFence(3000);
+    // Bound both seen IDs and cursor pages; a valid projected page can have zero rows.
+    private final JournalPageFence pages=new JournalPageFence(3000,256);
     private LinearLayout rows;
     private ScrollView scroll;
     private TextView heading,status,totals,nutrition;
@@ -381,7 +382,10 @@ public abstract class WorkingJournalActivity extends Activity {
             else status.setText("Подходит записей: "+matched);
         } else if(count>shown){
             status.setText("Загружено: "+count+". На экране записи "+(count-shown+1)+"–"+count+".");
-        } else status.setText(count==0?(period==1?"Нет записей за этот день.":"Нет записей за этот период."):"Показано записей: "+count);
+        } else if(count==0){
+            status.setText(cursor!=null?"На загруженных страницах записей нет."
+                :period==1?"Нет записей за этот день.":"Нет записей за этот период.");
+        } else status.setText("Показано записей: "+count);
         if((filter==TypeFilter.ALL?count:matched)>shown && firstNew<shown){
             var node=rows.getChildAt(firstNew);
             scroll.post(()->{if(visible && node.getParent()==rows)scroll.scrollTo(0,node.getTop());});

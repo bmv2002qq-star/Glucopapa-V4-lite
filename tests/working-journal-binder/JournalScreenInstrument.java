@@ -32,7 +32,16 @@ public final class JournalScreenInstrument extends Instrumentation {
             var rows=(LinearLayout)root.findViewWithTag("journal-rows");
             var more=(Button)root.findViewWithTag("journal-more");
             var status=(TextView)root.findViewWithTag("journal-status");
-            if(ProbeServerPin.LARGE){
+            if(ProbeServerPin.SPARSE){
+                await(()->rows.getChildCount()==0 && more.isEnabled()
+                    && status.getText().toString().equals("На загруженных страницах записей нет."),
+                    "Projected empty page still has an advancing continuation");
+                runOnMainSync(more::performClick);
+                await(()->rows.getChildCount()==1 && !more.isEnabled()
+                    && status.getText().toString().equals("Показано записей: 1")
+                    && ((TextView)rows.getChildAt(0)).getText().toString().equals("00:01:40 · Еда"),
+                    "Valid record beyond the raw scan limit");
+            }else if(ProbeServerPin.LARGE){
                 await(()->rows.getChildCount()==30 && more.isEnabled(),"First 30 entries");
                 for(int step=2;step<=18;step++){
                     final int loaded=Math.min(531,step*30);
@@ -71,7 +80,7 @@ public final class JournalScreenInstrument extends Instrumentation {
             runOnMainSync(screen::finish);
             await(()->rows.getChildCount()==0 && status.getText().length()==0,"Clears displayed data after stop");
             report.putString("result","PASS");
-            report.putString("detail",ProbeServerPin.LARGE?
+            report.putString("detail",ProbeServerPin.SPARSE?"Empty projected page is not an empty day; next bounded page retrieves the record":ProbeServerPin.LARGE?
                 "531 real SQLite entries through cursor pages; 120 maximum onscreen; last entry visible; cleared on stop":
                 ProbeServerPin.RANGE?"Exact inclusive local day, 7-day and 30-day windows; record counts reset on switch; no future rows":
                 "pinned CORE; actual first and second page in M01; screen capture blocked; clears on stop");

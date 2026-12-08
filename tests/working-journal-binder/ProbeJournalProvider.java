@@ -22,11 +22,11 @@ public final class ProbeJournalProvider extends WorkingJournalContentPort {
             FactCodec.Unit.G,BigDecimal.ONE,new FactCodec.Nutrients(null,BigDecimal.ZERO,null,null))),null);
         writer.confirmMeal(owner,"first",t,t,meal);
         writer.confirmMeal(owner,"second",t.plusSeconds(1),t.plusSeconds(1),meal);
-        if(ProbePin.LARGE){
+        if(ProbePin.LARGE || ProbePin.SPARSE){
             var db=ledger.getWritableDatabase();
             db.beginTransaction();
             try{
-                for(int i=2;i<531;i++)writer.confirmMeal(owner,"row-"+i,t.plusSeconds(i),t.plusSeconds(i),meal);
+                for(int i=2;i<(ProbePin.SPARSE?101:531);i++)writer.confirmMeal(owner,"row-"+i,t.plusSeconds(i),t.plusSeconds(i),meal);
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
         }
@@ -40,8 +40,17 @@ public final class ProbeJournalProvider extends WorkingJournalContentPort {
         }
         String pkg = "org.glukopapa.v4.lite.m01";
         var entry = new Registry(org.glukopapa.v4.lite.security.AccessPolicy.Module.M01,pkg,ProbePin.SHA,Domain.WORK,1,1,true,"probe",Set.of(Port.READ_PAGE));
+        var reader=ProbePin.SPARSE
+            ?new WorkingJournalReader(ledger,(db,scope,revision)->new WorkingJournalReader.ProjectedSnapshot(){
+                @Override public long correctionSequence(){return 1;}
+                @Override public WorkingJournalReader.Effective apply(WorkingJournalReader.Fact row){
+                    boolean hidden=row.occurred().isBefore(t.plusSeconds(100));
+                    return hidden?new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VOIDED,null)
+                        :new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VISIBLE,row.payload());
+                }
+            }):new WorkingJournalReader(ledger);
         port = WorkingJournalPort.forBinder(context,p -> pkg.equals(p) ? entry : null,
-            () -> new WorkingJournalReader.ReadScope("probe",0),new WorkingJournalReader(ledger));
+            () -> new WorkingJournalReader.ReadScope("probe",0),reader);
         return true;
     }
 }

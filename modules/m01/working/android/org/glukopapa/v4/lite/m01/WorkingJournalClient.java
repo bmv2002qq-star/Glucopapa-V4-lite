@@ -156,8 +156,9 @@ final class WorkingJournalClient {
             String[] ids=result.getStringArray("ids"), stamps=result.getStringArray("occurred"),
                 kinds=result.getStringArray("kind");
             String next=result.getString("next");
+            // A V2 projection can skip raw rows and still advance an opaque cursor.
             if (ids==null || stamps==null || kinds==null || ids.length!=stamps.length || ids.length!=kinds.length ||
-                ids.length>limit || !token(next) || (next!=null && (ids.length!=limit || next.equals(previousCursor))))
+                ids.length>limit || !token(next) || (next!=null && next.equals(previousCursor)))
                 return Page.empty(State.UNAVAILABLE);
             var rows=new ArrayList<Row>();
             var seen=new HashSet<String>();
