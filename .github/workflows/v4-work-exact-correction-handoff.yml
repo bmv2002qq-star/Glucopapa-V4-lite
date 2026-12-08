@@ -4,6 +4,7 @@ on:
     branches: [integration/v4-lite]
     paths:
       - '.github/workflows/v4-work-exact-correction-handoff.yml'
+      - 'tests/work-apk/functional-exact-correction-handoff-probe.py'
 
 permissions:
   contents: read
@@ -39,13 +40,15 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 exact older record correction and cancellation
+        env:
+          M01_REQUEST: "${{ startsWith(github.event.head_commit.message, 'ci: check correction from M01') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/functional-exact-correction-handoff-probe.py artifacts 2>&1 | tee artifacts/exact-correction-handoff.txt'
+          script: bash -o pipefail -c 'args=(); if [[ "$M01_REQUEST" == true ]]; then args+=(--from-m01); fi; python3 tests/work-apk/functional-exact-correction-handoff-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/exact-correction-handoff.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

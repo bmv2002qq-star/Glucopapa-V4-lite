@@ -89,6 +89,7 @@ public final class WorkJournalDetailsActivity extends Activity {
             WorkingJournalReader.Fact found=null;
             CoreFactLedger.Head head=null;
             long sequence=-1;
+            boolean eligible=false;
             java.util.Map<String,java.math.BigDecimal> original=null;
             try(var ledger=new CoreFactLedger(this)){
                 if(WorkingJournalLinkGrant.stillAllowed(this,owner,request)){
@@ -104,18 +105,19 @@ public final class WorkJournalDetailsActivity extends Activity {
                                 :java.util.Map.<String,java.math.BigDecimal>of();
                             if(before!=null && reader.snapshotSequence(scope,head)==sequence){
                                 found=exact;original=before;
+                                eligible=!exact.amended() && WorkLedgerMode.canCorrect(this,ledger,exact.id(),head,sequence);
                             }
                         }
                     }
                 }
             }catch(RuntimeException unavailable){}
-            var fact=found;var checked=head;var readSequence=sequence;var before=original;
+            var fact=found;var checked=head;var readSequence=sequence;var before=original;var editable=eligible;
             runOnUiThread(()->{
                 if(token!=generation || !foreground || linked!=request || isFinishing() || isDestroyed())return;
                 if(!WorkingJournalLinkGrant.stillAllowed(this,owner,request)){finish();return;}
                 if(fact==null){status.setText("Запись недоступна. Обновите Журнал.");return;}
                 status.setText("Открыта только выбранная запись.");
-                detailDialog(fact,before,checked,readSequence,false);
+                detailDialog(fact,before,checked,readSequence,editable);
             });
         });
     }
@@ -414,15 +416,23 @@ public final class WorkJournalDetailsActivity extends Activity {
             .setPositiveButton("Закрыть",null).create();
         active=d;if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if(linked!=null)d.setOnDismissListener(ignored->finish());
-        if(canCorrect)d.setButton(android.app.AlertDialog.BUTTON_NEUTRAL,"Исправить запись",(dialog,which)->{});
+        if(canCorrect)d.setButton(android.app.AlertDialog.BUTTON_NEUTRAL,
+            linked==null?"Исправить запись":"Начать поправку в CORE",(dialog,which)->{});
         d.show();
         if(canCorrect){
             var edit=d.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
             edit.setFilterTouchesWhenObscured(true);
             edit.setOnClickListener(v->{
                 if(active!=d || !d.isShowing() || d.getWindow()==null || !d.getWindow().getDecorView().hasWindowFocus()
-                    || !foreground || reading || isFinishing() || isDestroyed() || !owner.ready()
-                    || !Objects.equals(head,visibleHead) || sequence!=visibleSequence)return;
+                    || !foreground || reading || isFinishing() || isDestroyed() || !owner.ready())return;
+                if(linked!=null){
+                    if(!zone.equals(ZoneId.systemDefault()) || !WorkingJournalLinkGrant.stillAllowed(this,owner,linked)){
+                        d.dismiss();return;
+                    }
+                    if(WorkLedgerMode.openLinkedCorrection(this,fact.id(),head,sequence,linked))d.dismiss();
+                    return;
+                }
+                if(!Objects.equals(head,visibleHead) || sequence!=visibleSequence)return;
                 if(refreshZone()){d.dismiss();reset();return;}
                 if(WorkLedgerMode.openExactCorrection(this,fact.id(),head,sequence))d.dismiss();
             });

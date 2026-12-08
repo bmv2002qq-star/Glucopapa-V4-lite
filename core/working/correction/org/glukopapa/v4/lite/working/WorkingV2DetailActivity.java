@@ -30,6 +30,8 @@ import org.glukopapa.v4.lite.correction.CorrectionCodec;
 public class WorkingV2DetailActivity extends Activity {
     static final String TRIAL="org.glukopapa.v4.lite.core.ledgerprobe", PROFILE="local-owner";
     private static final String OPEN_EXACT="org.glukopapa.v4.lite.OPEN_EXACT_CORRECTION";
+    private static final String OPEN_LINKED="org.glukopapa.v4.lite.OPEN_M01_CORRECTION";
+    private boolean fromJournal;
     private record Target(String id, long epoch, long revision, long sequence) {
         boolean matches(WorkingCorrectionProjection.Scope scope) {
             return scope!=null && epoch==scope.epoch() && revision==scope.factRevision() && sequence==scope.correctionSequence();
@@ -56,6 +58,11 @@ public class WorkingV2DetailActivity extends Activity {
                               String id, CoreFactLedger.Head head, long sequence) {
         return new Intent(context,component).setAction(OPEN_EXACT).putExtra("fact",id)
             .putExtra("epoch",head.epoch()).putExtra("revision",head.revision()).putExtra("sequence",sequence);
+    }
+
+    static Intent linkedIntent(Context context,Class<? extends WorkingV2DetailActivity> component,
+                               String id,CoreFactLedger.Head head,long sequence) {
+        return exactIntent(context,component,id,head,sequence).setAction(OPEN_LINKED);
     }
 
     static boolean canOpenExact(CoreFactLedger ledger, java.util.function.Supplier<String> owner,
@@ -85,13 +92,17 @@ public class WorkingV2DetailActivity extends Activity {
         super.onCreate(state);
         if(!allowedPackage() || !runtimeAllowed()){finish();return;}
         var intent=getIntent();
-        if(OPEN_EXACT.equals(intent.getAction())){
+        fromJournal=OPEN_LINKED.equals(intent.getAction());
+        if(fromJournal || OPEN_EXACT.equals(intent.getAction())){
             try {
                 var id=intent.getStringExtra("fact");
                 long epoch=intent.getLongExtra("epoch",-1), revision=intent.getLongExtra("revision",-1),
                     sequence=intent.getLongExtra("sequence",-1);
                 if(!mealVoidEnabled() || id==null || !id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
                     || epoch<0 || revision<1 || sequence<0){finish();return;}
+                if(fromJournal && (state!=null || !initializeLinkedEdit(intent,id))){
+                    finish();return;
+                }
                 target=new Target(id,epoch,revision,sequence);
             }catch(RuntimeException invalid){finish();return;}
         }
@@ -160,8 +171,11 @@ public class WorkingV2DetailActivity extends Activity {
     protected boolean allowedPackage(){return TRIAL.equals(getPackageName());}
     protected boolean mealVoidEnabled(){return false;}
     protected boolean activeOwner(){return true;} // isolated fixture; real module trial verifies stored owner readiness
+    protected boolean initializeLinkedEdit(Intent intent,String id){return false;}
+    protected boolean linkedEditAllowed(){return false;}
     private String allowedProfile() {
-        if(isFinishing() || isDestroyed() || store==null || !activeOwner())return null;
+        if(isFinishing() || isDestroyed() || store==null || !activeOwner()
+            || (fromJournal && !linkedEditAllowed()))return null;
         try(var q=store.getReadableDatabase().rawQuery("SELECT profile_id FROM core_profile LIMIT 2",null)){
             return q.moveToFirst() && PROFILE.equals(q.getString(0)) && !q.moveToNext()?PROFILE:null;
         }catch(RuntimeException unavailable){return null;}

@@ -4,7 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import java.util.Set;
 
-/** Internal CORE-only transfer of an already validated, read-only navigation request. */
+/** Internal CORE-only grant for an already validated journal selection and explicit owner review. */
 final class WorkingJournalLinkGrant {
     static final String ACTION="org.glukopapa.v4.lite.core.OPEN_EXACT_JOURNAL_INTERNAL";
     static final String FACT="journalFactId",UID="journalCallerUid",GRANT="journalCallerGrant",UPDATED="journalCallerUpdated";
@@ -19,10 +19,24 @@ final class WorkingJournalLinkGrant {
                 return null;
             var extras=intent.getExtras();
             if(extras==null || !extras.keySet().equals(Set.of(FACT,UID,GRANT,UPDATED)))return null;
-            var request=new Exact(extras.getString(FACT),extras.getInt(UID,-1),extras.getLong(GRANT,-1),extras.getLong(UPDATED,-1));
-            return factId(request.id()) && request.uid()>=android.os.Process.FIRST_APPLICATION_UID
-                && request.grant()>0 && (request.grant()&1L)==1L && request.updated()>0?request:null;
+            return decode(extras,extras.getString(FACT));
         }catch(RuntimeException invalid){return null;}
+    }
+    static Intent bindCorrection(Intent intent,Exact request) {
+        return intent.putExtra(UID,request.uid()).putExtra(GRANT,request.grant()).putExtra(UPDATED,request.updated());
+    }
+    static Exact parseCorrection(Intent intent,String id) {
+        try {
+            var extras=intent.getExtras();
+            if(intent.getData()!=null || intent.getClipData()!=null || extras==null
+                || !extras.keySet().equals(Set.of("fact","epoch","revision","sequence",UID,GRANT,UPDATED)))return null;
+            return decode(extras,id);
+        }catch(RuntimeException invalid){return null;}
+    }
+    private static Exact decode(android.os.Bundle extras,String id) {
+        var request=new Exact(id,extras.getInt(UID,-1),extras.getLong(GRANT,-1),extras.getLong(UPDATED,-1));
+        return factId(request.id()) && request.uid()>=android.os.Process.FIRST_APPLICATION_UID
+            && request.grant()>0 && (request.grant()&1L)==1L && request.updated()>0?request:null;
     }
     static boolean stillAllowed(Context c,WorkingOwnerState owner,Exact request){
         if(request==null || !owner.ready() || !owner.enabled() || owner.grant()!=request.grant()

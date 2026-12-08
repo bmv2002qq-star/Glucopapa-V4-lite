@@ -151,7 +151,7 @@ final class WorkLedgerMode {
     static void openFiles(android.app.Activity activity) {
         activity.startActivity(new android.content.Intent(activity,WorkCoreV2FilesActivity.class));
     }
-    static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){return false;}
+    static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openLinkedCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence,WorkingJournalLinkGrant.Exact request){return false;}
     static void openCorrections(android.app.Activity activity) {
         activity.startActivity(new android.content.Intent(activity,WorkCoreV2DetailsActivity.class));
     }
@@ -198,6 +198,16 @@ public final class WorkCoreV2DetailsActivity extends WorkingV2DetailActivity {
     }
     @Override protected boolean activeOwner(){return WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready();}
     @Override protected boolean mealVoidEnabled(){return WorkLedgerMode.functional();}
+    private WorkingJournalLinkGrant.Exact linkedGrant;
+    private WorkingOwnerState linkedOwner;
+    @Override protected boolean initializeLinkedEdit(android.content.Intent intent,String id){
+        linkedOwner=new WorkingOwnerState(this);
+        linkedGrant=WorkingJournalLinkGrant.parseCorrection(intent,id);
+        return linkedEditAllowed();
+    }
+    @Override protected boolean linkedEditAllowed(){
+        return WorkingJournalLinkGrant.stillAllowed(this,linkedOwner,linkedGrant);
+    }
 }
 JAVA
     cat > "$t/WorkLedgerMode.java" <<'JAVA'
@@ -240,13 +250,23 @@ final class WorkLedgerMode {
             return true;
         }catch(RuntimeException unavailable){return false;}
     }
+    static boolean openLinkedCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence,
+                                        WorkingJournalLinkGrant.Exact request){
+        if(head==null || sequence<0 || request==null || !request.id().equals(id)
+            || !WorkingJournalLinkGrant.stillAllowed(a,new WorkingOwnerState(a),request))return false;
+        try{
+            a.startActivity(WorkingJournalLinkGrant.bindCorrection(WorkingV2DetailActivity.linkedIntent(
+                a,WorkCoreV2DetailsActivity.class,id,head,sequence),request));
+            return true;
+        }catch(RuntimeException unavailable){return false;}
+    }
     static void openCorrections(android.app.Activity a){
         if(canStart(a))a.startActivity(new android.content.Intent(a,WorkCoreV2DetailsActivity.class));
     }
 }
 JAVA
   else
-    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static final boolean FILES=false; static boolean functional(){return false;} static boolean canStart(android.content.Context c){return true;} static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openExport(android.app.Activity a){} static void openCorrections(android.app.Activity a){} static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){return false;} }' > "$t/WorkLedgerMode.java"
+    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static final boolean FILES=false; static boolean functional(){return false;} static boolean canStart(android.content.Context c){return true;} static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openExport(android.app.Activity a){} static void openCorrections(android.app.Activity a){} static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openLinkedCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence,WorkingJournalLinkGrant.Exact request){return false;} }' > "$t/WorkLedgerMode.java"
   fi
   if [[ "$bound_v1_probe" == true ]]; then
     core_manifest="$t/BoundV1ProbeManifest.xml"

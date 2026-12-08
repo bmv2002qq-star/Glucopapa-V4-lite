@@ -2,12 +2,22 @@
 import importlib.util
 import pathlib
 import sys
+from xml.etree import ElementTree
 
 spec = importlib.util.spec_from_file_location("linked", pathlib.Path(__file__).with_name("explicit-meal-link-probe.py"))
 link = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(link)
 e, u = link.e, link.u
-def main(out):
+def open_numbered_meal():
+    e.journal("Показано записей: 2")
+    nodes=ElementTree.fromstring(u.adb("shell", "cat", u.DUMP))
+    actions=[n.get("content-desc","") for n in nodes.iter("node")
+             if n.get("package")==u.M01 and n.get("content-desc","").startswith("Открыть в CORE · №")
+             and n.get("content-desc","").endswith(" · Еда")]
+    if len(actions)!=1:raise AssertionError("No unique numbered meal in M01")
+    e.tap("m01",actions[0])
+
+def main(out, from_m01=False):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Requires disposable Android 16")
@@ -37,10 +47,18 @@ def main(out):
         link.fill_shot(code)
         e.expect("core", "Факт сохранён.")
         u.node(u.CORE, "Техническая схема журнала: 2")
-        e.tap("core", "Подробности записей")
-        e.tap("core", link.detail_button("Еда · "))
-        e.expect("core", "Код записи еды: " + code)
-        e.tap("core", "Исправить запись")
+        if from_m01:
+            open_numbered_meal()
+            e.expect("core", "Код записи еды: " + code)
+            e.expect("core", "Записанная порция: 7 г")
+            if "Уточнённая порция" in adb("shell", "cat", u.DUMP):
+                raise AssertionError("Viewing a journal row must not start the editor")
+            e.tap("core", "Начать поправку в CORE")
+        else:
+            e.tap("core", "Подробности записей")
+            e.tap("core", link.detail_button("Еда · "))
+            e.expect("core", "Код записи еды: " + code)
+            e.tap("core", "Исправить запись")
         u.node(u.CORE, "Исходная порция: 7 г")
         if "Выбрать запись для поправки" in adb("shell", "cat", u.DUMP):
             raise AssertionError("Exact correction unexpectedly shows a global picker")
@@ -57,6 +75,18 @@ def main(out):
         u.node(u.CORE, "Поправка сохранена.")
         u.node(u.CORE, "Вернитесь в журнал, чтобы увидеть изменения.")
         assert u.node(u.CORE, "Проверить поправку").get("enabled")=="false"
+        if from_m01:
+            adb("shell","input","keyevent","KEYCODE_BACK")
+            e.expect("m01","Показано записей: 2")
+            open_numbered_meal()
+            e.expect("core","Код записи еды: "+code)
+            e.expect("core","Исходная порция: 7 г")
+            e.expect("core","Записанная порция: 5 г")
+            if "Начать поправку в CORE" in adb("shell","cat",u.DUMP):
+                raise AssertionError("An amended record offered a second exact correction")
+            e.tap("core","Закрыть")
+            e.receipt("m02")
+            print("PASS M01 opens read-only first; explicit CORE review preserves the exact ID and original receipt",flush=True)
         adb("shell","am","force-stop",u.CORE)
         u.launch(u.CORE_ACTIVITY)
         e.tap("core","Подробности записей")
@@ -81,4 +111,5 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]))
+    if sys.argv[2:] not in ([],["--from-m01"]):raise SystemExit("Unexpected correction probe mode")
+    main(pathlib.Path(sys.argv[1]),len(sys.argv)==3)
