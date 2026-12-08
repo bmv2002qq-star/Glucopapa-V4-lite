@@ -17,8 +17,11 @@ import pathlib,sys
 c=pathlib.Path(sys.argv[1])
 blocked=(b'android/',b'java/net/',b'java/sql/',b'GFForecast',b'glukopapa/v4/lite/working/',b'java/nio/file/')
 for f in c.rglob('*.class'):
-    if f.name=='FixtureCobTest.class':continue
+    if f.name in ('FixtureCobTest.class','CobBatchReferenceTest.class'):continue
     assert not any(s in f.read_bytes() for s in blocked),f
 print('PASS numerical COB dependency fence')
 PY
 java -cp "$out/classes:$math" org.glukopapa.v4.lite.research.cobnumeric.FixtureCobTest
+
+python3 modules/m04/research/numeric/aggregate_oracle.py "$out/oracle"
+java -cp "$out/classes:$math" org.glukopapa.v4.lite.research.cobnumeric.CobBatchReferenceTest "$out/oracle/inputs.tsv" "$out/oracle/expected.tsv"
