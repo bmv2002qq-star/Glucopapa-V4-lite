@@ -1,3 +1,4 @@
+# WORK-172 R2: verify only recorded portion comparison, without optional label inputs.
 name: V4 Lite original food portion in CORE details
 on:
   push:
