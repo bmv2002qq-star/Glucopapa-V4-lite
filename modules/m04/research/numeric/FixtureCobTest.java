@@ -9,7 +9,7 @@ import static org.glukopapa.v4.lite.research.cobnumeric.FixtureCob.*;
 
 final class FixtureCobTest {
     private static final Instant NOW=Instant.parse("2000-01-01T00:00:00Z");
-    private static final Snapshot S=new Snapshot(Scope.FIXTURE,"qa-check",1,4,3,NOW,NOW.plusSeconds(10));
+    private static final Snapshot S=new Snapshot(Scope.FIXTURE,"qa-check",1,4,3,"a".repeat(64),NOW,NOW.plusSeconds(10));
     private static final DurationRange D=new DurationRange(40,65,115,"synthetic-v1");
     private static Meal meal(String id,String event,long version,long seconds,double grams){
         return new Meal(id,event,version,NOW.minusSeconds(seconds),Unit.FIXTURE_GRAMS,grams,D);
@@ -42,10 +42,12 @@ final class FixtureCobTest {
             close(batch.remaining().low(),x.low()+y.low()); close(batch.remaining().center(),x.center()+y.center());
             close(batch.remaining().high(),x.high()+y.high());
             if(!(batch.remaining().low()<batch.remaining().high()))throw new AssertionError("Lost modeled range");
-            var work=new Snapshot(Scope.WORK,S.id(),S.epoch(),S.revision(),S.settingsRevision(),NOW,S.expires());
-            var changed=new Snapshot(S.scope(),S.id(),S.epoch(),S.revision()+1,S.settingsRevision(),NOW,S.expires());
+            var work=new Snapshot(Scope.WORK,S.id(),S.epoch(),S.revision(),S.settingsRevision(),S.digest(),NOW,S.expires());
+            var changed=new Snapshot(S.scope(),S.id(),S.epoch(),S.revision()+1,S.settingsRevision(),S.digest(),NOW,S.expires());
             no(assess(pin,new Offered(work,rows),NOW),Reason.SCOPE);
             no(assess(pin,new Offered(changed,rows),NOW),Reason.SNAPSHOT);
+            var otherDigest=new Snapshot(S.scope(),S.id(),S.epoch(),S.revision(),S.settingsRevision(),"b".repeat(64),NOW,S.expires());
+            no(assess(pin,new Offered(otherDigest,rows),NOW),Reason.SNAPSHOT);
             no(assess(pin,new Offered(S,rows),S.expires()),Reason.STALE);
             no(assess(new Evidence(S,false,rows,m),new Offered(S,rows),NOW),Reason.INCOMPLETE);
             no(assess(new Evidence(S,true,List.of(),m),new Offered(S,List.of()),NOW),Reason.EMPTY);
@@ -62,6 +64,6 @@ final class FixtureCobTest {
             var frozen=new Evidence(S,true,mutable,m);mutable.clear();
             if(!batch.equals(assess(frozen,new Offered(S,rows),NOW)))throw new AssertionError("Pin aliased");
         }
-        System.out.println("PASS canonical sums, separate ranges, known zero, immutable inventory and 22 fixture denials (both models)");
+        System.out.println("PASS canonical sums, separate ranges, known zero, immutable inventory and 24 fixture denials (both models)");
     }
 }

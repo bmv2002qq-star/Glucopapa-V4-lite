@@ -13,7 +13,7 @@ final class FixtureCob {
     enum Scope { FIXTURE, WORK }
     enum Reason { VERIFIED_SYNTHETIC, SCOPE, SNAPSHOT, STALE, INCOMPLETE, EMPTY, INVALID, SELECTION_MISMATCH }
     enum Unit { FIXTURE_GRAMS, FIXTURE_ML }
-    record Snapshot(Scope scope,String id,long epoch,long revision,long settingsRevision,Instant at,Instant expires) {}
+    record Snapshot(Scope scope,String id,long epoch,long revision,long settingsRevision,String digest,Instant at,Instant expires) {}
     record DurationRange(double low,double center,double high,String version) {}
     record Meal(String id,String eventId,long version,Instant occurred,Unit unit,double grams,DurationRange timing) {}
     record Evidence(Snapshot snapshot,boolean covered,List<Meal> inventory,CobCurves.Model model) {
@@ -37,7 +37,7 @@ final class FixtureCob {
         if(snap.scope()!=Scope.FIXTURE||input.snapshot().scope()!=Scope.FIXTURE)
             return Result.refuse(Reason.SCOPE);
         if(!snap.equals(input.snapshot())||!id(snap.id())||!snap.id().startsWith("qa-")||
-           snap.epoch()<0||snap.revision()<1||snap.settingsRevision()<1)
+           snap.epoch()<0||snap.revision()<1||snap.settingsRevision()<1||snap.digest()==null||!snap.digest().matches("[0-9a-f]{64}"))
             return Result.refuse(Reason.SNAPSHOT);
         if(now==null||snap.at()==null||snap.expires()==null||now.isBefore(snap.at())||!now.isBefore(snap.expires()))
             return Result.refuse(Reason.STALE);

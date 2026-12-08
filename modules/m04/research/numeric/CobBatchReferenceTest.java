@@ -36,7 +36,7 @@ final class CobBatchReferenceTest {
             var fields=line.split("\t");
             int id=Integer.parseInt(fields[0]);
             var meals=cases.get(id);
-            var snapshot=new Snapshot(Scope.FIXTURE,"qa-aggregate-"+id,1,100+id,4,AT,AT.plusSeconds(10));
+            var snapshot=new Snapshot(Scope.FIXTURE,"qa-aggregate-"+id,1,100+id,4,"%064x".formatted(id),AT,AT.plusSeconds(10));
             compare(meals.stream().mapToDouble(Meal::grams).sum(),Double.parseDouble(fields[1]),id);
             int offset=2;
             for(var model:CobCurves.Model.values()){

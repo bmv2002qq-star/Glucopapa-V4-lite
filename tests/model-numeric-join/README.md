@@ -1,0 +1,2 @@
+# Numerical producers on one synthetic cut
+Host-only test of the actual isolated numerical COB and IOB producers, plus synthetic meal, CGM, and settings preparation. Confirms equality of independently selected digest, revisions, identity and time. The module-level values are treated as separate synthetic concepts, not as inputs to a recommendation. The existing M06 unit port explicitly refuses them. No native CORE transport, Android build, forecast, or dose formula is part of this test; it does not close INT-08.

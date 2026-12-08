@@ -1,0 +1,25 @@
+name: V4 Lite isolated numerical fixture join
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - 'tests/model-numeric-join/**'
+      - 'modules/m04/research/numeric/**'
+      - 'modules/m05/research/numeric/**'
+      - 'modules/m05/research/java/SyntheticHistory*.java'
+      - 'modules/m06/research/java/**'
+      - '.github/workflows/v4-numeric-fixture-join.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Exercise five fixture inputs without a calculation model
+        run: bash tests/model-numeric-join/run.sh
