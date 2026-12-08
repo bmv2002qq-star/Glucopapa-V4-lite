@@ -51,7 +51,10 @@ def main(folder,wrong_digest=False):
         u.launch(u.M01_ACTIVITY)
         u.node(u.M01,"Нет записей за этот день.")
         if wrong_digest:
-            print("PASS publisher APK with matching release and signer is refused when the approved APK digest differs",flush=True)
+            audit=adb("logcat","-d","-s","GP4SourceProof:W","*:S",check=False)
+            if any(marker not in audit for marker in ("metadata_matched","opened_base","digest_rejected")) or "query_start" in audit:
+                raise AssertionError("Missing digest-specific refusal before the provider query")
+            print("PASS publisher APK with matching release and signer is refused before any query when the approved APK digest differs",flush=True)
         else:
             print("PASS official xDrip APK matches publisher bytes; clean Android 16 CORE receives no display value and writes no journal record",flush=True)
     except Exception:
