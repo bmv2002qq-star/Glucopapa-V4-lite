@@ -32,12 +32,14 @@ def main(folder):
             ("Истёк срок входов","Снимок устарел.","Срок синтетического сценария истёк.","EXPIRED"),
             ("Неизвестные углеводы в порции","Недостаточно подтверждённых входов.",
              "Углеводы одной порции неизвестны. Частичная сумма не считается итогом.","MEAL_CARBS_UNKNOWN"),
+            ("Устаревшее показание CGM","Недостаточно подтверждённых входов.",
+             "Показание CGM слишком старое для этого испытания.","CGM_SAMPLE_STALE"),
         ):
             u.click(PKG,button)
             u.node(PKG,status)
             u.node(PKG,reason)
-            u.node(PKG,"M06-INPUT-v2 · "+case+" · опорный снимок 4 · настройки 2")
-        print("PASS standalone Android 16 M06 renders isolated fixture scenarios, including a partially unknown meal and independent omission of all five roles, and the associated versioned report without a numeric result",flush=True)
+            u.node(PKG,"M06-INPUT-v3 · "+case+" · опорный снимок 4 · настройки 2")
+        print("PASS standalone Android 16 M06 renders isolated fixture scenarios, including stale CGM, a partially unknown meal and independent omission of all five roles, and the associated versioned report without a numeric result",flush=True)
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
         adb("uninstall",PKG,check=False)

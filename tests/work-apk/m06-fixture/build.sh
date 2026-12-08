@@ -12,12 +12,13 @@ tmp="$(mktemp -d)";trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/classes" "$tmp/dex"
 "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
   contracts/src/main/java/org/glukopapa/v4/lite/contract/{ResultStamp,FactIntent,FactCodec}.java \
-  modules/m06/research/java/{SyntheticInputGate,SyntheticCalcContract,SyntheticMealInput,SyntheticMealNutrition}.java \
+  modules/m06/research/java/{SyntheticInputGate,SyntheticCalcContract,SyntheticMealInput,SyntheticMealNutrition,SyntheticCgmInput}.java \
+  core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java \
   modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java \
   "$src/FixedCalcScenarios.java" "$src/FixtureCalcActivity.java"
 "$JAVA_HOME/bin/jar" cf "$tmp/classes.jar" -C "$tmp/classes" .
 "$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/classes.jar"
-"$tools/aapt2" link -I "$api" --manifest "$src/AndroidManifest.xml" --version-code 2 --version-name 0.2-fixture -o "$tmp/unsigned.apk"
+"$tools/aapt2" link -I "$api" --manifest "$src/AndroidManifest.xml" --version-code 3 --version-name 0.3-fixture -o "$tmp/unsigned.apk"
 (cd "$tmp/dex" && zip -q "$tmp/unsigned.apk" classes*.dex)
 "$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
 export M06_DISPOSABLE_PASS=temporary-emulator-fixture
@@ -36,7 +37,7 @@ import sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
     assert [n for n in apk.namelist() if n.startswith("classes")]==["classes.dex"]
     dex=apk.read("classes.dex")
-    assert all(s in dex for s in (b"SyntheticCalcContract", b"SyntheticMealInput", b"PortionLedger"))
+    assert all(s in dex for s in (b"SyntheticCalcContract", b"SyntheticMealInput", b"PortionLedger", b"SyntheticCgmInput"))
     for s in (b"Landroid/content/ContentResolver;",b"Landroid/database/sqlite/",b"Ljava/net/",b"Landroid/content/ContentProvider;",b"Ljava/io/FileOutputStream;",
               b"Lorg/glukopapa/v4/lite/working/",b"Lorg/glukopapa/v4/lite/g0/core/"):
         assert s not in dex, s

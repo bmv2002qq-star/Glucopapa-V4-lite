@@ -5,6 +5,9 @@ on:
     paths:
       - 'modules/m06/research/android/**'
       - 'modules/m06/research/java/SyntheticMeal*.java'
+      - 'modules/m06/research/java/SyntheticCgmInput.java'
+      - 'core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java'
+      - 'tests/m06-research/SyntheticCgmInputTest.java'
       - 'tests/m06-research/*Meal*Test.java'
       - 'tests/m06-research/run-meal-input.sh'
       - 'modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java'
@@ -26,6 +29,15 @@ jobs:
           java-version: '17'
       - name: Verify meal input and exact nutrition independently
         run: bash tests/m06-research/run-meal-input.sh
+      - name: Verify CGM freshness, units and fixture pinning
+        run: |
+          mkdir -p /tmp/m06-cgm-classes
+          javac --release 17 -d /tmp/m06-cgm-classes \
+            contracts/src/main/java/org/glukopapa/v4/lite/contract/ResultStamp.java \
+            core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java \
+            modules/m06/research/java/{SyntheticInputGate,SyntheticCalcContract,SyntheticCgmInput}.java \
+            tests/m06-research/SyntheticCgmInputTest.java
+          java -cp /tmp/m06-cgm-classes org.glukopapa.v4.lite.research.calc.SyntheticCgmInputTest
       - name: Install Android build tools
         shell: bash
         run: |

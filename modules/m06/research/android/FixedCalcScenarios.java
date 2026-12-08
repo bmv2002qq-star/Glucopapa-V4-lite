@@ -1,6 +1,9 @@
 package org.glukopapa.v4.lite.research.m06;
 
 import java.time.Instant;
+import java.time.Duration;
+import org.glukopapa.v4.lite.cgm.CgmIntake;
+import org.glukopapa.v4.lite.research.calc.SyntheticCgmInput;
 import java.math.BigDecimal;
 import org.glukopapa.v4.lite.plate.PortionLedger;
 import org.glukopapa.v4.lite.research.calc.SyntheticMealInput;
@@ -13,7 +16,7 @@ import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 
 final class FixedCalcScenarios {
     private FixedCalcScenarios(){}
-    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN }
+    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN, CGM_SAMPLE_STALE }
     private static final Instant CUT=Instant.parse("2000-01-01T00:00:00Z"),END=CUT.plusSeconds(10);
     private static final Snapshot STAMP=new Snapshot(Scope.FIXTURE,"qa-m06-android",1,4,2,"c".repeat(64),CUT);
     private static final List<Pin> PINS=List.of(new Pin(Role.MEAL,"fixture-meal",null,Shape.PREPARED),
@@ -29,7 +32,7 @@ final class FixedCalcScenarios {
             case SETTINGS->Unit.SETTINGS_VERSION;
         };
     }
-    static final String RESULT_VERSION="M06-INPUT-v2";
+    static final String RESULT_VERSION="M06-INPUT-v3";
     record Report(String version,String scenarioId,long inputRevision,long settingsRevision,Outcome outcome){}
     static Report run(Scenario scenario){
         return report(scenario.name(),run(scenario,null));
@@ -62,6 +65,10 @@ final class FixedCalcScenarios {
         var expectedStamp=scenario==Scenario.MEAL_CARBS_UNKNOWN
             ?new Snapshot(Scope.FIXTURE,"qa-m06-meal-incomplete",STAMP.epoch(),STAMP.revision(),
                 STAMP.settingsRevision(),"d".repeat(64),CUT):STAMP;
+        if(scenario==Scenario.CGM_SAMPLE_STALE||scenario==Scenario.WRONG_UNIT)
+            expectedStamp=new Snapshot(Scope.FIXTURE,"qa-m06-"+scenario.name(),STAMP.epoch(),
+                STAMP.revision(),STAMP.settingsRevision(),
+                (scenario==Scenario.CGM_SAMPLE_STALE?"e":"f").repeat(64),CUT);
         var input=new ArrayList<TaggedInput>();
         for(var pin:PINS){
             var role=pin.role();
@@ -69,7 +76,16 @@ final class FixedCalcScenarios {
             var stamp=role==Role.MEAL&&scenario==Scenario.DIFFERENT_SNAPSHOT
                 ?new Snapshot(Scope.FIXTURE,STAMP.fixtureId(),STAMP.epoch(),STAMP.revision()+1,
                     STAMP.settingsRevision(),STAMP.inputDigest(),STAMP.captured()):expectedStamp;
-            var unit=role==Role.CGM&&scenario==Scenario.WRONG_UNIT?Unit.GLUCOSE_MG_DL:unit(role);
+            var unit=unit(role);
+            if(role==Role.CGM){
+                var source=new CgmIntake.Source(expectedStamp.fixtureId(),"invented-cgm",true);
+                var raw=new CgmIntake.Raw("sample",new BigDecimal("7"),
+                    scenario==Scenario.WRONG_UNIT?CgmIntake.Unit.MG_DL:CgmIntake.Unit.MMOL_L,
+                    CUT.minusSeconds(scenario==Scenario.CGM_SAMPLE_STALE?61:5),null);
+                var sourcePin=new SyntheticCgmInput.Pin(expectedStamp,source,raw,CUT,Duration.ofMinutes(1),END,pin.evidence());
+                SyntheticCgmInput.prepare(sourcePin,new SyntheticCgmInput.Offered(stamp,source,raw,CUT)).ifPresent(input::add);
+                continue;
+            }
             if(role==Role.MEAL&&scenario!=Scenario.DIFFERENT_SNAPSHOT){
                 var plan=scenario==Scenario.MEAL_CARBS_UNKNOWN?INCOMPLETE:COMPLETE;
                 var pinned=new SyntheticMealInput.Pin(expectedStamp,plan,pin.evidence(),END);
