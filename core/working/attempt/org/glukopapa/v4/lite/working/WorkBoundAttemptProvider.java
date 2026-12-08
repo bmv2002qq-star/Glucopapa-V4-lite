@@ -9,20 +9,17 @@ import android.os.BadParcelableException;
 import android.os.Bundle;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
-import java.io.ByteArrayOutputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
-import java.security.MessageDigest;
 import java.time.DateTimeException;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.Set;
 import java.util.UUID;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import org.glukopapa.v4.lite.attempt.WorkAttemptBinding;
+import org.glukopapa.v4.lite.attempt.WorkAttemptDraftFraming;
 import static org.glukopapa.v4.lite.working.WorkingFactIntake.Operation;
 
 /** Separate Android-16 trial port. It cannot commit a fact or promote an older draft. */
@@ -113,12 +110,7 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
         return new WorkAttemptBinding.Proof(parsed,b.getString("draftDigest"),b.getString("proof"));
     }
     static String digest(String profile,String kind,String time,byte[] payload) throws IOException,GeneralSecurityException {
-        var buffer=new ByteArrayOutputStream();
-        try(var out=new DataOutputStream(buffer)){
-            out.writeUTF("GP4:DRAFT:2");out.writeUTF(profile);out.writeUTF(kind);out.writeUTF(time);
-            out.writeInt(payload.length);out.write(payload);
-        }
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(buffer.toByteArray()));
+        return WorkAttemptDraftFraming.digest(profile,kind,time,payload);
     }
     private static WorkAttemptBinding binding(boolean issue) throws IOException,GeneralSecurityException {
         var store=KeyStore.getInstance("AndroidKeyStore");store.load(null);

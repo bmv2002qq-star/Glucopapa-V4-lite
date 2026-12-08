@@ -254,6 +254,7 @@ JAVA
   fi
   if [[ "$bound_attempts" == true ]]; then
     trial_sources+=(core/attempt/src/main/java/org/glukopapa/v4/lite/attempt/WorkAttemptBinding.java
+      core/attempt/src/main/java/org/glukopapa/v4/lite/attempt/WorkAttemptDraftFraming.java
       core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java)
   fi
   xdrip_sha="${WORK_XDRIP_SIGNER_SHA256:-}"
