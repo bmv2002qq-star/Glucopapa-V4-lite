@@ -68,6 +68,20 @@ public class CorrectionRestoreInstrument extends Instrumentation {
                 var stale=restore.prepare(clean,profile,pass);
                 check(writer.confirmed(preview.prepare(secondRequest).ticket()).code()==WorkingCorrectionWriter.Code.SAVED,"Live correction advances");
                 reject(()->restore.confirmed(stale,pass),"Stale");
+                if(!rollbackProbe()){
+                    // Confirmation was timely, but validation consumed the remaining review window.
+                    var ticks=new java.util.concurrent.atomic.AtomicInteger();
+                    var late=new WorkingCorrectionRestore(c,live,local::get,
+                        ()->ticks.getAndIncrement()<2?50:120_050);
+                    var expiring=late.prepare(clean,profile,pass);
+                    reject(()->late.confirmed(expiring,pass),"expired review");
+                    check("0".equals(value(live,"SELECT epoch FROM core_profile")) &&
+                          "2".equals(value(live,"SELECT count(*) FROM core_correction_receipt")),
+                          "Expired confirmation must not touch current state");
+                    try(var files=Files.list(c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2"))){
+                        check(files.findAny().isEmpty(),"Expired before protection must not publish an original");
+                    }
+                }
                 var ready=restore.prepare(clean,profile,pass);
                 if(rollbackProbe()){
                     // Fixture only: exact marker fires after old rows are gone and one archived correction is back.
@@ -118,7 +132,7 @@ public class CorrectionRestoreInstrument extends Instrumentation {
             }
             out.putString("result","PASS");out.putString("detail",rollbackProbe()
                 ?"Exact late V2 receipt failure rolled back base, correction history and epoch; both receipts and encrypted original remained valid"
-                :"Confirmed isolated V2 replacement preserves base link and first correction receipt, protects prior V2, changes epoch, denies stale/closed/old lookup");
+                :"Confirmed isolated V2 replacement preserves base link and first correction receipt, protects prior V2, changes epoch, denies expired-after-validation, stale, closed and old lookup");
             finish(Activity.RESULT_OK,out);
         }catch(Exception|AssertionError e){out.putString("result","FAIL");out.putString("reason",android.util.Log.getStackTraceString(e));finish(Activity.RESULT_CANCELED,out);}
         finally{Arrays.fill(pass,'\u0000');}

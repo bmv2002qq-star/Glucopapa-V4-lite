@@ -43,8 +43,12 @@ final class WorkingCorrectionRestore {
         private Review(WorkingCorrectionRestore origin,String profile,long start,Stamp current,WorkingCorrectionArchive.Review saved,byte[] exact){
             this.origin=origin;this.profile=profile;this.start=start;this.current=current;this.saved=saved;this.exact=exact;
         }
+        private void requireActive(WorkingCorrectionRestore claimant,long now)throws IOException {
+            if(origin!=claimant || now<start || now-start>=120_000)throw new IOException("Closed or expired review");
+        }
         private synchronized byte[] take(WorkingCorrectionRestore claimant,long now)throws IOException{
-            if(origin!=claimant || exact==null || now<start || now-start>=120_000)throw new IOException("Closed or expired review");
+            requireActive(claimant,now);
+            if(exact==null)throw new IOException("Closed or expired review");
             var result=exact;exact=null;return result;
         }
         long currentFacts(){return current.facts();}
@@ -81,10 +85,12 @@ final class WorkingCorrectionRestore {
                 if(!review.saved.equals(archive.review(db,bytes,review.profile,phrase)))throw new IOException("Source changed");
                 long maximum=Math.max(review.current.epoch(),review.saved.epoch());
                 if(maximum>=CoreFactLedger.MAX_SAFE)throw new IOException("Epoch limit");
+                review.requireActive(this,elapsed.getAsLong());
                 var original=protect(review,phrase);
                 long newEpoch=maximum+1;
                 return archive.withVerified(db,bytes,review.profile,phrase,(source,verified)->{
                     if(!review.saved.equals(verified))throw new IOException("Source changed");
+                    review.requireActive(this,elapsed.getAsLong());
                     replace(source,review,newEpoch);
                     return new Applied(newEpoch,verified.facts(),verified.corrections(),original.getFileName().toString());
                 });
@@ -131,6 +137,7 @@ final class WorkingCorrectionRestore {
             for(String ddl:definitions)db.execSQL(ddl);
             try(var q=db.rawQuery("PRAGMA foreign_key_check",null)){if(q.moveToFirst())throw new IOException("Restored links invalid");}
             if(!owned(profile))throw new IOException("Owner scope changed");
+            review.requireActive(this,elapsed.getAsLong());
             db.setTransactionSuccessful();
         }catch(android.database.sqlite.SQLiteException e){throw new IOException("V2 restore rolled back",e);}
         finally{db.endTransaction();}
