@@ -72,7 +72,7 @@ public abstract class WorkingJournalActivity extends Activity {
     private ScrollView scroll;
     private TextView heading,status,totals,nutrition;
     private LinearLayout nutritionPanel;
-    private android.app.AlertDialog nutritionDialog;
+    private android.app.AlertDialog nutritionDialog, coverageDialog;
     private Button more,nextDay,today,coreHome;
     private boolean resumed;
     private long coreNavigationEpoch;
@@ -137,6 +137,7 @@ public abstract class WorkingJournalActivity extends Activity {
         var quick=new LinearLayout(this);layout.addView(quick);
         today=button(quick,"Сегодня",()->selectDay(LocalDate.now(displayZone())));
         button(quick,"Обновить",()->{forgetReturn();load(false);});
+        button(quick,"О данных",this::openCoverage).setFilterTouchesWhenObscured(true);
         status=new TextView(this); status.setTag("journal-status"); layout.addView(status);
         totals=new TextView(this);totals.setTag("journal-totals");layout.addView(totals);
         totals.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -202,6 +203,16 @@ public abstract class WorkingJournalActivity extends Activity {
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
     }
+    private void openCoverage() {
+        if(!visible || !resumed || !hasWindowFocus() || isFinishing() || coverageDialog!=null)return;
+        var dialog=new android.app.AlertDialog.Builder(this).setTitle("Что показывает журнал")
+            .setMessage("В журнале показываются подтверждённые записи еды и инъекций. История глюкозы сюда не поступает. Пустой журнал не означает, что показаний нет.")
+            .setPositiveButton("Закрыть",null).create();
+        coverageDialog=dialog;
+        dialog.setOnDismissListener(d->{if(coverageDialog==dialog)coverageDialog=null;});
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
     private void selectPeriod(int days){forgetReturn();period=days;load(false);}
     private void selectFilter(TypeFilter value) {
         if(filter==value)return;
@@ -251,6 +262,7 @@ public abstract class WorkingJournalActivity extends Activity {
         visible=false;
         if(returnSearching)forgetReturn();
         nutritionFocus.stop();
+        if(coverageDialog!=null){var dialog=coverageDialog;coverageDialog=null;dialog.dismiss();}
         if(calendar!=null){var dialog=calendar;calendar=null;dialog.dismiss();}
         generation++; busy=false; displayed=null; clearPages(); status.setText("");
         super.onStop();

@@ -40,7 +40,7 @@ def resumed_record(expected=None):
     raise AssertionError(f"The same M01 activity must stay resumed: {records!r}")
 
 
-def main(folder):
+def main(folder, coverage=False):
     adb = u.adb
     if adb("shell", "getprop", "ro.kernel.qemu") != "1" or adb("shell", "getprop", "ro.build.version.sdk") != "36":
         raise RuntimeError("Disposable Android 16 required")
@@ -49,6 +49,9 @@ def main(folder):
     initial = adb("shell", "getprop", "persist.sys.timezone") or "UTC"
     installed = []
     try:
+        if coverage:
+            adb("shell", "wm", "size", "320x640")
+            adb("shell", "wm", "density", "160")
         first = zone.change_zone("Pacific/Honolulu")
         for name, pkg in (("core", u.CORE), ("m01", u.M01)):
             if "Success" not in adb("install", str(folder / (name + ".apk"))).splitlines():
@@ -62,6 +65,16 @@ def main(folder):
         u.click(u.M01, "Только инъекции")
         u.node(u.M01, "Журнал · " + str(first))
         u.node(u.M01, "Нет записей выбранного типа.")
+        if coverage:
+            u.click(u.M01, "О данных")
+            u.node(u.M01, "Что показывает журнал")
+            u.node(u.M01, "В журнале показываются подтверждённые записи еды и инъекций. История глюкозы сюда не поступает. Пустой журнал не означает, что показаний нет.")
+            u.click(u.M01, "Закрыть")
+            u.node(u.M01, "Нет записей выбранного типа.")
+            if u.node(u.M01, "Только инъекции").get("enabled") != "false":
+                raise AssertionError("Help changed the filter")
+            print("PASS compact journal explains absent CGM history separately from the empty filtered journal", flush=True)
+            return
         focus_contains(u.M01)
         original = resumed_record()
         pid = adb("shell", "pidof", u.M01)
@@ -82,6 +95,9 @@ def main(folder):
             raise AssertionError("The filter or M01 process changed unexpectedly")
         print("PASS injection-only journal refreshed its date on refocus without manual refresh or relaunch", flush=True)
     finally:
+        if coverage:
+            adb("shell", "wm", "size", "reset", check=False)
+            adb("shell", "wm", "density", "reset", check=False)
         adb("shell", "cmd", "statusbar", "collapse", check=False)
         adb("shell", "cmd", "alarm", "set-timezone", initial, check=False)
         adb("shell", "rm", "-f", u.DUMP, check=False)
@@ -90,4 +106,4 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]))
+    main(pathlib.Path(sys.argv[1]), len(sys.argv) == 3 and sys.argv[2] == "--coverage")
