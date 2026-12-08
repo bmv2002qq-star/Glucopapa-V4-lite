@@ -106,8 +106,14 @@ def main(folder, role):
         e.expect(role, "Есть незакрытая попытка. Проверьте квитанцию или повторите отправку.")
         e.tap(role, "Проверить квитанцию")
         e.expect(role, STALE)
-        e.tap(role, "Повторить тот же запрос")
-        e.expect(role, STALE)
+        if u.node(e.PKGS[role],"Попытка недействительна").get("enabled")!="false":
+            raise AssertionError("Stale button remains actionable")
+        adb("shell","am","force-stop",e.PKGS[role])
+        u.launch(e.ACTS[role])
+        e.expect(role,STALE)
+        if u.node(e.PKGS[role],"Попытка недействительна").get("enabled")!="false":
+            raise AssertionError("Process restart revived a retired attempt")
+        print("PASS authenticated stale attempt remains read-only after the module restarts",flush=True)
         u.launch(e.ACTS["core"])
         e.tap("core", "Проверить предложение")
         e.expect("core", "Нет предложения для подтверждения.")
@@ -118,7 +124,7 @@ def main(folder, role):
         durable = field(fixture("GP4BOUNDSAFVERIFY"), "record_fingerprint", r"[0-9a-f]{64}")
         if durable != original:
             raise AssertionError("Durable V1 data after stale replay differs from the restored archive")
-        print(f"PASS stale {role.upper()} queue and replay did not commit; durable revision 2/epoch 1 and archive fingerprint matched exactly", flush=True)
+        print(f"PASS stale {role.upper()} queue and retired local attempt did not commit; durable revision 2/epoch 1 and archive fingerprint matched exactly", flush=True)
         if role == "m02":
             u.launch(e.ACTS["core"])
             u.launch(e.ACTS[role])
