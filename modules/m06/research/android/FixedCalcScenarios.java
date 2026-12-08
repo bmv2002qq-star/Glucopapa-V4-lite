@@ -1,6 +1,7 @@
 package org.glukopapa.v4.lite.research.m06;
 
 import java.time.Instant;
+import org.glukopapa.v4.lite.research.calc.SyntheticSettingsInput;
 import java.util.Optional;
 import org.glukopapa.v4.lite.research.calc.SyntheticCobInput;
 import org.glukopapa.v4.lite.research.cob.SyntheticResidual;
@@ -25,7 +26,7 @@ import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 
 final class FixedCalcScenarios {
     private FixedCalcScenarios(){}
-    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN, CGM_SAMPLE_STALE, IOB_HISTORY_ONLY, IOB_HISTORY_INCOMPLETE, COB_UNITLESS, COB_NO_COVERAGE }
+    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN, CGM_SAMPLE_STALE, IOB_HISTORY_ONLY, IOB_HISTORY_INCOMPLETE, COB_UNITLESS, COB_NO_COVERAGE, SETTINGS_PREVIOUS_VERSION, SETTINGS_DRAFT }
     private static final Instant CUT=Instant.parse("2000-01-01T00:00:00Z"),END=CUT.plusSeconds(10);
     private static final Snapshot STAMP=new Snapshot(Scope.FIXTURE,"qa-m06-android",1,4,2,"c".repeat(64),CUT);
     private static final List<Pin> PINS=List.of(new Pin(Role.MEAL,"fixture-meal",null,Shape.PREPARED),
@@ -41,7 +42,7 @@ final class FixedCalcScenarios {
             case SETTINGS->Unit.SETTINGS_VERSION;
         };
     }
-    static final String RESULT_VERSION="M06-INPUT-v5";
+    static final String RESULT_VERSION="M06-INPUT-v6";
     record Report(String version,String scenarioId,long inputRevision,long settingsRevision,Outcome outcome,SyntheticIobAvailability.Reason iobReason){}
     static Report run(Scenario scenario){
         var iob=switch(scenario){
@@ -136,6 +137,18 @@ final class FixedCalcScenarios {
             }
             if(role==Role.COB&&(scenario==Scenario.COB_UNITLESS||scenario==Scenario.COB_NO_COVERAGE)){
                 inspectCob(expectedStamp,pin.evidence(),scenario==Scenario.COB_UNITLESS).ifPresent(input::add);
+                continue;
+            }
+            if(role==Role.SETTINGS){
+                var active=new SyntheticSettingsInput.Version(expectedStamp.fixtureId(),expectedStamp.settingsRevision(),
+                    "fixture-policy",SyntheticSettingsInput.Kind.FIXTURE_CONFIRMED,CUT,END);
+                var draft=scenario==Scenario.SETTINGS_DRAFT;
+                var offered=scenario==Scenario.SETTINGS_PREVIOUS_VERSION||draft
+                    ?new SyntheticSettingsInput.Version(active.fixtureId(),active.revision()-(draft?0:1),active.policy(),
+                        draft?SyntheticSettingsInput.Kind.FIXTURE_DRAFT:active.kind(),active.starts(),active.ends())
+                    :active;
+                SyntheticSettingsInput.prepare(new SyntheticSettingsInput.Pin(expectedStamp,active,pin.evidence(),END),
+                    new SyntheticSettingsInput.Offered(stamp,offered)).ifPresent(input::add);
                 continue;
             }
             var kind=role==Role.COB?ResultStamp.Model.COB:role==Role.IOB?ResultStamp.Model.IOB:null;

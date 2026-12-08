@@ -6,6 +6,8 @@ on:
       - 'modules/m06/research/android/**'
       - 'modules/m06/research/java/SyntheticMeal*.java'
       - 'modules/m06/research/java/SyntheticCgmInput.java'
+      - 'modules/m06/research/java/SyntheticSettingsInput.java'
+      - 'tests/m06-research/SyntheticSettingsInputTest.java'
       - 'modules/m06/research/java/SyntheticIobAvailability.java'
       - 'modules/m06/research/java/SyntheticCobInput.java'
       - 'modules/m04/research/java/**'
@@ -47,6 +49,14 @@ jobs:
           java -cp /tmp/m06-cgm-classes org.glukopapa.v4.lite.research.calc.SyntheticCgmInputTest
       - name: Verify COB fixture keeps units and coverage
         run: bash tests/m06-research/run-cob-input.sh
+      - name: Verify immutable settings metadata admission
+        run: |
+          mkdir -p /tmp/m06-settings-classes
+          javac --release 17 -d /tmp/m06-settings-classes \
+            contracts/src/main/java/org/glukopapa/v4/lite/contract/ResultStamp.java \
+            modules/m06/research/java/{SyntheticInputGate,SyntheticCalcContract,SyntheticSettingsInput}.java \
+            tests/m06-research/SyntheticSettingsInputTest.java
+          java -cp /tmp/m06-settings-classes org.glukopapa.v4.lite.research.calc.SyntheticSettingsInputTest
       - name: Install Android build tools
         shell: bash
         run: |

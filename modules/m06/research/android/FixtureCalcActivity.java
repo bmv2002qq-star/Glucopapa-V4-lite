@@ -50,6 +50,8 @@ public final class FixtureCalcActivity extends Activity {
         add(body,"Неполная история инъекций",Scenario.IOB_HISTORY_INCOMPLETE);
         add(body,"Условный диапазон COB",Scenario.COB_UNITLESS);
         add(body,"Неполная история для COB",Scenario.COB_NO_COVERAGE);
+        add(body,"Предыдущая версия настроек",Scenario.SETTINGS_PREVIOUS_VERSION);
+        add(body,"Черновик настроек",Scenario.SETTINGS_DRAFT);
         var scroll=new ScrollView(this);scroll.addView(body);setContentView(scroll);body.requestApplyInsets();
     }
     private TextView text(LinearLayout parent,String caption){
@@ -76,6 +78,8 @@ public final class FixtureCalcActivity extends Activity {
             case MISSING -> switch(report.scenarioId()){
                 case "MEAL_CARBS_UNKNOWN" -> "Углеводы одной порции неизвестны. Частичная сумма не считается итогом.";
                 case "COB_NO_COVERAGE" -> "История еды неполная. COB недоступен.";
+                case "SETTINGS_PREVIOUS_VERSION" -> "Версия настроек не совпадает со снимком.";
+                case "SETTINGS_DRAFT" -> "Черновик настроек не считается действующим.";
                 case "CGM_SAMPLE_STALE" -> "Показание CGM слишком старое для этого испытания.";
                 default -> report.iobReason()==null ? "Не хватает входа. Нулём не заменяется." : switch(report.iobReason()){
                     case MODEL_UNAVAILABLE -> "История полная, но модели IOB нет. Нулём не заменяется.";

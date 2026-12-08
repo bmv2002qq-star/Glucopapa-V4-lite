@@ -61,12 +61,16 @@ def main(folder):
              "Условный диапазон COB не принимается за граммы углеводов.","COB_UNITLESS"),
             ("Неполная история для COB","Недостаточно подтверждённых входов.",
              "История еды неполная. COB недоступен.","COB_NO_COVERAGE"),
+            ("Предыдущая версия настроек","Недостаточно подтверждённых входов.",
+             "Версия настроек не совпадает со снимком.","SETTINGS_PREVIOUS_VERSION"),
+            ("Черновик настроек","Недостаточно подтверждённых входов.",
+             "Черновик настроек не считается действующим.","SETTINGS_DRAFT"),
         ):
             select(button)
             u.node(PKG,status)
             u.node(PKG,reason)
-            u.node(PKG,"M06-INPUT-v5 · "+case+" · опорный снимок 4 · настройки 2")
-        print("PASS standalone Android 16 M06 renders isolated fixture scenarios, including unitless COB and absent COB coverage refusals, distinct full-history/no-model and incomplete-history IOB refusals, stale CGM, a partially unknown meal and independent omission of all five roles, and the associated versioned report without a numeric result",flush=True)
+            u.node(PKG,"M06-INPUT-v6 · "+case+" · опорный снимок 4 · настройки 2")
+        print("PASS standalone Android 16 M06 renders isolated fixture scenarios, including prior-version/draft settings refusals, unitless COB and absent COB coverage refusals, distinct full-history/no-model and incomplete-history IOB refusals, stale CGM, a partially unknown meal and independent omission of all five roles, and the associated versioned report without a numeric result",flush=True)
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
         adb("uninstall",PKG,check=False)
