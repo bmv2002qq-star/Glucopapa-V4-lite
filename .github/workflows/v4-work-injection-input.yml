@@ -50,6 +50,7 @@ jobs:
       - name: Android 16 selected form rotation without a write
         env:
           ROTATE_M02: "${{ startsWith(github.event.head_commit.message, 'ci: retain unfinished M02') }}"
+          ROTATE_COMPOSITION: "${{ startsWith(github.event.head_commit.message, 'ci: retain unfinished M02 composition') }}"
           ROTATE_PLAN: "${{ startsWith(github.event.head_commit.message, 'ci: retain unfinished M02 plan') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -57,7 +58,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'probe=m03-meal-link-rotation-probe.py; if [[ "$ROTATE_M02" == true ]]; then probe=m02-rotation-probe.py; fi; args=(); if [[ "$ROTATE_PLAN" == true ]]; then args+=(--plan); fi; python3 "tests/work-apk/$probe" artifacts "${args[@]}" 2>&1 | tee artifacts/m03-meal-link-rotation.txt'
+          script: bash -o pipefail -c 'probe=m03-meal-link-rotation-probe.py; if [[ "$ROTATE_M02" == true ]]; then probe=m02-rotation-probe.py; fi; args=(); if [[ "$ROTATE_PLAN" == true ]]; then args+=(--plan); elif [[ "$ROTATE_COMPOSITION" == true ]]; then args+=(--composition); fi; python3 "tests/work-apk/$probe" artifacts "${args[@]}" 2>&1 | tee artifacts/m03-meal-link-rotation.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

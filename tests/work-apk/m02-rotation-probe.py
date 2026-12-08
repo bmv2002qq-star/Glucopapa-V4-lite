@@ -40,7 +40,40 @@ def plan_rotation(adb, role, pkg):
     print("PASS two rotations keep unsaved meal plan fields; cancel and restart leave plan and journal empty",flush=True)
 
 
-def main(folder, plan=False):
+def composition_rotation(adb, role, pkg):
+    e.enter(role,"Поле названия","FixtureBeforeComposition")
+    e.enter(role,"Поле количества","6")
+    e.tap(role,"Выбор единицы или типа")
+    unit=u.node(pkg,"Миллилитры",True)
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",unit.get("bounds","")))
+    if not (x1<x2 and y1<y2):raise AssertionError("No usable unit option")
+    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    e.tap(role,"Сейчас")
+    adb("shell","rm","-f",u.DUMP,check=False)
+    adb("shell","uiautomator","dump",u.DUMP)
+    stamp=re.search(r'\stext="(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2})"',adb("shell","cat",u.DUMP))
+    if not stamp:raise AssertionError("Missing original fact time")
+    e.tap(role,"Состав тарелки")
+    e.expect(role,"Фактический состав тарелки")
+    e.tap(role,"Добавить продукт в состав")
+    e.enter(role,"Название в составе 2","FixtureUnsavedSecondRow")
+    # The second row is intentionally incomplete and cannot become a record.
+    pid=adb("shell","pidof",pkg)
+    if not pid.isdecimal():raise AssertionError("Expected one M02 process")
+    for direction in (1,0):
+        adb("shell","cmd","window","user-rotation","lock",str(direction))
+        rotation.await_rotation(direction)
+        if adb("shell","pidof",pkg)!=pid:raise AssertionError("Composition editor process changed")
+    e.expect(role,"Фактический состав тарелки")
+    e.expect(role,"FixtureUnsavedSecondRow")
+    e.tap(role,"Отмена")
+    for label in ("FixtureBeforeComposition","6","Миллилитры",stamp.group(1)):
+        e.expect(role,label)
+    e.journal("Нет записей за этот день.")
+    print("PASS open composition retains an unfinished second row across rotation; cancel keeps the prior form and writes nothing",flush=True)
+
+
+def main(folder, plan=False, composition=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 only")
@@ -62,6 +95,9 @@ def main(folder, plan=False):
         u.launch(e.ACTS[role]);e.expect(role,"Подтверждение проходит в CORE.")
         if plan:
             plan_rotation(adb,role,pkg)
+            return
+        if composition:
+            composition_rotation(adb,role,pkg)
             return
         e.enter(role,"Поле названия","FixtureRotatePlate")
         e.enter(role,"Поле количества","6")
@@ -92,5 +128,5 @@ def main(folder, plan=False):
         for pkg in reversed(installed):adb("uninstall",pkg,check=False)
 
 if __name__=="__main__":
-    if sys.argv[2:] not in ([],["--plan"]):raise SystemExit("Invalid test mode")
-    main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--plan"])
+    if sys.argv[2:] not in ([],["--plan"],["--composition"]):raise SystemExit("Invalid test mode")
+    main(pathlib.Path(sys.argv[1]),sys.argv[2:]==["--plan"],sys.argv[2:]==["--composition"])
