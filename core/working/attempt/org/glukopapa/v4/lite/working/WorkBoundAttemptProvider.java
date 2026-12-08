@@ -19,7 +19,6 @@ import java.util.UUID;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import org.glukopapa.v4.lite.attempt.WorkAttemptBinding;
-import org.glukopapa.v4.lite.attempt.WorkAttemptDraftFraming;
 import static org.glukopapa.v4.lite.working.WorkingFactIntake.Operation;
 
 /** Separate Android-16 trial port. It cannot commit a fact or promote an older draft. */
@@ -78,19 +77,30 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
                 var decoded=WorkingFactPayload.decode(bytes);
                 if(!WorkingFactPayload.supportedSubmission(decoded))return code("INVALID");
                 if((op==Operation.COMMIT_MEAL)!=(decoded instanceof WorkingFactPayload.MealFact))return code("INVALID");
-                // Exact bounded bytes, never a client-supplied digest on issue or offer.
-                String digest=digest(profile,kind,time,bytes);
-                var binding=binding(fresh);
+                var captured=authority(lease);
+                var draft=new WorkingProtectedAttempts.CanonicalDraft(profile,captured.role(),when,bytes);
+                var protectedAttempts=new WorkingProtectedAttempts(()->{
+                    var current=auth.authorize(op,profile,1);
+                    return lease.equals(current)?authority(current):null;
+                },KEYS);
                 if(fresh){
-                    var issued=binding.issue(authority(lease),digest);
+                    var outcome=protectedAttempts.issueFresh(captured,draft);
+                    if(outcome.code()==WorkingProtectedAttempts.Code.NOT_CURRENT)return code("DENIED");
+                    var issued=outcome.proof().orElse(null);
+                    if(issued==null)return code("UNAVAILABLE");
                     var reply=code("ISSUED");
                     reply.putString("request",issued.requestId().toString());
                     reply.putString("draftDigest",issued.draftDigest());reply.putString("proof",issued.tag());
                     return reply;
                 }
-                var proof=proof(input);
-                if(binding==null || !binding.accepts(authority(lease),proof,digest))return code("RESTART");
-                return code(stage.inbox().stageAccepted(auth,op,profile,1,proof.requestId().toString(),when,bytes).name());
+                var checked=protectedAttempts.reuse(captured,draft,proof(input));
+                return switch(checked.code()){
+                    case NOT_CURRENT -> code("DENIED");
+                    case MISSING_KEY,INVALID_PROOF -> code("RESTART");
+                    case UNAVAILABLE -> code("UNAVAILABLE");
+                    case ACCEPTED -> code(stage.inbox().stageAccepted(auth,op,profile,1,
+                        checked.proof().orElseThrow().requestId().toString(),when,draft.canonical()).name());
+                };
             }
         }catch(BadParcelableException|DateTimeException|IllegalArgumentException e){return code("INVALID");}
         catch(GeneralSecurityException|IOException|SQLiteException|java.security.ProviderException e){return code("UNAVAILABLE");}
@@ -109,10 +119,15 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
         if(!parsed.toString().equals(id))throw new IllegalArgumentException("Invalid attempt ID");
         return new WorkAttemptBinding.Proof(parsed,b.getString("draftDigest"),b.getString("proof"));
     }
-    static String digest(String profile,String kind,String time,byte[] payload) throws IOException,GeneralSecurityException {
-        return WorkAttemptDraftFraming.digest(profile,kind,time,payload);
-    }
+    private static final WorkingProtectedAttempts.Keys KEYS=new WorkingProtectedAttempts.Keys(){
+        @Override public SecretKey forFresh()throws IOException,GeneralSecurityException{return key(true);}
+        @Override public SecretKey existing()throws IOException,GeneralSecurityException{return key(false);}
+    };
     private static WorkAttemptBinding binding(boolean issue) throws IOException,GeneralSecurityException {
+        var key=key(issue);
+        return key==null?null:new WorkAttemptBinding(key);
+    }
+    private static SecretKey key(boolean issue) throws IOException,GeneralSecurityException {
         var store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
         var found=store.getKey(ALIAS,null);
         if(found==null){
@@ -123,7 +138,7 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
             found=generator.generateKey();
         }
         if(!(found instanceof SecretKey key))throw new GeneralSecurityException("Attempt key unavailable");
-        return new WorkAttemptBinding(key);
+        return key;
     }
     private static Bundle code(String status){var reply=new Bundle();reply.putString("code",status);return reply;}
     @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){throw new UnsupportedOperationException();}
