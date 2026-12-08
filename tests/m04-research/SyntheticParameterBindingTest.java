@@ -3,6 +3,7 @@ package org.glukopapa.v4.lite.research.cob;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import org.glukopapa.v4.lite.research.cob.SyntheticParameterBinding.Status;
 import static org.glukopapa.v4.lite.research.cob.SyntheticSnapshotResidual.*;
 import static org.glukopapa.v4.lite.research.cob.SyntheticParameterBinding.*;
 
