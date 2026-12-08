@@ -143,11 +143,15 @@ def refresh(out):
         e.journal("Показано записей: 1")
         root = ElementTree.fromstring(adb("shell", "cat", u.DUMP))
         row_prefix = "Открыть в CORE · №1 · "
-        names = [node.get("content-desc", "") for node in root.iter("node")
-                 if node.get("package") == u.M01 and node.get("content-desc", "").startswith(row_prefix)]
-        if len(names) != 1:
+        rows = [node for node in root.iter("node")
+                if node.get("package") == u.M01 and node.get("content-desc", "").startswith(row_prefix)]
+        if len(rows) != 1:
             raise AssertionError("Exact kit has no unique link to the confirmed meal")
-        e.tap("m01", names[0])
+        row_label = rows[0].get("text", "")
+        detail_action = rows[0].get("content-desc", "")
+        if not row_label.startswith("№1 · ") or detail_action != "Открыть в CORE · " + row_label:
+            raise AssertionError("Exact kit journal does not show a visible matching row number")
+        e.tap("m01", detail_action)
         e.expect("core", "Продукт: FixtureKitRefresh")
         e.expect("core", "Записанная порция: 37 г")
         assert_absent(("Исправить запись", "Открыть связанную запись еды"))
