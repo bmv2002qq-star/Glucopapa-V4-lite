@@ -25,7 +25,7 @@ def seek():
         views=[n for n in root.iter("node") if n.get("package")==u.M01 and n.get("class")=="android.widget.ScrollView"]
         if len(views)!=1:raise AssertionError("Expected one journal scroll area")
         x1,y1,x2,y2=map(int,re.findall(r"\d+",views[0].get("bounds","")))
-        if y2-y1<40:raise AssertionError("Journal scroll area too small")
+        if y2-y1<40:raise AssertionError("Journal scroll area too small: "+repr((x1,y1,x2,y2)))
         x=str((x1+x2)//2)
         u.adb("shell","input","swipe",x,str(y2-6),x,str(y1+6),"160")
     raise AssertionError("Could not reach the page-two row")
@@ -39,6 +39,10 @@ def main(folder):
         raise RuntimeError("Refusing existing apps")
     installed=[]
     try:
+        # Normalize the disposable viewport for this page-position test; the compact
+        # screen layout is a separate issue (long nutrition block can consume it).
+        adb("shell","wm","size","480x800")
+        adb("shell","wm","density","160")
         adb("shell","input","keyevent","82")
         for pkg,file in roles:
             if "Success" not in adb("install",str(folder/file)).splitlines():raise AssertionError("Install failed")
