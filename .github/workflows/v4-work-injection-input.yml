@@ -4,6 +4,7 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'tests/work-apk/m03-meal-link-rotation-probe.py'
+      - 'tests/work-apk/m02-rotation-probe.py'
       - '.github/workflows/v4-work-injection-input.yml'
 
 permissions:
@@ -33,20 +34,29 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
       - name: Build separated CORE and module APKs under temporary test keys
-        run: bash tests/work-apk/build-entry-probe.sh artifacts functional-meal-picker
+        env:
+          ROTATE_M02: "${{ startsWith(github.event.head_commit.message, 'ci: retain unfinished M02') }}"
+        run: |
+          if [[ "$ROTATE_M02" == true ]]; then
+            bash tests/work-apk/build-entry-probe.sh artifacts
+          else
+            bash tests/work-apk/build-entry-probe.sh artifacts functional-meal-picker
+          fi
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 rotation retains prior link without a write
+        env:
+          ROTATE_M02: "${{ startsWith(github.event.head_commit.message, 'ci: retain unfinished M02') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/m03-meal-link-rotation-probe.py artifacts 2>&1 | tee artifacts/m03-meal-link-rotation.txt'
+          script: bash -o pipefail -c 'probe=m03-meal-link-rotation-probe.py; if [[ "$ROTATE_M02" == true ]]; then probe=m02-rotation-probe.py; fi; python3 "tests/work-apk/$probe" artifacts 2>&1 | tee artifacts/m03-meal-link-rotation.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
