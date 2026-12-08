@@ -51,6 +51,23 @@ def main(out):
         if any(n.get("content-desc","").startswith("Открыть в CORE · №") for n in tree().iter("node")):
             raise AssertionError("Revoked Journal still offered an exact row")
         print("PASS granted M01 opened exact read-only CORE detail; shell and revoked access yielded no detail",flush=True)
+    except Exception:
+        # Only disposable emulator evidence, captured before cleanup destroys the task.
+        adb("shell","rm","-f",u.DUMP,check=False)
+        adb("shell","uiautomator","dump",u.DUMP,check=False)
+        try:
+            window=tree()
+            for node in window.iter("node"):
+                if node.get("package") in (u.CORE,e.PKGS["m01"]) and node.get("text"):
+                    print("VISIBLE",node.get("package"),node.get("text"),flush=True)
+        except ET.ParseError:
+            print("UI dump unavailable",flush=True)
+        for cmd in (("dumpsys","activity","activities"),
+                    ("logcat","-d","-s","ActivityTaskManager:V","AndroidRuntime:E","*:S")):
+            evidence=adb("shell",*cmd,check=False).splitlines()
+            for line in [line for line in evidence if "glukopapa.v4.lite" in line or "FATAL EXCEPTION" in line][-70:]:
+                print("ANDROID",line,flush=True)
+        raise
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
         for p in reversed(installed): adb("uninstall",p,check=False)
