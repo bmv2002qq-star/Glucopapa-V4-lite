@@ -82,11 +82,12 @@ public final class AndroidXdripPort implements ProviderReadGate.Port {
     private boolean exactApk(Installation installation)throws java.security.NoSuchAlgorithmException {
         if(Looper.myLooper()==Looper.getMainLooper()||installation==null)return false;
         // One port is used for a single check/preview. A new installation is never a cache hit.
-        if(installation.equals(checkedInstallation))return exactBytes;
+        if(checkedInstallation!=null && installation.equals(checkedInstallation))return exactBytes;
         checkedInstallation=installation;exactBytes=false;
         var path=installation.basePath();
         if(path==null || !path.matches("/data/app/(?:[A-Za-z0-9_.~+=-]+/){1,4}base[.]apk"))return false;
         for(var segment:path.split("/"))if(".".equals(segment)||"..".equals(segment))return false;
+        trace("base_path_validated");
         FileDescriptor fd=null;
         try{
             fd=Os.open(path,OsConstants.O_RDONLY|OsConstants.O_CLOEXEC|OsConstants.O_NOFOLLOW,0);
