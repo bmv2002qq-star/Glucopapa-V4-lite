@@ -1,10 +1,9 @@
 name: V4 Lite working CORE journal
 on:
   push:
-    branches: [work/dot-v4-working-journal]
+    branches: [integration/v4-lite]
     paths:
-      - 'core/working/**'
-      - 'tests/core-working-ledger/**'
+      - 'tests/core-working-ledger/android/JournalReadInstrument.java'
       - '.github/workflows/v4-working-journal.yml'
 
 permissions:

@@ -271,31 +271,39 @@ public final class WorkJournalDetailsActivity extends Activity {
     }
 
     private void openDetail(WorkingJournalReader.Fact fact,long pageToken,CoreFactLedger.Head head,long sequence) {
-        if(reading || pageToken!=generation || !Objects.equals(head,visibleHead) || sequence!=visibleSequence)return;
+        if(!owner.ready() || reading || pageToken!=generation || !Objects.equals(head,visibleHead) || sequence!=visibleSequence)return;
         if(refreshZone()){reset();return;}
         reading=true;controls();
         io.execute(()->{
             java.util.Map<String,java.math.BigDecimal> original=null;
+            WorkingJournalReader.Fact checked=null;
             boolean canCorrect=false;
             try(var ledger=new CoreFactLedger(this)){
                 var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
                 var reader=journalReader(ledger);
-                if(fact.amended() && fact.payload() instanceof WorkingFactPayload.MealFact)
-                    original=reader.originalMealPortions(scope,head,sequence,fact);
-                else if(reader.snapshotSequence(scope,head)==sequence)original=java.util.Map.of();
-                if(original!=null && !fact.amended())
-                    canCorrect=WorkLedgerMode.canCorrect(this,ledger,fact.id(),head,sequence);
+                var fresh=reader.exactFact(scope,head,sequence,fact.id());
+                if(fresh!=null){
+                    var before=fresh.amended() && fresh.payload() instanceof WorkingFactPayload.MealFact
+                        ?reader.originalMealPortions(scope,head,sequence,fresh)
+                        :java.util.Map.<String,java.math.BigDecimal>of();
+                    if(before!=null && reader.snapshotSequence(scope,head)==sequence){
+                        checked=fresh;
+                        original=before;
+                        if(!fresh.amended())canCorrect=WorkLedgerMode.canCorrect(this,ledger,fresh.id(),head,sequence);
+                    }
+                }
             }
             catch(RuntimeException ignored){}
+            var current=checked;
             var verified=original;
             boolean correction=canCorrect;
             runOnUiThread(()->{
                 if(pageToken!=generation || !foreground || isFinishing() || isDestroyed() || !owner.ready())return;
                 if(refreshZone()){reset();return;}
                 reading=false;controls();
-                if(verified==null){cursor=null;visibleHead=null;records.removeAllViews();controls();
+                if(current==null || verified==null){cursor=null;visibleHead=null;records.removeAllViews();controls();
                     status.setText(selected+" · Журнал изменился. Обновите день.");return;}
-                detailDialog(fact,verified,head,sequence,correction);
+                detailDialog(current,verified,head,sequence,correction);
             });
         });
     }

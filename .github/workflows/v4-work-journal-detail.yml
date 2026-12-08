@@ -1,12 +1,9 @@
 name: V4 Lite QA owner-only journal details
 on:
   push:
-    branches: [work/dot-v4-work-journal-detail]
+    branches: [integration/v4-lite]
     paths:
-      - 'core/working/**'
-      - 'modules/m01/working/**'
-      - 'tests/work-apk/**'
-      - 'tools/build-work-pair.sh'
+      - 'core/working/app/org/glukopapa/v4/lite/working/WorkJournalDetailsActivity.java'
       - '.github/workflows/v4-work-journal-detail.yml'
 
 permissions:

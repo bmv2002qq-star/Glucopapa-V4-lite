@@ -54,9 +54,18 @@ public final class JournalReadInstrument extends Instrumentation {
                     "Continuation scope");
                 var qView = reader.page(qs,range,null);
                 check(qView.revision()==1 && qView.facts().size()==1 && qView.next()==null,"Profile filtered");
+                var head=ledger.head("p");
+                var qHead=ledger.head("q");
+                var exact=reader.exactFact(ps,head,0,c2.factId());
+                check(exact!=null && exact.id().equals(c2.factId()) && exact.occurred().equals(early),
+                    "Exact lookup among neighboring records at identical time");
+                check(reader.exactFact(qs,qHead,0,c2.factId())==null
+                    && reader.exactFact(ps,head,1,c2.factId())==null
+                    && reader.exactFact(ps,head,0,"invalid") == null,"Foreign, wrong sequence or malformed lookup denied");
                 var payload = (WorkingFactPayload.MealFact) first.facts().get(0).payload();
                 check(payload.meal().items().get(0).nutrients().carbsG()==null,"No synthesized number");
                 writer.confirmMeal(m,"outside",T.plusSeconds(5),T.plusSeconds(5),MEAL);
+                check(reader.exactFact(ps,head,0,c2.factId())==null,"Stale exact lookup denied");
                 check(reader.page(ps,range,first.next()).status()==Status.STALE_SNAPSHOT,"Changed revision fence");
                 ledger.getWritableDatabase().execSQL("UPDATE core_profile SET epoch=1 WHERE profile_id='p'");
                 check(reader.page(ps,range,null).status()==Status.STALE_EPOCH,"Old epoch");
@@ -70,7 +79,7 @@ public final class JournalReadInstrument extends Instrumentation {
                 check(empty.status()==Status.OK && empty.facts().isEmpty() && empty.next()==null,"Empty bounded result");
             }
             check(c.deleteDatabase(CoreFactLedger.DB),"Isolated cleanup");
-            out.putString("detail","profile scope; half-open UTC nanosecond range; stable two-page ties; stale query fences; corrupt row fails whole page; no fake values");
+            out.putString("detail","exact same-time row; wrong scope/sequence and stale exact lookup rejected; half-open UTC nanosecond range; stable two-page ties; stale query fences; corrupt row fails whole page; no fake values");
             out.putString("result","PASS");
             finish(Activity.RESULT_OK,out);
         } catch (Exception | AssertionError e) {

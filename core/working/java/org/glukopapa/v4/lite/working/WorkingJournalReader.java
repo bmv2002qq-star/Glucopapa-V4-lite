@@ -259,6 +259,23 @@ final class WorkingJournalReader {
         finally { db.endTransaction(); }
     }
 
+    /** Exact owner-local lookup; never falls back to a neighboring row. Caller authorizes the scope. */
+    Fact exactFact(ReadScope scope,CoreFactLedger.Head expected,long sequence,String factId) {
+        if(scope==null || expected==null || scope.epoch()!=expected.epoch() || sequence<0
+            || factId==null || !factId.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return null;
+        var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();
+        try {
+            try(var row=db.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
+                if(!row.moveToFirst() || row.getLong(0)!=expected.epoch() || row.getLong(1)!=expected.revision())return null;
+            }
+            var pinned=pin(db,scope,expected.revision());
+            if(pinned.sequence()!=sequence)return null;
+            var original=factById(db,scope.profile(),factId,expected.revision());
+            return original==null?null:effective(pinned,original);
+        }catch(RuntimeException invalid){return null;}
+        finally{db.endTransaction();}
+    }
+
     /** Owner-only local navigation: resolve the exact persisted link under the same snapshot. */
     Fact linkedMeal(ReadScope scope,CoreFactLedger.Head expected,String injectionId) {
         return linkedMeal(scope,expected,0,injectionId);
