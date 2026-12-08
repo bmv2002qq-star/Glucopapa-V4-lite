@@ -9,7 +9,7 @@ import org.glukopapa.v4.lite.research.iob.SyntheticIobContract;
 /** Host-only refusal status. Validated history is not a model result and never enters M06 as READY. */
 final class SyntheticIobAvailability {
     private SyntheticIobAvailability() {}
-    enum Reason { HISTORY_UNAVAILABLE, SNAPSHOT_MISMATCH, STALE_HISTORY, MODEL_UNAVAILABLE }
+    enum Reason { HISTORY_UNAVAILABLE, INVALID_HISTORY, SNAPSHOT_MISMATCH, STALE_HISTORY, MODEL_UNAVAILABLE }
 
     /** Accepts only the independently pinned host fixture inventory, never an IOB result. */
     static Reason inspectPinned(SyntheticInputGate.Snapshot scope, SyntheticHistoryAdmission.Pinned pinned,
@@ -29,6 +29,7 @@ final class SyntheticIobAvailability {
             case NO_APPROVED_MODEL -> Reason.MODEL_UNAVAILABLE;
             case SNAPSHOT_MISMATCH -> Reason.SNAPSHOT_MISMATCH;
             case STALE_HISTORY -> Reason.STALE_HISTORY;
+            case INVALID_INPUT -> Reason.INVALID_HISTORY;
             default -> Reason.HISTORY_UNAVAILABLE;
         };
     }
@@ -42,11 +43,13 @@ final class SyntheticIobAvailability {
                 || !Objects.equals(scope.fixtureId(), stamp.profile()) || scope.epoch() != stamp.epoch()
                 || scope.revision() != stamp.revision() || scope.settingsRevision() != stamp.settingsRevision()
                 || !Objects.equals(scope.captured(), stamp.asOf())) return Reason.SNAPSHOT_MISMATCH;
+        if(received==null)return Reason.HISTORY_UNAVAILABLE;
         // History has no comparable input digest and the model is not implemented.
         // Do not synthesize evidence, metadata, or a numerical value even for complete history.
         return switch (SyntheticHistory.select(expected, received).status()) {
             case READY -> Reason.MODEL_UNAVAILABLE;
             case STALE_SNAPSHOT -> Reason.SNAPSHOT_MISMATCH;
+            case INVALID -> Reason.INVALID_HISTORY;
             default -> Reason.HISTORY_UNAVAILABLE;
         };
     }

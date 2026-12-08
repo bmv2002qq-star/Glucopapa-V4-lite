@@ -73,6 +73,7 @@ public final class ModelSeamsTest {
         var differentParameters=new SyntheticHistoryAdmission.Cut(stamp,DIGEST,cut.model(),"other-parameters",END);
         var mismatch=SyntheticIobAvailability.Reason.SNAPSHOT_MISMATCH;
         var missing=SyntheticIobAvailability.Reason.HISTORY_UNAVAILABLE;
+        var invalid=SyntheticIobAvailability.Reason.INVALID_HISTORY;
         var stale=SyntheticIobAvailability.Reason.STALE_HISTORY;
         var model=SyntheticIobAvailability.Reason.MODEL_UNAVAILABLE;
         var now=CUT.plusSeconds(1);
@@ -86,7 +87,20 @@ public final class ModelSeamsTest {
         checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(differentParameters,true,List.of(confirmed)),now,mismatch);
         checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(cut,true,List.of(prior)),now,mismatch);
         checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(cut,false,List.of(confirmed)),now,missing);
-        checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(cut,true,List.of(confirmed,confirmed)),now,missing);
+        checkPinned(snap,pins,new SyntheticHistoryAdmission.Offered(cut,true,List.of(confirmed,confirmed)),now,invalid);
+        var corrected=new SyntheticHistory.Head(confirmed.id(),3,10,confirmed.occurred(),confirmed.confirmed(),
+                confirmed.kind(),SyntheticHistory.State.VOIDED,null,null,null);
+        var correctedPin=new SyntheticHistoryAdmission.Pinned(cut,true,List.of(corrected));
+        checkPinned(snap,correctedPin,good,now,mismatch);
+        checkPinned(snap,correctedPin,new SyntheticHistoryAdmission.Offered(cut,true,List.of(corrected)),now,model);
+        var illegalUnit=new SyntheticHistory.Head(confirmed.id(),2,9,confirmed.occurred(),confirmed.confirmed(),
+                confirmed.kind(),confirmed.state(),confirmed.model(),"foreign-units",null);
+        checkPinned(snap,new SyntheticHistoryAdmission.Pinned(cut,true,List.of(illegalUnit)),
+                new SyntheticHistoryAdmission.Offered(cut,true,List.of(illegalUnit)),now,invalid);
+        var unknownUnit=new SyntheticHistory.Head(confirmed.id(),2,9,confirmed.occurred(),confirmed.confirmed(),
+                confirmed.kind(),confirmed.state(),confirmed.model(),null,null);
+        checkPinned(snap,new SyntheticHistoryAdmission.Pinned(cut,true,List.of(unknownUnit)),
+                new SyntheticHistoryAdmission.Offered(cut,true,List.of(unknownUnit)),now,missing);
         checkPinned(snap,pins,good,END,stale);
         checkPinned(snap,pins,good,CUT.minusNanos(1),stale);
     }
@@ -131,6 +145,6 @@ public final class ModelSeamsTest {
         wantHistory(work, expected, complete, SyntheticIobAvailability.Reason.SNAPSHOT_MISMATCH);
         expect(good, null, Decision.REFUSE_MISSING);
         pinnedHistoryScenarios();
-        System.out.println("PASS 25 synthetic seam cases; pinned history does not supply IOB");
+        System.out.println("PASS 29 synthetic seam cases; corrected, partial or foreign-unit history supplies no IOB");
     }
 }

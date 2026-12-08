@@ -59,12 +59,14 @@ public final class SyntheticHistory {
                 return refused(Status.INVALID);
             if (h.state()==State.VOIDED) continue;
             if (h.kind()==Kind.BASAL) { basal=true; continue; }
+            // A declared foreign unit is an incompatibility even if its amount is missing.
+            if(h.unit()!=null && !"fixture-q".equals(h.unit()))return refused(Status.INVALID);
             if (h.model() == null || !expected.model().equals(h.model()) || h.unit() == null || h.amount() == null) {
                 unknown = true;
                 continue;
             }
             // Unitless fixture quanta, not a conversion to or from any therapeutic unit.
-            if (!"fixture-q".equals(h.unit()) || h.amount().signum() <= 0 || h.amount().precision() > 18
+            if (h.amount().signum() <= 0 || h.amount().precision() > 18
                     || h.amount().scale() < 0 || h.amount().scale() > 9)
                 return refused(Status.INVALID);
             eligible.add(h);
