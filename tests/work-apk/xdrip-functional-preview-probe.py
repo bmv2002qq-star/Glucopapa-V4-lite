@@ -48,6 +48,34 @@ def wait_resumed(adb, accept, failure):
     raise AssertionError(f"{failure}: resumed records {last!r}")
 
 
+def wait_focus(adb, accept):
+    until = time.monotonic() + 8
+    focus = ""
+    while time.monotonic() < until:
+        match = re.search(r"(?m)^\s*mCurrentFocus=(.*)$", adb("shell", "dumpsys", "window", "windows"))
+        if match:
+            focus = match.group(1)
+            if accept(focus):
+                return
+        time.sleep(0.25)
+    raise AssertionError("Unexpected Android window focus: " + focus)
+
+
+def shade_cycle(adb, record, before):
+    try:
+        adb("shell", "cmd", "statusbar", "expand-notifications")
+        wait_focus(adb, lambda x: "NotificationShade" in x or "com.android.systemui" in x)
+        wait_resumed(adb, lambda row: row == record, "Shade paused or replaced the source Activity")
+    finally:
+        adb("shell", "cmd", "statusbar", "collapse")
+    wait_focus(adb, lambda x: u.CORE in x and ACTIVITY in x)
+    wait_resumed(adb, lambda row: row == record, "The original source Activity did not return")
+    u.node(u.CORE, INITIAL)
+    if "123.5" in adb("shell", "cat", u.DUMP) or p.traces() != before:
+        raise AssertionError("Shade close retained a prior value or caused a reread")
+    print("PASS notification shade hides the sample on focus loss without an automatic query", flush=True)
+
+
 def near_expiry(adb, before):
     for label, visible in (("Проверить источник", "xDrip вернул недавнее показание. История не проверена."),
                            (PREVIEW, None)):
@@ -136,13 +164,18 @@ def main(out, mode=None):
             raise AssertionError("Preview did not do exactly one read")
         record = wait_resumed(adb, lambda row: row[1].split("/", 1)[0] == u.CORE and
                               row[1].endswith("." + ACTIVITY), "Preview was not resumed before backgrounding")
+        shade_cycle(adb, record, before + 1)
+        u.click(u.CORE, PREVIEW)
+        read_preview()
+        if p.traces() != before + 2:
+            raise AssertionError("Explicit preview after shade did not read exactly once")
         adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
         wait_resumed(adb, lambda row: row[1].startswith("com.android.settings/"),
                      "Settings did not take foreground")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_resumed(adb, lambda row: row == record, "The original preview Activity did not resume")
         u.node(u.CORE, INITIAL)
-        if "123.5" in adb("shell", "cat", u.DUMP) or p.traces() != before + 1:
+        if "123.5" in adb("shell", "cat", u.DUMP) or p.traces() != before + 2:
             raise AssertionError("Preview value survived background or provider reread")
         print("PASS one original-unit xDrip fixture preview; same Activity clears on background, no new read", flush=True)
     finally:

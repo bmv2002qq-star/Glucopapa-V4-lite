@@ -114,15 +114,27 @@ public final class WorkSourceStatusActivity extends Activity {
         super.onPause();
     }
     @Override protected void onStop(){clearVisibleResult();super.onStop();}
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        // The notification shade can cover the screen without pausing the Activity.
+        if(!focused && hidesWhenCovered() && result!=null)forgetResult();
+    }
+    private boolean hidesWhenCovered(){
+        return WorkLedgerMode.functional() && !WorkXdripPin.SHA.isEmpty();
+    }
     private void clearVisibleResult(){
-        visible=false;main.removeCallbacks(expireRecent);
+        visible=false;forgetResult();
+    }
+    private void forgetResult(){
+        main.removeCallbacks(expireRecent);
         if(current!=null)cancel(current);
         result.setText(INITIAL);
     }
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 
     private void begin(boolean show){
-        if(!visible || current!=null || (show && (!WorkLedgerMode.functional() || !WorkLedgerMode.canStart(this))))return;
+        if(!visible || current!=null || (hidesWhenCovered() && !hasWindowFocus())
+            || (show && (!WorkLedgerMode.functional() || !WorkLedgerMode.canStart(this))))return;
         main.removeCallbacks(expireRecent);
         if(WorkXdripPin.SHA.isEmpty()){
             result.setText("Источник не настроен. Чтение не выполнялось.");return;
@@ -160,6 +172,7 @@ public final class WorkSourceStatusActivity extends Activity {
                 main.post(()->{
                     if(!visible || current!=signal || isFinishing())return;
                     finish(signal);
+                    if(hidesWhenCovered() && !hasWindowFocus()){result.setText(INITIAL);return;}
                     long ttl=0;
                     if(checked.state()==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY){
                         ttl=WorkSourcePreviewAge.remainingAtHandoff(checked.measuredAt(),Instant.now(),SOURCE_MAX_AGE,
