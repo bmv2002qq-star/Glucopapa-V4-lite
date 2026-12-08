@@ -143,7 +143,7 @@ public final class WorkJournalDetailsActivity extends Activity {
                     cursor=null;visibleHead=null;status.setText(date+" · Журнал недоступен или изменился. Обновите день.");
                 } else {
                     cursor=view.next();visibleHead=exact;visibleSequence=view.correctionSequence();
-                    status.setText(date+(view.facts().isEmpty() && view.next()==null && records.getChildCount()==0?" · За этот день нет записей.":" · Подтверждённые записи"));
+                    status.setText(date+pageStatus(view.facts().isEmpty(),continuation!=null,view.next()!=null));
                     for(var f:view.facts()){
                         var type=f.payload() instanceof WorkingFactPayload.InjectionFact inj
                             ? (inj.injection().insulinClass()==FactCodec.InsulinClass.RAPID?"Инъекция · быстрый":"Инъекция · базальный")
@@ -162,6 +162,13 @@ public final class WorkJournalDetailsActivity extends Activity {
                 controls();
             });
         });
+    }
+
+    private static String pageStatus(boolean empty,boolean continuation,boolean hasNext) {
+        if(!empty)return " · Подтверждённые записи";
+        if(hasNext)return " · На этой странице записей нет. Есть следующая страница.";
+        return continuation?" · На этой странице записей нет. Следующей страницы нет."
+            :" · За этот день нет записей.";
     }
 
     // Local owner context only; never include a quantity, record code, or a new data read.
