@@ -38,9 +38,11 @@ public final class WorkModuleStatusActivity extends Activity {
         openInjection=launchButton(panel,"Открыть «Инсулин»",ConfirmedFactWriter.Role.M03,WorkingOwnerState.M03,INJECTION_ACTIVITY);
         launchStatus=label(panel,"");
         var refresh=new Button(this);refresh.setText("Обновить список модулей");refresh.setOnClickListener(v->update());panel.addView(refresh);
-        var verify=new Button(this);verify.setText("Сверить APK модуля");verify.setEnabled(owner.ready());
-        verify.setOnClickListener(v->startActivity(new android.content.Intent(this,WorkModuleInspectionActivity.class)
-            .putExtra(WorkModuleInspectionActivity.READ_ONLY,true)));panel.addView(verify);
+        if(WorkCorePeripheralMode.LEGACY_SURFACES){
+            var verify=new Button(this);verify.setText("Сверить APK модуля");verify.setEnabled(owner.ready());
+            verify.setOnClickListener(v->WorkCorePeripheralMode.openFileInspector(this,true));
+            panel.addView(verify);
+        }
         var view=new ScrollView(this);view.addView(panel);setContentView(view);panel.requestApplyInsets();
     }
     private TextView label(LinearLayout panel,String text){

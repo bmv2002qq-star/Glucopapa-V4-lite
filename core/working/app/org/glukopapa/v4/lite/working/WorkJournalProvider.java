@@ -16,20 +16,20 @@ public final class WorkJournalProvider extends WorkingJournalContentPort {
         return true;
     }
     @Override synchronized WorkingJournalPort journal() {
-        if (owner==null || WorkModuleInstallResult.blocked(getContext())) return null;
+        if (owner==null || WorkCorePeripheralMode.installBlocked(getContext())) return null;
         long grant=owner.grant();
         if ((grant&1)==0) { current=null; portForGrant=-1; return null; }
         if (current==null || portForGrant!=grant) {
             var p=new AccessPolicy.Registry(AccessPolicy.Module.M01,WorkingOwnerState.M01,WorkPairPins.M01,
                 AccessPolicy.Domain.WORK,1,1,true,WorkingOwnerState.PROFILE,Set.of(AccessPolicy.Port.READ_PAGE));
             current=WorkingJournalPort.forBinder(getContext(),
-                pkg->!WorkModuleInstallResult.blocked(getContext()) && owner.grant()==grant && WorkingOwnerState.M01.equals(pkg)?p:null,
+                pkg->!WorkCorePeripheralMode.installBlocked(getContext()) && owner.grant()==grant && WorkingOwnerState.M01.equals(pkg)?p:null,
                 ()->{
-                    if (owner.grant()!=grant || WorkModuleInstallResult.blocked(getContext())) return null;
+                    if (owner.grant()!=grant || WorkCorePeripheralMode.installBlocked(getContext())) return null;
                     var head=ledger.head(WorkingOwnerState.PROFILE);
                     return head==null?null:new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
                 },
-                WorkLedgerMode.reader(ledger,()->owner.grant()==grant && !WorkModuleInstallResult.blocked(getContext())
+                WorkLedgerMode.reader(ledger,()->owner.grant()==grant && !WorkCorePeripheralMode.installBlocked(getContext())
                     ?WorkingOwnerState.PROFILE:null));
             portForGrant=grant;
         }

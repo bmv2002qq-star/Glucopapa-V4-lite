@@ -167,7 +167,8 @@ final class WorkLedgerMode {
 JAVA
   elif [[ "$ledger_functional" == true ]]; then
     core_manifest="$t/FunctionalLedgerManifest.xml"
-    sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.functionalLedgerV2" android:value="true"/>' \
+    sed -e '/android:name="org\.glukopapa\.v4\.lite\.working\.Work\(BackupActivity\|ModuleInspectionActivity\|ModuleInstallResult\)"/d' \
+      -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.functionalLedgerV2" android:value="true"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkCoreV2DetailsActivity" android:exported="false"/>' \
       core/working/AndroidManifest.xml > "$core_manifest"
     core_assets="$t/functional-v2-assets"
@@ -249,6 +250,43 @@ JAVA
   fi
   printf 'package org.glukopapa.v4.lite.working; final class WorkXdripPin { static final String SHA="%s"; static final long VERSION=%sL; }\n' \
     "$xdrip_sha" "$xdrip_version" > "$t/WorkXdripPin.java"
+  app_sources=()
+  for source in core/working/app/org/glukopapa/v4/lite/working/*.java; do
+    if [[ "$ledger_functional" == true ]]; then
+      case "${source##*/}" in
+        WorkBackupActivity.java|WorkModuleInspectionActivity.java|WorkModuleInstallResult.java) continue ;;
+      esac
+    fi
+    app_sources+=("$source")
+  done
+  if [[ "$ledger_functional" == true ]]; then
+    cat > "$t/WorkCorePeripheralMode.java" <<'JAVA'
+package org.glukopapa.v4.lite.working;
+final class WorkCorePeripheralMode {
+    static final boolean LEGACY_SURFACES=false;
+    // This mode forbids the installer feature; retain exactly the prior non-installer policy.
+    static boolean installBlocked(android.content.Context context){return false;}
+    static void openLegacyBackup(android.app.Activity activity){}
+    static void openFileInspector(android.app.Activity activity,boolean readOnly){}
+}
+JAVA
+  else
+    cat > "$t/WorkCorePeripheralMode.java" <<'JAVA'
+package org.glukopapa.v4.lite.working;
+final class WorkCorePeripheralMode {
+    static final boolean LEGACY_SURFACES=true;
+    static boolean installBlocked(android.content.Context context){return WorkModuleInstallResult.blocked(context);}
+    static void openLegacyBackup(android.app.Activity activity){
+        activity.startActivity(new android.content.Intent(activity,WorkBackupActivity.class));
+    }
+    static void openFileInspector(android.app.Activity activity,boolean readOnly){
+        var intent=new android.content.Intent(activity,WorkModuleInspectionActivity.class);
+        if(readOnly)intent.putExtra(WorkModuleInspectionActivity.READ_ONLY,true);
+        activity.startActivity(intent);
+    }
+}
+JAVA
+  fi
   package_apk core "$core_manifest" "$WORK_CORE_VERSION_CODE" "$core_assets" \
     contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
     core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
@@ -256,7 +294,7 @@ JAVA
     core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java \
     core/source/src/main/java/org/glukopapa/v4/lite/source/{DisplaySourceStatus,ProviderReadGate,XdripDisplayContract}.java \
     core/source/android/org/glukopapa/v4/lite/source/{AndroidDisplayStatus,AndroidXdripPort}.java \
-    core/working/app/org/glukopapa/v4/lite/working/*.java "$t/WorkXdripPin.java" "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java" "$t/WorkLedgerMode.java" "${trial_sources[@]}"
+    "${app_sources[@]}" "$t/WorkCorePeripheralMode.java" "$t/WorkXdripPin.java" "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java" "$t/WorkLedgerMode.java" "${trial_sources[@]}"
   sign_and_verify core "$WORK_CORE_KEYSTORE" "$WORK_CORE_ALIAS" WORK_CORE_PASS "$core_pin"
   files+=(core.apk)
 fi

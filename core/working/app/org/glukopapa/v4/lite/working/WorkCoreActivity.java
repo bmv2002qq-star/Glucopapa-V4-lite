@@ -62,14 +62,14 @@ public final class WorkCoreActivity extends Activity {
         mealAccess=button(panel,"Разрешить предложения еды",()->toggleRecord(ConfirmedFactWriter.Role.M02));
         injectionAccess=button(panel,"Разрешить предложения инъекций",()->toggleRecord(ConfirmedFactWriter.Role.M03));
         reviewButton=button(panel,"Проверить предложение",this::review);
-        if(!WorkLedgerMode.functional())backup=button(panel,WorkLedgerMode.FILES?"Копия журнала V2":"Копия журнала",()->{
+        if(WorkCorePeripheralMode.LEGACY_SURFACES)backup=button(panel,WorkLedgerMode.FILES?"Копия журнала V2":"Копия журнала",()->{
             if(!owner.ready())return;
             if(WorkLedgerMode.FILES)WorkLedgerMode.openFiles(this);
-            else startActivity(new Intent(this,WorkBackupActivity.class));
+            else WorkCorePeripheralMode.openLegacyBackup(this);
         });
-        if(WorkBuildFeatures.UPDATE_UI) {
+        if(WorkCorePeripheralMode.LEGACY_SURFACES && WorkBuildFeatures.UPDATE_UI) {
             button(panel,"Проверить файл модуля",()->{
-                if(owner.ready())startActivity(new Intent(this,WorkModuleInspectionActivity.class));
+                if(owner.ready())WorkCorePeripheralMode.openFileInspector(this,false);
             });
         }
         button(panel,"Подробности записей",()->{
@@ -156,7 +156,7 @@ public final class WorkCoreActivity extends Activity {
         super.onStop();
     }
     @Override protected void onDestroy() { factExecutor.shutdownNow();super.onDestroy(); }
-    private boolean trusted() { return !WorkModuleInstallResult.blocked(this) && trusted(WorkingOwnerState.M01,WorkPairPins.M01); }
+    private boolean trusted() { return !WorkCorePeripheralMode.installBlocked(this) && trusted(WorkingOwnerState.M01,WorkPairPins.M01); }
     private boolean trusted(String packageName,String pin) {
         try {
             var p=getPackageManager().getPackageInfo(packageName,
