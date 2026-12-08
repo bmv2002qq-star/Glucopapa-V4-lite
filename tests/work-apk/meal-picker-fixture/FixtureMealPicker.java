@@ -11,9 +11,12 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** Same-signer, separately installed test instrumentation; no classes bundled in CORE. */
 public final class FixtureMealPicker extends Instrumentation {
+    private boolean returnJournal;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
-        if (args == null || !"GP4MEALPICKER".equals(args.getString("fixture"))) {
+        String mode=args==null?"":args.getString("fixture","");
+        returnJournal="GP4JOURNALRETURN".equals(mode);
+        if (!returnJournal && !"GP4MEALPICKER".equals(mode)) {
             finish(Activity.RESULT_CANCELED, new Bundle());
             return;
         }
@@ -35,6 +38,16 @@ public final class FixtureMealPicker extends Instrumentation {
                 var writer = new ConfirmedFactWriter(ledger);
                 var owner = new ConfirmedFactWriter.VerifiedScope("local-owner", 0, ConfirmedFactWriter.Role.M02);
                 var now = Instant.now();
+                if(returnJournal){
+                    long revision=0;
+                    for(int i=1;i<=36;i++){
+                        var result=writer.confirmMeal(owner,"fixture-journal-return-"+i,now.minusSeconds(600-i),now,
+                            meal("FixtureJournalReturn"+i));
+                        if(result.revision()!=++revision)throw new IllegalStateException("Fixture journal rows");
+                    }
+                    var output=new Bundle();output.putString("return_rows","36");
+                    finish(Activity.RESULT_OK,output);return;
+                }
                 var old = writer.confirmMeal(owner, "fixture-picker-older", now.minusSeconds(120), now,
                     meal("FixtureOlderMeal"));
                 var recent = writer.confirmMeal(owner, "fixture-picker-newer", now.minusSeconds(30), now,

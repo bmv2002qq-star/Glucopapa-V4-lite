@@ -60,6 +60,12 @@ public abstract class WorkingJournalActivity extends Activity {
     private LocalDate day;
     private ZoneId zone;
     private static final int VISIBLE_LIMIT=120;
+    private static final int RETURN_PAGE_LIMIT=4;
+    // Memory only: never restore page tokens, cached views or row IDs after recreation.
+    private record ReturnAnchor(Pairing pairing,LocalDate day,ZoneId zone,int period,TypeFilter filter,String factId) {}
+    private ReturnAnchor returnAnchor;
+    private int returnPages;
+    private boolean returnSearching;
     // Bound both seen IDs and cursor pages; a valid projected page can have zero rows.
     private final JournalPageFence pages=new JournalPageFence(3000,256);
     private LinearLayout rows;
@@ -128,7 +134,7 @@ public abstract class WorkingJournalActivity extends Activity {
         showSelectedFilter();
         var quick=new LinearLayout(this);layout.addView(quick);
         today=button(quick,"Сегодня",()->selectDay(LocalDate.now(displayZone())));
-        button(quick,"Обновить",()->load(false));
+        button(quick,"Обновить",()->{forgetReturn();load(false);});
         status=new TextView(this); status.setTag("journal-status"); layout.addView(status);
         totals=new TextView(this);totals.setTag("journal-totals");layout.addView(totals);
         totals.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -156,6 +162,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
     private void stepDay(int offset) {
         if(!visible)return;
+        forgetReturn();
         boolean changed=refreshZone(Instant.now());
         var requested=day.plusDays(offset);
         if(!requested.isAfter(LocalDate.now(zone))) { day=requested;load(false); }
@@ -163,6 +170,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
     private void selectDay(LocalDate date) {
         if(!visible)return;
+        forgetReturn();
         boolean changed=refreshZone(Instant.now());
         if(date.isAfter(LocalDate.now(zone))){
             if(changed)load(false);
@@ -182,10 +190,10 @@ public abstract class WorkingJournalActivity extends Activity {
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
     }
-    private void selectPeriod(int days){period=days;load(false);}
+    private void selectPeriod(int days){forgetReturn();period=days;load(false);}
     private void selectFilter(TypeFilter value) {
         if(filter==value)return;
-        filter=value;showSelectedFilter();load(false);
+        forgetReturn();filter=value;showSelectedFilter();load(false);
     }
     private void showSelectedFilter() {
         for(int i=0;i<typeButtons.length;i++){
@@ -201,10 +209,11 @@ public abstract class WorkingJournalActivity extends Activity {
             (filter==TypeFilter.INJECTION && row.kind()!=WorkingJournalClient.Kind.MEAL);
     }
     @Override protected final void onStart() {
-        super.onStart();visible=true;nutritionFocus.start(hasWindowFocus());load(false);
+        super.onStart();visible=true;nutritionFocus.start(hasWindowFocus());
+        if(returnAnchor==null)load(false);
     }
     @Override protected final void onResume() {
-        super.onResume(); resumed=true; updateCoreHome();
+        super.onResume(); resumed=true;resumeReturn();updateCoreHome();
     }
     @Override protected final void onPause() {
         resumed=false; coreNavigationEpoch++; updateCoreHome(); super.onPause();
@@ -215,6 +224,8 @@ public abstract class WorkingJournalActivity extends Activity {
         boolean refresh = nutritionFocus.change(focused);
         if (!focused) {
             showNutrition(null);
+        } else if (returnAnchor!=null) {
+            resumeReturn();
         } else if (refresh && filter!=TypeFilter.INJECTION && !isFinishing()) {
             // A fresh first page revalidates the grant and generates the matching snapshot/cursor.
             // Never attach a newly read aggregate to pages from the previous focused snapshot.
@@ -224,6 +235,7 @@ public abstract class WorkingJournalActivity extends Activity {
     }
     @Override protected final void onStop() {
         visible=false;
+        if(returnSearching)forgetReturn();
         nutritionFocus.stop();
         if(calendar!=null){var dialog=calendar;calendar=null;dialog.dismiss();}
         generation++; busy=false; displayed=null; clearPages(); status.setText("");
@@ -242,6 +254,7 @@ public abstract class WorkingJournalActivity extends Activity {
         nextDay.setEnabled(day.isBefore(current));today.setEnabled(day.isBefore(current));
         long request=++generation;
         Pairing paired=pairing();
+        if(returnAnchor!=null && !sameReturnScope(paired))forgetReturn();
         if(!append || !java.util.Objects.equals(displayed,paired))clearPages();
         displayed=paired;
         more.setEnabled(false);
@@ -269,7 +282,7 @@ public abstract class WorkingJournalActivity extends Activity {
                 if(!visible || isFinishing() || request!=generation) return;
                 if(!zone.equals(displayZone())) { load(false);return; }
                 if(!paired.equals(pairing())) {
-                    clearPages(); busy=false;
+                    forgetReturn();clearPages(); busy=false;
                     status.setText("Профиль изменился. Обновите журнал."); return;
                 }
                 if (requestNutrition && nutritionFocus.allows(nutritionTicket) && hasWindowFocus())
@@ -291,8 +304,46 @@ public abstract class WorkingJournalActivity extends Activity {
         if(!visible || !resumed || busy || !hasWindowFocus() || isFinishing() || tapped.getParent()!=rows)return;
         var paired=displayed;
         if(paired==null || !paired.equals(pairing()) || refreshZone(Instant.now())){load(false);return;}
-        if(!WorkingJournalClient.openExactDetail(this,paired.core(),row.id()))
+        if(WorkingJournalClient.openExactDetail(this,paired.core(),row.id())){
+            returnAnchor=new ReturnAnchor(paired,day,zone,period,filter,row.id());
+            returnSearching=false;
+        }else{
+            forgetReturn();
             status.setText("Точные подробности недоступны. Обновите журнал.");
+        }
+    }
+
+    private boolean sameReturnScope(Pairing paired){
+        var a=returnAnchor;
+        return a!=null && a.pairing().equals(paired) && a.day().equals(day)
+            && a.zone().equals(zone) && a.period()==period && a.filter()==filter;
+    }
+
+    private void resumeReturn(){
+        if(!visible || !resumed || !hasWindowFocus() || busy || isFinishing() || returnAnchor==null)return;
+        if(!sameReturnScope(pairing()) || refreshZone(Instant.now())){
+            forgetReturn();load(false);return;
+        }
+        if(!returnSearching){
+            returnSearching=true;returnPages=RETURN_PAGE_LIMIT;load(false);
+        }else if(returnPages>0 && cursor!=null)load(true);
+    }
+
+    private void forgetReturn(){returnAnchor=null;returnSearching=false;returnPages=0;}
+
+    private void restoreRow(View node){
+        var expected=generation;
+        forgetReturn();
+        Runnable move=()->{
+            if(visible && resumed && hasWindowFocus() && generation==expected && node.getParent()==rows)
+                scroll.scrollTo(0,node.getTop());
+        };
+        node.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+            @Override public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob){
+                v.removeOnLayoutChangeListener(this);scroll.post(move);
+            }
+        });
+        scroll.post(move);
     }
 
     private void openCore() {
@@ -353,7 +404,7 @@ public abstract class WorkingJournalActivity extends Activity {
     private void show(WorkingJournalClient.Page page) {
         busy=false;
         if(page.state()!=WorkingJournalClient.State.OK) {
-            clearPages();
+            forgetReturn();clearPages();
             status.setText(switch(page.state()) {
                 case DENIED -> "Нет доступа к журналу.";
                 case RESTART -> "Журнал изменился. Нажмите «Обновить».";
@@ -365,12 +416,12 @@ public abstract class WorkingJournalActivity extends Activity {
             var first=page.rows().get(0);
             int order=last.occurred().compareTo(first.occurred());
             if(order>0 || (order==0 && last.id().compareTo(first.id())>=0)){
-                clearPages();status.setText("Порядок записей изменился. Нажмите «Обновить».");return;
+                forgetReturn();clearPages();status.setText("Порядок записей изменился. Нажмите «Обновить».");return;
             }
         }
         var accepted=pages.append(page.rows().stream().map(WorkingJournalClient.Row::id).toList(),page.next());
         if(accepted==JournalPageFence.Decision.INVALID){
-            clearPages();status.setText("Журнал вернул повтор. Нажмите «Обновить».");return;
+            forgetReturn();clearPages();status.setText("Журнал вернул повтор. Нажмите «Обновить».");return;
         }
         if(accepted==JournalPageFence.Decision.LIMIT){showLimit();return;}
         long pageMatches=page.rows().stream().filter(this::matches).count();
@@ -378,6 +429,7 @@ public abstract class WorkingJournalActivity extends Activity {
         if(trim>0)rows.removeViews(0,trim);
         int firstNew=rows.getChildCount();
         boolean exact=displayed!=null && WorkingJournalClient.hasExactDetail(this,displayed.core());
+        View returnedRow=null;
         for(var row:page.rows()) {
             var type=row.kind()==WorkingJournalClient.Kind.MEAL;
             if(type)meals++;else injections++;
@@ -398,6 +450,8 @@ public abstract class WorkingJournalActivity extends Activity {
                 label.setOnClickListener(v->openExact(v,row));
             }
             rows.addView(label);
+            if(exact && returnSearching && returnAnchor!=null && row.id().equals(returnAnchor.factId()))
+                returnedRow=label;
         }
         cursor=page.next();
         int shown=rows.getChildCount();
@@ -420,8 +474,15 @@ public abstract class WorkingJournalActivity extends Activity {
         if(pages.exhausted(cursor))showLimit();
         else more.setEnabled(cursor!=null);
         updateCoreHome();
+        if(returnSearching){
+            --returnPages;
+            if(returnedRow!=null)restoreRow(returnedRow);
+            else if(cursor==null || returnPages<=0 || !exact)forgetReturn();
+            else resumeReturn();
+        }
     }
     private void showLimit(){
+        forgetReturn();
         cursor=null;more.setEnabled(false);
         status.setText("Загружено записей: "+count+". Выберите более короткий период.");
         totals.setText("Записи еды: "+meals+" · записи инъекций: "+injections+" · загружено не всё");

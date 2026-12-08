@@ -4,6 +4,7 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'tests/work-apk/functional-meal-picker-probe.py'
+      - 'tests/work-apk/journal-return-anchor-probe.py'
       - '.github/workflows/v4-work-explicit-meal-link.yml'
 
 permissions:
@@ -40,13 +41,15 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 explicit earlier meal through trusted CORE
+        env:
+          JOURNAL_RETURN: "${{ startsWith(github.event.head_commit.message, 'ci: check journal return anchor') }}"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/functional-meal-picker-probe.py artifacts 2>&1 | tee artifacts/functional-meal-picker.txt'
+          script: bash -o pipefail -c 'probe=functional-meal-picker-probe.py; if [[ "$JOURNAL_RETURN" == true ]]; then probe=journal-return-anchor-probe.py; fi; python3 "tests/work-apk/$probe" artifacts 2>&1 | tee artifacts/functional-meal-picker.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
