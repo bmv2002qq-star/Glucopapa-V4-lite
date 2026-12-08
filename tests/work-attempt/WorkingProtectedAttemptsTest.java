@@ -105,6 +105,21 @@ public final class WorkingProtectedAttemptsTest {
         live.set(null);
         issues=keys.fresh;
         check(coordinator.issueFresh(OWNER,input).proof().isEmpty() && keys.fresh==issues,"Absent current grant denied before key");
+        live.set(OWNER);
+        keys.afterRead=()->{};
+        check(coordinator.lookup(OWNER,signed).proof().orElseThrow()==signed && keys.fresh==issues,
+            "Receipt lookup authenticates the existing proof, without issuing one");
+        check(coordinator.lookup(OWNER,new Proof(signed.requestId(),"d".repeat(64),signed.tag())).code()==INVALID_PROOF,
+            "Receipt lookup authenticates the embedded digest");
+        live.set(later);
+        check(coordinator.lookup(later,signed).code()==INVALID_PROOF,"Old proof denied under a new epoch");
+        live.set(OWNER);
+        keys.key=null;
+        check(coordinator.lookup(OWNER,signed).code()==MISSING_KEY && keys.fresh==issues,
+            "Receipt lookup must not generate an absent key");
+        keys.key=ORIGINAL_KEY;
+        keys.afterRead=()->live.set(later);
+        check(coordinator.lookup(OWNER,signed).code()==NOT_CURRENT,"Revocation during receipt lookup denied");
         System.out.println("PASS explicit operation split, exact proof reuse, full authority match and closed key/epoch denial");
     }
 }

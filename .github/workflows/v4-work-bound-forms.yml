@@ -4,6 +4,8 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'tests/work-apk/bound-forms-probe.py'
+      - 'core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java'
+      - 'core/working/attempt/org/glukopapa/v4/lite/working/WorkingProtectedAttempts.java'
       - '.github/workflows/v4-work-bound-forms.yml'
 
 permissions:

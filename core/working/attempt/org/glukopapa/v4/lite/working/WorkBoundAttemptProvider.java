@@ -48,8 +48,17 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
                     if(lease==null)return code("DENIED");
                     if(!input.keySet().equals(LOOKUP))return code("INVALID");
                     var proof=proof(input);
-                    var binding=binding(false);
-                    if(binding==null || !binding.accepts(authority(lease),proof,proof.draftDigest()))return code("RESTART");
+                    var protectedAttempts=new WorkingProtectedAttempts(()->{
+                        var current=receiptScope(stage,profile);
+                        return lease.equals(current)?authority(current):null;
+                    },KEYS);
+                    var checked=protectedAttempts.lookup(authority(lease),proof);
+                    if(checked.code()!=WorkingProtectedAttempts.Code.ACCEPTED)
+                        return switch(checked.code()){
+                            case NOT_CURRENT -> code("DENIED");
+                            case MISSING_KEY,INVALID_PROOF -> code("RESTART");
+                            default -> code("UNAVAILABLE");
+                        };
                     var intake=new WorkingFactIntake((op,p,v)->{
                         var current=receiptScope(stage,p);
                         return lease.equals(current)?current:null;
@@ -123,10 +132,6 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
         @Override public SecretKey forFresh()throws IOException,GeneralSecurityException{return key(true);}
         @Override public SecretKey existing()throws IOException,GeneralSecurityException{return key(false);}
     };
-    private static WorkAttemptBinding binding(boolean issue) throws IOException,GeneralSecurityException {
-        var key=key(issue);
-        return key==null?null:new WorkAttemptBinding(key);
-    }
     private static SecretKey key(boolean issue) throws IOException,GeneralSecurityException {
         var store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
         var found=store.getKey(ALIAS,null);

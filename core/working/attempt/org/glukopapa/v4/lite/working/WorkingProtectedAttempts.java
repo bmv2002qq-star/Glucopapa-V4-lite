@@ -89,6 +89,21 @@ final class WorkingProtectedAttempts {
         }catch(IOException|GeneralSecurityException|RuntimeException denied){return denied(Code.UNAVAILABLE);}
     }
 
+    /** Receipt lookup authenticates the digest carried by the existing proof, without draft bytes. */
+    Decision lookup(Authority captured,Proof existing){
+        try {
+            if(existing==null)return denied(Code.INVALID_PROOF);
+            if(captured==null || !captured.equals(resolve.get()))return denied(Code.NOT_CURRENT);
+            var key=keys.existing();
+            if(!captured.equals(resolve.get()))return denied(Code.NOT_CURRENT);
+            if(key==null)return denied(Code.MISSING_KEY);
+            if(!usable(key))return denied(Code.UNAVAILABLE);
+            if(!new WorkAttemptBinding(key).accepts(captured,existing,existing.draftDigest()))
+                return denied(Code.INVALID_PROOF);
+            return captured.equals(resolve.get())?accepted(existing):denied(Code.NOT_CURRENT);
+        }catch(IOException|GeneralSecurityException|RuntimeException denied){return denied(Code.UNAVAILABLE);}
+    }
+
     private boolean matches(Authority captured,CanonicalDraft draft){
         return captured!=null && draft!=null && captured.profile().equals(draft.profile())
             && captured.role()==draft.role() && captured.equals(resolve.get());
