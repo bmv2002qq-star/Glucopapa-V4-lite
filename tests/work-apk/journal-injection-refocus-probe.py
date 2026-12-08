@@ -2,6 +2,7 @@
 """Focused regression: injection-only journal revalidates its date after losing window focus."""
 import importlib.util
 import pathlib
+import re
 import sys
 import time
 
@@ -13,12 +14,30 @@ u = zone.u
 
 def focus_contains(text):
     until = time.monotonic() + 12
+    focus = []
     while time.monotonic() < until:
-        dump = u.adb("shell", "dumpsys", "window", "windows")
-        if any("mCurrentFocus=" in line and text in line for line in dump.splitlines()):
+        dump = u.adb("shell", "dumpsys", "window")
+        focus = re.findall(r"(?m)^\s*mCurrentFocus=(.*)$", dump)
+        if not focus:
+            focus = re.findall(r"(?m)^\s*mFocusedWindow=(.*)$", dump)
+        if any(text in entry or (text == "NotificationShade" and "com.android.systemui" in entry)
+               for entry in focus):
             return
         time.sleep(0.25)
-    raise AssertionError("Expected Android window focus: " + text)
+    raise AssertionError(f"Expected focus {text!r}; observed {focus!r}")
+
+
+def resumed_record(expected=None):
+    until = time.monotonic() + 10
+    records = []
+    while time.monotonic() < until:
+        dump = u.adb("shell", "dumpsys", "activity", "activities")
+        records = list(dict.fromkeys(re.findall(
+            r"(?m)^\s*(?:topResumedActivity|mTopResumedActivity|mResumedActivity)\s*[:=]\s*ActivityRecord\{(\S+)\s+u\d+\s+([^ }\s]+)", dump)))
+        if len(records) == 1 and records[0][1].startswith(u.M01 + "/") and (expected is None or records[0] == expected):
+            return records[0]
+        time.sleep(0.25)
+    raise AssertionError(f"The same M01 activity must stay resumed: {records!r}")
 
 
 def main(folder):
@@ -44,15 +63,18 @@ def main(folder):
         u.node(u.M01, "Журнал · " + str(first))
         u.node(u.M01, "Нет записей выбранного типа.")
         focus_contains(u.M01)
+        original = resumed_record()
         pid = adb("shell", "pidof", u.M01)
         adb("shell", "cmd", "statusbar", "expand-notifications")
         focus_contains("NotificationShade")
+        resumed_record(original)
         print("CHECK notification shade has Android window focus", flush=True)
         second = zone.change_zone("Pacific/Kiritimati")
         if second <= first:
             raise AssertionError("Fixture did not cross a local date")
         adb("shell", "cmd", "statusbar", "collapse")
         focus_contains(u.M01)
+        resumed_record(original)
         u.node(u.M01, "Журнал · " + str(second))
         u.node(u.M01, "Нет записей выбранного типа.")
         selected = u.node(u.M01, "Только инъекции")
