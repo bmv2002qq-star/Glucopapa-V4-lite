@@ -41,6 +41,17 @@ public final class SyntheticHistoryAdmission {
         return map;
     }
 
+    static boolean validForReport(Pinned pinned,Instant now){
+        return pinned!=null && now!=null && valid(pinned.cut()) && exactHeads(pinned.heads())!=null
+            && !now.isBefore(pinned.cut().stamp().asOf()) && now.isBefore(pinned.cut().validUntil());
+    }
+    static boolean sameInventory(Pinned previous,Pinned current){
+        if(previous==null || current==null || !valid(previous.cut()) || !valid(current.cut())
+            || previous.complete()!=current.complete() || !previous.cut().equals(current.cut()))return false;
+        var prior=exactHeads(previous.heads());
+        return prior!=null && prior.equals(exactHeads(current.heads()));
+    }
+
     /** The pinned inventory is supplied by the host fixture, never by the offered packet. */
     public static Admitted admit(Pinned pinned,Offered offered,Instant now){
         if(pinned==null || offered==null || now==null || !valid(pinned.cut()) || !valid(offered.cut()))

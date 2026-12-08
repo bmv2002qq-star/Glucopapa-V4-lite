@@ -24,7 +24,42 @@ public final class SyntheticIobContractTest {
         if(!actual.equals(new Availability(status,reason)) || actual.status()==Status.MODEL_ESTIMATE)
             throw new AssertionError("Expected "+status+" / "+reason+", got "+actual);
     }
+    private static void reportState(Report report,ModelPin model,Pinned current,Instant now,Status status,Reason reason){
+        var actual=read(report,model,current,now);
+        if(!actual.equals(new Availability(status,reason)))
+            throw new AssertionError("Report status: expected "+status+" / "+reason+", got "+actual);
+    }
+    private static void reportVersions(){
+        var report=capture(PIN,PINNED,FULL,AT.plusSeconds(1));
+        if(report==null || !"m05-availability-v1".equals(report.version()))
+            throw new AssertionError("Missing versioned report");
+        reportState(report,PIN,PINNED,AT.plusSeconds(2),Status.UNKNOWN,Reason.NO_APPROVED_MODEL);
+        reportState(report,PIN,PINNED,AT,Status.STALE,Reason.STALE_HISTORY);
+        reportState(report,PIN,PINNED,END,Status.STALE,Reason.STALE_HISTORY);
+        reportState(report,new ModelPin(MOD,"next"),PINNED,AT.plusSeconds(2),Status.INVALID,Reason.SNAPSHOT_MISMATCH);
+        for(var s:List.of(
+            new Stamp(Scope.SYNTHETIC,S.profile(),S.epoch()+1,S.revision(),S.settingsRevision(),S.from(),S.asOf()),
+            new Stamp(Scope.SYNTHETIC,S.profile(),S.epoch(),S.revision()+1,S.settingsRevision(),S.from(),S.asOf()),
+            new Stamp(Scope.SYNTHETIC,S.profile(),S.epoch(),S.revision(),S.settingsRevision()+1,S.from(),S.asOf()))){
+            reportState(report,PIN,new Pinned(new Cut(s,DIGEST,MOD,PARAMS,END),true,List.of(RAPID)),
+                AT.plusSeconds(2),Status.INVALID,Reason.SNAPSHOT_MISMATCH);
+        }
+        var corrected=new Head(RAPID.id(),RAPID.version()+1,7,RAPID.occurred(),RAPID.confirmed(),Kind.RAPID,
+                State.VOIDED,null,null,null);
+        reportState(report,PIN,new Pinned(CUT,true,List.of(corrected)),AT.plusSeconds(2),Status.INVALID,Reason.SNAPSHOT_MISMATCH);
+        reportState(report,PIN,new Pinned(CUT,false,List.of(RAPID)),AT.plusSeconds(2),Status.INVALID,Reason.SNAPSHOT_MISMATCH);
+        reportState(report,PIN,new Pinned(new Cut(S,"b".repeat(64),MOD,PARAMS,END),true,List.of(RAPID)),
+            AT.plusSeconds(2),Status.INVALID,Reason.SNAPSHOT_MISMATCH);
+        if(capture(PIN,PINNED,FULL,END)!=null || capture(PIN,PINNED,new Offered(CUT,true,List.of()),AT)!=null)
+            throw new AssertionError("Invalid or expired input issued a report");
+        var partial=capture(PIN,PINNED,new Offered(CUT,false,List.of(RAPID)),AT);
+        reportState(partial,PIN,PINNED,AT,Status.UNKNOWN,Reason.INCOMPLETE_HISTORY);
+        reportState(partial,PIN,new Pinned(CUT,true,List.of()),AT,Status.INVALID,Reason.SNAPSHOT_MISMATCH);
+        System.out.println("PASS M05 versioned nonnumeric report refuses changed and expired snapshots");
+    }
+
     public static void main(String[] args){
+        reportVersions();
         assertState(PIN,PINNED,FULL,AT,Status.UNKNOWN,Reason.NO_APPROVED_MODEL);
         assertState(PIN,new Pinned(CUT,true,List.of()),new Offered(CUT,true,List.of()),AT,Status.UNKNOWN,Reason.NO_APPROVED_MODEL);
         assertState(PIN,PINNED,new Offered(CUT,false,List.of(RAPID)),AT,Status.UNKNOWN,Reason.INCOMPLETE_HISTORY);

@@ -10,6 +10,37 @@ public final class SyntheticIobContract {
     public record ModelPin(String version,String parameters){}
     public enum Reason { NO_APPROVED_MODEL, INCOMPLETE_HISTORY, UNKNOWN_INPUT, SNAPSHOT_MISMATCH, STALE_HISTORY, INVALID_INPUT }
     public record Availability(ResultStamp.Status status,Reason reason){}
+    public static final String REPORT_VERSION="m05-availability-v1";
+    /** An in-process synthetic status, not an authority token or numeric IOB. */
+    public static final class Report {
+        private final String version=REPORT_VERSION;
+        private final ModelPin model;
+        private final SyntheticHistoryAdmission.Pinned snapshot;
+        private final Instant observed;
+        private final Availability status;
+        private Report(ModelPin model,SyntheticHistoryAdmission.Pinned snapshot,Instant observed,Availability status){
+            this.model=model;this.snapshot=snapshot;this.observed=observed;this.status=status;
+        }
+        public String version(){return version;}
+    }
+    public static Report capture(ModelPin expected,SyntheticHistoryAdmission.Pinned snapshot,
+                                 SyntheticHistoryAdmission.Offered offered,Instant now){
+        var result=assess(expected,snapshot,offered,now);
+        // An invalid, mismatched or expired packet cannot issue a reusable report.
+        if(result.status()!=ResultStamp.Status.UNKNOWN || !SyntheticHistoryAdmission.validForReport(snapshot,now))
+            return null;
+        return new Report(expected,snapshot,now,result);
+    }
+    /** Current inventory and model are independently pinned by the test harness. */
+    public static Availability read(Report report,ModelPin current,SyntheticHistoryAdmission.Pinned snapshot,Instant now){
+        if(report==null || !REPORT_VERSION.equals(report.version) || now==null || current==null || snapshot==null)
+            return new Availability(ResultStamp.Status.INVALID,Reason.INVALID_INPUT);
+        if(!current.equals(report.model) || !SyntheticHistoryAdmission.sameInventory(report.snapshot,snapshot))
+            return new Availability(ResultStamp.Status.INVALID,Reason.SNAPSHOT_MISMATCH);
+        if(now.isBefore(report.observed) || !now.isBefore(snapshot.cut().validUntil()))
+            return new Availability(ResultStamp.Status.STALE,Reason.STALE_HISTORY);
+        return report.status;
+    }
     private static boolean tag(String s){return s!=null && s.matches("[A-Za-z0-9._-]{1,80}");}
 
     /** A pin is supplied independently of the offered history. A valid pin describes identity, not approval. */
