@@ -1,3 +1,5 @@
+package org.glukopapa.v4.lite.research.calc;
+
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -5,11 +7,10 @@ import org.glukopapa.v4.lite.contract.ResultStamp;
 import org.glukopapa.v4.lite.research.cob.SyntheticSnapshotResidual;
 import org.glukopapa.v4.lite.research.cob.SyntheticCobContract;
 import org.glukopapa.v4.lite.research.cob.SyntheticParameterBinding;
-import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 import static org.glukopapa.v4.lite.research.calc.SyntheticInputGate.*;
 
 /** Unitless fixture M04 -> M06 metadata only; no value, therapy, or Android access. */
-final class SyntheticCobInput {
+public final class SyntheticCobInput {
     private SyntheticCobInput() {}
     record Pin(Snapshot snapshot, SyntheticSnapshotResidual.Expected expected, String evidence) {}
 
@@ -34,10 +35,10 @@ final class SyntheticCobInput {
         return Optional.of(unitless(new Input(Role.COB, s, shape, State.READY, pin.evidence(), c.validUntil(), metadata)));
     }
 
-    record BoundPin(Snapshot snapshot,SyntheticCobContract.Reference reference,
+    public record BoundPin(Snapshot snapshot,SyntheticCobContract.Reference reference,
                     SyntheticParameterBinding.Coverage coverage,String evidence) {}
 
-    static Optional<SyntheticCalcContract.TaggedInput> prepareBound(BoundPin pin,
+    public static Optional<SyntheticCalcContract.TaggedInput> prepareBound(BoundPin pin,
                    SyntheticCobContract.Submission offered,Instant now){
         if(pin==null||pin.reference()==null||pin.reference().snapshot()==null
             ||pin.evidence()==null||!pin.evidence().matches("[A-Za-z0-9._-]{1,80}"))return Optional.empty();

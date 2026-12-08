@@ -1,6 +1,12 @@
 package org.glukopapa.v4.lite.research.m06;
 
 import java.time.Instant;
+import java.util.Optional;
+import org.glukopapa.v4.lite.research.calc.SyntheticCobInput;
+import org.glukopapa.v4.lite.research.cob.SyntheticResidual;
+import org.glukopapa.v4.lite.research.cob.SyntheticSnapshotResidual;
+import org.glukopapa.v4.lite.research.cob.SyntheticCobContract;
+import org.glukopapa.v4.lite.research.cob.SyntheticParameterBinding;
 import org.glukopapa.v4.lite.research.calc.SyntheticIobAvailability;
 import org.glukopapa.v4.lite.research.iob.SyntheticHistory;
 import org.glukopapa.v4.lite.research.iob.SyntheticHistoryAdmission;
@@ -19,7 +25,7 @@ import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 
 final class FixedCalcScenarios {
     private FixedCalcScenarios(){}
-    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN, CGM_SAMPLE_STALE, IOB_HISTORY_ONLY, IOB_HISTORY_INCOMPLETE }
+    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN, CGM_SAMPLE_STALE, IOB_HISTORY_ONLY, IOB_HISTORY_INCOMPLETE, COB_UNITLESS, COB_NO_COVERAGE }
     private static final Instant CUT=Instant.parse("2000-01-01T00:00:00Z"),END=CUT.plusSeconds(10);
     private static final Snapshot STAMP=new Snapshot(Scope.FIXTURE,"qa-m06-android",1,4,2,"c".repeat(64),CUT);
     private static final List<Pin> PINS=List.of(new Pin(Role.MEAL,"fixture-meal",null,Shape.PREPARED),
@@ -35,7 +41,7 @@ final class FixedCalcScenarios {
             case SETTINGS->Unit.SETTINGS_VERSION;
         };
     }
-    static final String RESULT_VERSION="M06-INPUT-v4";
+    static final String RESULT_VERSION="M06-INPUT-v5";
     record Report(String version,String scenarioId,long inputRevision,long settingsRevision,Outcome outcome,SyntheticIobAvailability.Reason iobReason){}
     static Report run(Scenario scenario){
         var iob=switch(scenario){
@@ -79,6 +85,21 @@ final class FixedCalcScenarios {
         return SyntheticIobAvailability.inspectPinned(snapshot,pinned,
             new SyntheticHistoryAdmission.Offered(cut,complete,List.of(actual)),CUT);
     }
+    private static Optional<TaggedInput> inspectCob(Snapshot s,String evidence,boolean complete){
+        var cut=new SyntheticSnapshotResidual.Cut(s.fixtureId(),s.inputDigest(),s.revision(),s.epoch(),
+            s.settingsRevision(),CUT,END,10,14);
+        var params=new SyntheticCobContract.ParameterPin("fixture-cob-control","fixture-v1",SyntheticResidual.Shape.RANGE);
+        var row=new SyntheticSnapshotResidual.Row("meal","row",1,13,BigDecimal.TEN,params.parameterVersion());
+        var curve=new SyntheticResidual.Curve(params.modelVersion(),params.shape(),
+            List.of(new SyntheticResidual.Band(250000,750000),new SyntheticResidual.Band(0,0)));
+        var expected=new SyntheticSnapshotResidual.Expected(cut,curve,List.of(row),true);
+        var reference=new SyntheticCobContract.Reference(params,expected);
+        var coverage=new SyntheticParameterBinding.Coverage(cut,complete,
+            List.of(new SyntheticParameterBinding.Segment(10,14,params.parameterVersion())));
+        var pin=new SyntheticCobInput.BoundPin(s,reference,coverage,evidence);
+        return SyntheticCobInput.prepareBound(pin,new SyntheticCobContract.Submission(params,
+            new SyntheticSnapshotResidual.Submitted(cut,List.of(row))),CUT);
+    }
     private static Outcome run(Scenario scenario,Role missing,SyntheticIobAvailability.Reason history){
         // Nothing comes from Android, intents, user preferences, or another module.
         var expectedStamp=scenario==Scenario.MEAL_CARBS_UNKNOWN
@@ -111,6 +132,10 @@ final class FixedCalcScenarios {
                 var offered=new SyntheticMealInput.Offered(stamp,plan);
                 SyntheticMealInput.prepare(pinned,offered)
                     .ifPresent(prepared->input.add(new TaggedInput(prepared,unit)));
+                continue;
+            }
+            if(role==Role.COB&&(scenario==Scenario.COB_UNITLESS||scenario==Scenario.COB_NO_COVERAGE)){
+                inspectCob(expectedStamp,pin.evidence(),scenario==Scenario.COB_UNITLESS).ifPresent(input::add);
                 continue;
             }
             var kind=role==Role.COB?ResultStamp.Model.COB:role==Role.IOB?ResultStamp.Model.IOB:null;

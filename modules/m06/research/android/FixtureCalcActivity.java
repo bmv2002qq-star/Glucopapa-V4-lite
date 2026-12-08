@@ -48,6 +48,8 @@ public final class FixtureCalcActivity extends Activity {
         add(body,"Устаревшее показание CGM",Scenario.CGM_SAMPLE_STALE);
         add(body,"Полная история без модели IOB",Scenario.IOB_HISTORY_ONLY);
         add(body,"Неполная история инъекций",Scenario.IOB_HISTORY_INCOMPLETE);
+        add(body,"Условный диапазон COB",Scenario.COB_UNITLESS);
+        add(body,"Неполная история для COB",Scenario.COB_NO_COVERAGE);
         var scroll=new ScrollView(this);scroll.addView(body);setContentView(scroll);body.requestApplyInsets();
     }
     private TextView text(LinearLayout parent,String caption){
@@ -73,6 +75,7 @@ public final class FixtureCalcActivity extends Activity {
             case NO_ENGINE -> "Испытательное ядро не подключено. Числа нет.";
             case MISSING -> switch(report.scenarioId()){
                 case "MEAL_CARBS_UNKNOWN" -> "Углеводы одной порции неизвестны. Частичная сумма не считается итогом.";
+                case "COB_NO_COVERAGE" -> "История еды неполная. COB недоступен.";
                 case "CGM_SAMPLE_STALE" -> "Показание CGM слишком старое для этого испытания.";
                 default -> report.iobReason()==null ? "Не хватает входа. Нулём не заменяется." : switch(report.iobReason()){
                     case MODEL_UNAVAILABLE -> "История полная, но модели IOB нет. Нулём не заменяется.";
@@ -80,7 +83,9 @@ public final class FixtureCalcActivity extends Activity {
                     default -> "История инъекций не прошла проверку. IOB недоступен.";
                 };
             };
-            case UNIT -> "Единицы не совпадают. Пересчёт не выполнялся.";
+            case UNIT -> report.scenarioId().equals("COB_UNITLESS")
+                ? "Условный диапазон COB не принимается за граммы углеводов."
+                : "Единицы не совпадают. Пересчёт не выполнялся.";
             case SNAPSHOT -> "Входы относятся к разным снимкам.";
             case EXPIRED -> "Срок синтетического сценария истёк.";
             case DUPLICATE -> "Роль входа повторяется.";

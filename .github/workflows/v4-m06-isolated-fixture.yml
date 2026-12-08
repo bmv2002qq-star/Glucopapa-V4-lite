@@ -7,6 +7,10 @@ on:
       - 'modules/m06/research/java/SyntheticMeal*.java'
       - 'modules/m06/research/java/SyntheticCgmInput.java'
       - 'modules/m06/research/java/SyntheticIobAvailability.java'
+      - 'modules/m06/research/java/SyntheticCobInput.java'
+      - 'modules/m04/research/java/**'
+      - 'tests/m06-research/run-cob-input.sh'
+      - 'tests/m06-research/SyntheticCobInputTest.java'
       - 'modules/m05/research/java/SyntheticHistory*.java'
       - 'modules/m05/research/java/SyntheticIobContract.java'
       - 'core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/CgmIntake.java'
@@ -41,6 +45,8 @@ jobs:
             modules/m06/research/java/{SyntheticInputGate,SyntheticCalcContract,SyntheticCgmInput}.java \
             tests/m06-research/SyntheticCgmInputTest.java
           java -cp /tmp/m06-cgm-classes org.glukopapa.v4.lite.research.calc.SyntheticCgmInputTest
+      - name: Verify COB fixture keeps units and coverage
+        run: bash tests/m06-research/run-cob-input.sh
       - name: Install Android build tools
         shell: bash
         run: |

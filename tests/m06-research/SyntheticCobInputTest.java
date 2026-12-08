@@ -1,3 +1,5 @@
+package org.glukopapa.v4.lite.research.calc;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -6,7 +8,6 @@ import org.glukopapa.v4.lite.research.cob.SyntheticResidual;
 import org.glukopapa.v4.lite.research.cob.SyntheticSnapshotResidual;
 import org.glukopapa.v4.lite.research.cob.SyntheticCobContract;
 import org.glukopapa.v4.lite.research.cob.SyntheticParameterBinding;
-import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 import static org.glukopapa.v4.lite.research.calc.SyntheticInputGate.*;
 
 final class SyntheticCobInputTest {
