@@ -14,7 +14,7 @@ final class SyntheticCobInput {
     record Pin(Snapshot snapshot, SyntheticSnapshotResidual.Expected expected, String evidence) {}
 
     /** Pin is from the independent host fixture, never derived from offered. */
-    static Optional<Input> prepare(Pin pin, SyntheticSnapshotResidual.Submitted offered, Instant now) {
+    static Optional<SyntheticCalcContract.TaggedInput> prepare(Pin pin, SyntheticSnapshotResidual.Submitted offered, Instant now) {
         if (pin == null || pin.snapshot() == null || pin.expected() == null || pin.expected().cut() == null
                 || pin.evidence() == null || !pin.evidence().matches("[A-Za-z0-9._-]{1,80}")) return Optional.empty();
         var s = pin.snapshot();
@@ -31,7 +31,7 @@ final class SyntheticCobInput {
         var metadata = new ResultStamp.Metadata(ResultStamp.Model.COB, ResultStamp.Scope.TEST,
                 ResultStamp.Status.MODEL_ESTIMATE, s.fixtureId(), outcome.curveVersion(), s.inputDigest(),
                 s.revision(), s.epoch(), s.settingsRevision(), c.asOf().toString(), c.validUntil().toString(), pin.evidence());
-        return Optional.of(new Input(Role.COB, s, shape, State.READY, pin.evidence(), c.validUntil(), metadata));
+        return Optional.of(unitless(new Input(Role.COB, s, shape, State.READY, pin.evidence(), c.validUntil(), metadata)));
     }
 
     record BoundPin(Snapshot snapshot,SyntheticCobContract.Reference reference,
@@ -57,9 +57,10 @@ final class SyntheticCobInput {
             ResultStamp.Status.MODEL_ESTIMATE,s.fixtureId(),result.modelVersion(),s.inputDigest(),
             s.revision(),s.epoch(),s.settingsRevision(),cut.asOf().toString(),cut.validUntil().toString(),pin.evidence());
         // Only metadata crosses; a unitless exercise cannot impersonate grams at the typed M06 boundary.
-        return Optional.of(new SyntheticCalcContract.TaggedInput(
-            new Input(Role.COB,s,shape,State.READY,pin.evidence(),cut.validUntil(),metadata),
-            SyntheticCalcContract.Unit.FIXTURE_UNITLESS));
+        return Optional.of(unitless(new Input(Role.COB,s,shape,State.READY,pin.evidence(),cut.validUntil(),metadata)));
+    }
+    private static SyntheticCalcContract.TaggedInput unitless(Input input){
+        return new SyntheticCalcContract.TaggedInput(input,SyntheticCalcContract.Unit.FIXTURE_UNITLESS);
     }
 
     private static boolean sameSnapshot(Snapshot s,SyntheticSnapshotResidual.Cut c){

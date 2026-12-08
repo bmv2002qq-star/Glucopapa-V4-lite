@@ -35,7 +35,8 @@ final class SyntheticCobInputTest {
                                      boolean complete, String evidence) {
         return new SyntheticCobInput.Pin(snap,fixture(shape,rows,complete),evidence);
     }
-    static Decision gate(Input cob, Shape expected) {
+    static Decision metadataGate(SyntheticCalcContract.TaggedInput cob, Shape expected) {
+        // Internal metadata check alone is not the typed M06 admission path.
         // Generic TEST compatibility token, not an M05 output or evidence of IOB implementation.
         var unrelatedIob = new ResultStamp.Metadata(ResultStamp.Model.IOB,ResultStamp.Scope.TEST,ResultStamp.Status.MODEL_ESTIMATE,
                 S.fixtureId(),"fixture-iob",D,S.revision(),S.epoch(),S.settingsRevision(),T.toString(),END.toString(),"iob");
@@ -44,7 +45,7 @@ final class SyntheticCobInputTest {
                 new Pin(Role.IOB,"iob","fixture-iob",Shape.POINT));
         return check(new Expected(S,T,END, pins),List.of(new Input(Role.MEAL,S,Shape.PREPARED,State.READY,"meal",END,null),
                 new Input(Role.CGM,S,Shape.PREPARED,State.READY,"sensor",END,null),
-                new Input(Role.SETTINGS,S,Shape.PREPARED,State.READY,"settings",END,null),cob,
+                new Input(Role.SETTINGS,S,Shape.PREPARED,State.READY,"settings",END,null),cob.input(),
                 new Input(Role.IOB,S,Shape.POINT,State.READY,"iob",END,unrelatedIob)));
     }
     static void want(boolean truth,String label) {
@@ -69,6 +70,11 @@ final class SyntheticCobInputTest {
         want(SyntheticCobInput.prepareBound(new SyntheticCobInput.BoundPin(S,reference,
             new SyntheticParameterBinding.Coverage(CUT,false,legs),"cob"),submitted,T).isEmpty(),"no coverage means no input");
         want(SyntheticCobInput.prepareBound(pin,submitted,END).isEmpty(),"expired bound input not forwarded");
+        var unknown=new SyntheticSnapshotResidual.Row(row.factId(),row.rowId(),row.recordVersion(),
+            row.tick(),null,row.parameterVersion());
+        var unknownRef=new SyntheticCobContract.Reference(provenance,fixture(SyntheticResidual.Shape.RANGE,List.of(unknown),true));
+        want(SyntheticCobInput.prepareBound(new SyntheticCobInput.BoundPin(S,unknownRef,coverage,"cob"),
+            new SyntheticCobContract.Submission(provenance,offer(unknown)),T).isEmpty(),"unknown row cannot produce a tagged input");
         var expected=new Expected(S,T,END,List.of());
         var tags=List.of(
             new SyntheticCalcContract.TaggedInput(new Input(Role.MEAL,S,Shape.PREPARED,State.READY,"meal",END,null),
@@ -89,12 +95,18 @@ final class SyntheticCobInputTest {
         var pointPin = pin(S,SyntheticResidual.Shape.POINT,List.of(ROW),true,"cob");
         var range = SyntheticCobInput.prepare(rangePin,offer(ROW),T).orElseThrow();
         var point = SyntheticCobInput.prepare(pointPin,offer(ROW),T).orElseThrow();
-        want(range.shape()==Shape.RANGE && range.model().scope()==ResultStamp.Scope.TEST
-                && gate(range,Shape.RANGE)==Decision.READY_FOR_FIXTURE,"verified RANGE");
-        want(point.shape()==Shape.POINT && gate(point,Shape.POINT)==Decision.READY_FOR_FIXTURE,"verified POINT");
-        want(gate(range,Shape.POINT)==Decision.REFUSE_SHAPE && gate(point,Shape.RANGE)==Decision.REFUSE_SHAPE,"no shape coercion");
+        want(range.input().shape()==Shape.RANGE && range.input().model().scope()==ResultStamp.Scope.TEST
+                && metadataGate(range,Shape.RANGE)==Decision.READY_FOR_FIXTURE,"verified RANGE");
+        want(point.input().shape()==Shape.POINT && metadataGate(point,Shape.POINT)==Decision.READY_FOR_FIXTURE,"verified POINT");
+        want(metadataGate(range,Shape.POINT)==Decision.REFUSE_SHAPE && metadataGate(point,Shape.RANGE)==Decision.REFUSE_SHAPE,"no shape coercion");
+        var onlyCob=new Expected(S,T,END,List.of());
+        for(var produced:List.of(point,range)){
+            want(produced.unit()==SyntheticCalcContract.Unit.FIXTURE_UNITLESS
+                    && SyntheticCalcContract.assess(onlyCob,List.of(produced)).reason()==SyntheticCalcContract.Reason.UNIT,
+                    "legacy input retains the unit tag and cannot enter the typed gate as grams");
+        }
         var empty = pin(S,SyntheticResidual.Shape.RANGE,List.of(),true,"cob");
-        want(SyntheticCobInput.prepare(empty,offer(),T).orElseThrow().shape()==Shape.RANGE,"known zero preserves declared RANGE");
+        want(SyntheticCobInput.prepare(empty,offer(),T).orElseThrow().input().shape()==Shape.RANGE,"known zero preserves declared RANGE");
         var missing = row(null);
         want(SyntheticCobInput.prepare(pin(S,SyntheticResidual.Shape.RANGE,List.of(missing),true,"cob"),offer(missing),T).isEmpty(),"UNKNOWN is not a ready value");
         want(SyntheticCobInput.prepare(pin(S,SyntheticResidual.Shape.RANGE,List.of(),false,"cob"),offer(),T).isEmpty(),"incomplete is not known zero");
@@ -107,7 +119,7 @@ final class SyntheticCobInputTest {
         want(SyntheticCobInput.prepare(pin(work,SyntheticResidual.Shape.RANGE,List.of(ROW),true,"cob"),offer(ROW),T).isEmpty(),"WORK denied");
         want(SyntheticCobInput.prepare(rangePin,offer(ROW),END).isEmpty(),"expiry is exclusive");
         var alternate = SyntheticCobInput.prepare(pin(S,SyntheticResidual.Shape.RANGE,List.of(ROW),true,"alternate"),offer(ROW),T).orElseThrow();
-        want(gate(alternate,Shape.RANGE)==Decision.REFUSE_EVIDENCE,"M06 retains separate evidence pin");
+        want(metadataGate(alternate,Shape.RANGE)==Decision.REFUSE_EVIDENCE,"M06 retains separate evidence pin");
         boundTimeline();
         System.out.println("PASS "+checked+" synthetic COB producer-to-gate cases (no values exported)");
     }
