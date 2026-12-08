@@ -147,6 +147,7 @@ final class WorkLedgerMode {
     static WorkingJournalReader reader(CoreFactLedger ledger,java.util.function.Supplier<String> owner) {
         return new WorkingJournalReader(ledger,new WorkingCorrectionJournalProjection(owner));
     }
+    static void openExport(android.app.Activity activity){}
     static void openFiles(android.app.Activity activity) {
         activity.startActivity(new android.content.Intent(activity,WorkCoreV2FilesActivity.class));
     }
@@ -168,8 +169,10 @@ JAVA
   elif [[ "$ledger_functional" == true ]]; then
     core_manifest="$t/FunctionalLedgerManifest.xml"
     sed -e '/android:name="org\.glukopapa\.v4\.lite\.working\.Work\(BackupActivity\|ModuleInspectionActivity\|ModuleInstallResult\)"/d' \
+      -e '/<queries>/a\        <provider android:authorities="com.android.externalstorage.documents;com.android.providers.downloads.documents"/>' \
       -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.functionalLedgerV2" android:value="true"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkCoreV2DetailsActivity" android:exported="false"/>' \
+      -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkFunctionalExportActivity" android:exported="false"/>' \
       core/working/AndroidManifest.xml > "$core_manifest"
     core_assets="$t/functional-v2-assets"
     mkdir "$core_assets"
@@ -177,6 +180,8 @@ JAVA
     trial_sources=(core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java
       core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrection{Migration,Preview,Writer,Projection,JournalProjection}.java
       core/working/correction/org/glukopapa/v4/lite/working/WorkingV2DetailActivity.java
+      core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrectionArchive.java
+      core/working/functional/org/glukopapa/v4/lite/working/WorkFunctionalExportActivity.java
       "$t/WorkCoreV2DetailsActivity.java")
     cat > "$t/WorkCoreV2DetailsActivity.java" <<'JAVA'
 package org.glukopapa.v4.lite.working;
@@ -210,6 +215,12 @@ final class WorkLedgerMode {
         });
     }
     static void openFiles(android.app.Activity a){}
+    static void openExport(android.app.Activity a){
+        if(canStart(a) && new WorkingOwnerState(a).ready()){
+            try{a.startActivity(new android.content.Intent(a,WorkFunctionalExportActivity.class));}
+            catch(android.content.ActivityNotFoundException|SecurityException unavailable){/* stays on owner screen */}
+        }
+    }
     static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){
         try{
             if(!canStart(c))return false;
@@ -231,7 +242,7 @@ final class WorkLedgerMode {
 }
 JAVA
   else
-    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static final boolean FILES=false; static boolean functional(){return false;} static boolean canStart(android.content.Context c){return true;} static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openCorrections(android.app.Activity a){} static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){return false;} }' > "$t/WorkLedgerMode.java"
+    printf '%s\n' 'package org.glukopapa.v4.lite.working; final class WorkLedgerMode { static final boolean V2=false; static final boolean FILES=false; static boolean functional(){return false;} static boolean canStart(android.content.Context c){return true;} static WorkingJournalReader reader(CoreFactLedger ledger, java.util.function.Supplier<String> owner){return new WorkingJournalReader(ledger);} static void attach(android.content.Context c){} static void openFiles(android.app.Activity a){} static void openExport(android.app.Activity a){} static void openCorrections(android.app.Activity a){} static boolean canCorrect(android.content.Context c,CoreFactLedger db,String id,CoreFactLedger.Head head,long sequence){return false;} static boolean openExactCorrection(android.app.Activity a,String id,CoreFactLedger.Head head,long sequence){return false;} }' > "$t/WorkLedgerMode.java"
   fi
   if [[ "$bound_v1_probe" == true ]]; then
     core_manifest="$t/BoundV1ProbeManifest.xml"

@@ -10,7 +10,6 @@ public final class WorkCoreApplication extends Application {
     }
     @Override public void onCreate() {
         super.onCreate();
-        if(WorkLedgerMode.functional())return;
         synchronized(WorkingBackupStage.LOCK) {
             try { WorkingBackupStage.discardAbandoned(getCacheDir().toPath().resolve("core-backup-stage")); }
             catch(java.io.IOException | RuntimeException e) {
