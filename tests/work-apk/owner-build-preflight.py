@@ -53,7 +53,7 @@ def main():
         assert len(asked)==4 and got["V4_CORE_PASS"]=="fixture-secret"
         assert got["V4_M03_KEYSTORE"]==str(folder/"m03.p12")
         assert b.xdrip_bindings(None,folder)=={}
-        source=folder/"approved.apk";source.touch()
+        source=folder/"approved.apk";source.write_bytes(b"synthetic APK fixture; verifier stubbed")
         assert b.xdrip_bindings(source,folder,lambda p,d,sdk:(5,"c"*64,"release-v1"))=={
             "WORK_XDRIP_SIGNER_SHA256":"c"*64,"WORK_XDRIP_VERSION_CODE":"5","WORK_XDRIP_VERSION_NAME":"release-v1",
             "WORK_XDRIP_APK_SHA256":hashlib.sha256(source.read_bytes()).hexdigest()}
