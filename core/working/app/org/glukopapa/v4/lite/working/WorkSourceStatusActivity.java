@@ -362,7 +362,7 @@ public final class WorkSourceStatusActivity extends Activity {
                 String status;
                 Instant measuredAt=null;
                 java.math.BigDecimal originalMgDl=null;
-                Instant alternateTime=null;
+                LegacySeen fallback=null;
                 try{
                     var batch=XdripHttpReader.readLatestV2("local-owner",Clock.systemUTC(),new CgmIntake(Duration.ZERO));
                     if(batch.readings().isEmpty()){
@@ -395,23 +395,22 @@ public final class WorkSourceStatusActivity extends Activity {
                             WorkXdripPin.APK_SHA,Clock.systemUTC(),SOURCE_MAX_AGE,new CgmIntake(Duration.ZERO));
                         status+="\nЗапасной ContentProvider: "+message(fb.status().state());
                         if(fb.displayMgDl()!=null){
-                            alternateTime=fb.status().measuredAt();
-                            status+="\n"+WorkWebHistoryPlot.display(fb.displayMgDl(),displayMmol)+" · "+timestamp.format(alternateTime)+zoneLabel
+                            fallback=new LegacySeen(fb.status().measuredAt(),fb.displayMgDl());
+                            status+="\n"+WorkWebHistoryPlot.display(fallback.mgDl(),displayMmol)+" · "+timestamp.format(fallback.measured())+zoneLabel
                                 +"\nТолько просмотр, без записи или расчёта доз.";
                         }
                     }catch(RuntimeException denied){status+="\nЗапасной ContentProvider недоступен.";}
                 }
                 String shown=status;
-                Instant measured=measuredAt;
-                var incoming=measured==null?null:new LegacySeen(measured,originalMgDl);
-                var alternate=alternateTime;
+                var incoming=measuredAt==null?fallback:new LegacySeen(measuredAt,originalMgDl);
+                var maxAge=fallback==null?Duration.ofMinutes(15):SOURCE_MAX_AGE;
                 main.post(()->{
                     if(current!=sign || !visible || isFinishing() || isDestroyed())return;
                     finish(sign);
                     if(!hasWindowFocus() || auto&&!legacyPolling || !new WorkingOwnerState(this).ready())return;
                     if(auto && incoming!=null){
-                        // The V2 live route keyed observation identity by time, not by receipt time.
-                        // This is only a screen-session watermark, not a journal write.
+                        // Both transports feed one live view: switching routes cannot turn an older
+                        // sample into the current one. This watermark never leaves the screen session.
                         if(lastLegacy!=null){
                             int order=incoming.measured().compareTo(lastLegacy.measured());
                             if(order<0 || order==0&&incoming.mgDl().compareTo(lastLegacy.mgDl())!=0){
@@ -420,13 +419,9 @@ public final class WorkSourceStatusActivity extends Activity {
                                 return;
                             }
                         }
+                        long ttl=WorkSourcePreviewAge.remainingMillis(incoming.measured(),Instant.now(),maxAge,RECENT_STATUS_MS);
+                        if(ttl<=0){result.setText(EXPIRED);return;}
                         lastLegacy=incoming;
-                        long ttl=WorkSourcePreviewAge.remainingMillis(measured,Instant.now(),Duration.ofMinutes(15),RECENT_STATUS_MS);
-                        if(ttl<=0){result.setText(EXPIRED);return;}
-                        result.setText(shown);main.postDelayed(expireRecent,ttl);
-                    }else if(alternate!=null){
-                        long ttl=WorkSourcePreviewAge.remainingMillis(alternate,Instant.now(),SOURCE_MAX_AGE,RECENT_STATUS_MS);
-                        if(ttl<=0){result.setText(EXPIRED);return;}
                         result.setText(shown);main.postDelayed(expireRecent,ttl);
                     }else{
                         result.setText(shown);main.postDelayed(expireRecent,RECENT_STATUS_MS);

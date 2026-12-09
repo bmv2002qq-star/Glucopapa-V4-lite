@@ -430,18 +430,20 @@ def check_legacy_fallback(adb,unconfigured=False):
     import threading
     paths=[]
     mode={"stale":False}
+    original_web_time=int((time.time()-10)*1000)
+    mode["fresh_time"]=original_web_time
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self,*args): pass
         def do_GET(self):
             paths.append(self.path)
             if self.path!="/sgv.json?count=1":
                 self.send_error(404);return
-            time_ms=int((time.time()-(1800 if mode["stale"] else 10))*1000)
+            time_ms=int((time.time()-1800)*1000) if mode["stale"] else mode["fresh_time"]
             body=json.dumps([{"date":time_ms,"sgv":121}]).encode("ascii")
             self.send_response(200);self.send_header("Content-Length",str(len(body)))
             self.end_headers();self.wfile.write(body)
-    def wait_text(*needles):
-        deadline=time.monotonic()+12
+    def wait_text(*needles,timeout=12):
+        deadline=time.monotonic()+timeout
         while time.monotonic()<deadline:
             adb("shell","rm","-f",u.DUMP,check=False)
             adb("shell","uiautomator","dump",u.DUMP,check=False)
@@ -479,11 +481,17 @@ def check_legacy_fallback(adb,unconfigured=False):
                 return
             wait_text("Веб-служба вернула старую запись","Запасной ContentProvider: xDrip вернул недавнее показание",
                       "123.5 mg/dL","Только просмотр, без записи или расчёта доз.")
+            mode["stale"]=False
+            u.node(u.CORE,"Получена более ранняя запись. Текущий просмотр не обновлён.")
+            if "121 mg/dL" in adb("shell","cat",u.DUMP,check=False):
+                raise AssertionError("An older web reading replaced the more recent provider reading")
+            mode["fresh_time"]=int((time.time()-2)*1000)
+            wait_text("Веб-служба: 121 mg/dL","Источник не подтверждён",timeout=22)
             u.click(u.CORE,"Остановить просмотр V2")
             u.node(u.CORE,"Проверка ещё не выполнена.")
-            if p.traces()!=before+1 or paths!=["/sgv.json?count=1"]*2:
+            if p.traces()!=before+1 or paths!=["/sgv.json?count=1"]*4:
                 raise AssertionError("V2 source-selection count differs")
-            print("PASS V2 source order: fresh web suppresses fallback, stale web reads exactly one pinned APK provider and renders its original display value",flush=True)
+            print("PASS V2 source order and continuity: newer pinned fallback, older web rejected, then newer web accepted",flush=True)
         finally:
             adb("reverse","--remove","tcp:17580",check=False);server.shutdown();thread.join(timeout=5)
 
