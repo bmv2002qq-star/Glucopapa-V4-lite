@@ -97,7 +97,7 @@ public final class WorkSourceStatusActivity extends Activity {
     private record TimeView(long revision,boolean utc){}
     private static final Object VIEW_ZONE_LOCK=new Object();
     private static final TimeView DEFAULT_VIEW_ZONE=new TimeView(0,false);
-    private AtomicFile viewSettings;
+    private AtomicFile viewSettings,unitSettings;
     private TimeView timeView=DEFAULT_VIEW_ZONE;
 
     private TimeView loadTimeView(){
@@ -150,6 +150,30 @@ public final class WorkSourceStatusActivity extends Activity {
         }
     }
 
+    private boolean loadDisplayMmol(){
+        try(var input=unitSettings.openRead()){
+            // A display preference only. Corrupted or missing values retain the labelled mg/dL default.
+            return input.read()=='M' && input.read()==-1;
+        }catch(IOException unreadable){return false;}
+    }
+    private boolean saveDisplayMmol(boolean mmol){
+        FileOutputStream out=null;
+        try{
+            out=unitSettings.startWrite();out.write(mmol?'M':'G');out.getFD().sync();
+            unitSettings.finishWrite(out);out=null;
+            try(var input=unitSettings.openRead()){
+                return input.read()==(mmol?'M':'G') && input.read()==-1;
+            }
+        }catch(IOException|RuntimeException failure){
+            if(out!=null)unitSettings.failWrite(out);
+            return false;
+        }
+    }
+    private void showDisplayUnits(){
+        viewUnits.setText("Единицы просмотра: "+(displayMmol?"ммоль/л":"мг/дл"));
+        if(webPlot!=null)webPlot.displayMmol(displayMmol);
+    }
+
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -192,13 +216,17 @@ public final class WorkSourceStatusActivity extends Activity {
             legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
             legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
             legacyAuto.setOnClickListener(v->toggleLegacy());panel.addView(legacyAuto);
-            viewUnits=new Button(this);
-            viewUnits.setText("Единицы просмотра: мг/дл");
+            unitSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-view-units.v1"));
+            displayMmol=loadDisplayMmol();
+            viewUnits=new Button(this);showDisplayUnits();
             viewUnits.setOnClickListener(v->{
-                if(!visible||!hasWindowFocus()||legacyPolling||current!=null)return;
-                forgetResult();displayMmol=!displayMmol;
-                viewUnits.setText("Единицы просмотра: "+(displayMmol?"ммоль/л":"мг/дл"));
-                if(webPlot!=null)webPlot.displayMmol(displayMmol);
+                if(!visible||!hasWindowFocus()||legacyPolling||current!=null||!new WorkingOwnerState(this).ready())return;
+                var next=!displayMmol;
+                forgetResult();
+                if(!saveDisplayMmol(next)){
+                    result.setText("Не удалось подтвердить сохранение единиц просмотра.");return;
+                }
+                displayMmol=next;showDisplayUnits();
             });panel.addView(viewUnits);
             openWebPlot=new Button(this);openWebPlot.setText("График отдельной веб-истории");
             openWebPlot.setOnClickListener(v->renderWebPlot());panel.addView(openWebPlot);
@@ -215,6 +243,7 @@ public final class WorkSourceStatusActivity extends Activity {
         result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(result);
         if(openWebPlot!=null){
             webPlot=new WorkWebHistoryPlot(this);
+            webPlot.displayMmol(displayMmol);
             webPlot.setVisibility(android.view.View.GONE);
             panel.addView(webPlot,new LinearLayout.LayoutParams(-1,Math.round(155*getResources().getDisplayMetrics().density)));
         }
@@ -226,6 +255,7 @@ public final class WorkSourceStatusActivity extends Activity {
         if(!WorkLedgerMode.functional())return;
         visible=true;
         if(viewZone!=null){timeView=loadTimeView();showTimeView();}
+        if(viewUnits!=null){displayMmol=loadDisplayMmol();showDisplayUnits();}
         if((!WorkXdripPin.SHA.isEmpty() || versionOnly!=null) && !observingSource){
             var filter=new IntentFilter(Intent.ACTION_PACKAGE_CHANGED);
             filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
