@@ -38,10 +38,13 @@ final class WorkingCorrectionRestore {
         private final String profile;
         private final long start;
         private final Stamp current;
+        private final boolean emptyOnly;
         private final WorkingCorrectionArchive.Review saved;
         private byte[] exact;
-        private Review(WorkingCorrectionRestore origin,String profile,long start,Stamp current,WorkingCorrectionArchive.Review saved,byte[] exact){
+        private Review(WorkingCorrectionRestore origin,String profile,long start,Stamp current,WorkingCorrectionArchive.Review saved,
+                       byte[] exact,boolean emptyOnly){
             this.origin=origin;this.profile=profile;this.start=start;this.current=current;this.saved=saved;this.exact=exact;
+            this.emptyOnly=emptyOnly;
         }
         private void requireActive(WorkingCorrectionRestore claimant,long now)throws IOException {
             if(origin!=claimant || now<start || now-start>=120_000)throw new IOException("Closed or expired review");
@@ -64,13 +67,23 @@ final class WorkingCorrectionRestore {
     }
 
     Review prepare(byte[] packed,String profile,char[] phrase)throws IOException {
+        return prepare(packed,profile,phrase,false);
+    }
+
+    /** Trial only. This ticket cannot replace a journal or be reused after a prior restore. */
+    Review prepareEmpty(byte[] packed,String profile,char[] phrase)throws IOException {
+        return prepare(packed,profile,phrase,true);
+    }
+
+    private Review prepare(byte[] packed,String profile,char[] phrase,boolean emptyOnly)throws IOException {
         if(packed==null || packed.length>WorkingBackupEnvelope.MAX_PACKED || !owned(profile))throw new IOException("Unowned archive");
         var exact=packed.clone();boolean keep=false;
         try{
-            var stamp=stableStamp(profile);
+            var stamp=stableStamp(profile,emptyOnly);
             var saved=archive.review(db,exact,profile,phrase);
-            if(!owned(profile) || !stamp.equals(stableStamp(profile)))throw new IOException("Stale review");
-            keep=true;return new Review(this,profile,elapsed.getAsLong(),stamp,saved,exact);
+            if(emptyOnly&&saved.facts()==0)throw new IOException("No archived facts to recover");
+            if(!owned(profile) || !stamp.equals(stableStamp(profile,emptyOnly)))throw new IOException("Stale review");
+            keep=true;return new Review(this,profile,elapsed.getAsLong(),stamp,saved,exact,emptyOnly);
         }finally{if(!keep)Arrays.fill(exact,(byte)0);}
     }
 
@@ -80,7 +93,7 @@ final class WorkingCorrectionRestore {
         byte[] bytes=review.take(this,elapsed.getAsLong());
         try{
             synchronized(REPLACE_LOCK) {
-                if(!owned(review.profile)||!review.current.equals(stableStamp(review.profile)))throw new IOException("Stale review");
+                if(!owned(review.profile)||!review.current.equals(stableStamp(review.profile,review.emptyOnly)))throw new IOException("Stale review");
                 // Check password and source digest/schema before any side effect, again after persisting the original.
                 if(!review.saved.equals(archive.review(db,bytes,review.profile,phrase)))throw new IOException("Source changed");
                 long maximum=Math.max(review.current.epoch(),review.saved.epoch());
@@ -113,6 +126,7 @@ final class WorkingCorrectionRestore {
         db.beginTransaction();
         try{
             if(!owned(profile)||!review.current.equals(stamp(profile)))throw new IOException("Stale review");
+            checkEmpty(review.emptyOnly,review.current);
             var definitions=new ArrayList<String>();
             for(String gate:GATES){
                 try(var q=db.rawQuery("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?",new String[]{gate})){
@@ -121,7 +135,8 @@ final class WorkingCorrectionRestore {
                 }
                 db.execSQL("DROP TRIGGER "+gate);
             }
-            for(int i=TABLES.size()-1;i>=0;i--) {
+            // An empty-only restore does not execute DELETE, even against an empty table.
+            for(int i=review.emptyOnly?-1:TABLES.size()-1;i>=0;i--) {
                 int count=db.delete(TABLES.get(i).name(),"profile_id=?",new String[]{profile});
                 long expected=i==0?review.current.facts():review.current.corrections();
                 if(count!=expected)throw new IOException("Prior journal count changed");
@@ -164,11 +179,22 @@ final class WorkingCorrectionRestore {
         return count;
     }
     private boolean owned(String profile){return profile!=null&&profile.equals(owner.get());}
-    private Stamp stableStamp(String profile)throws IOException{
+    private void checkEmpty(boolean emptyOnly,Stamp head)throws IOException{
+        if(!emptyOnly)return;
+        if(head.epoch()!=0||head.facts()!=0||head.corrections()!=0)
+            throw new IOException("A fresh empty journal is required");
+        for(var table:TABLES){
+            try(var q=db.rawQuery("SELECT 1 FROM "+table.name()+" LIMIT 1",null)){
+                if(q.moveToFirst())throw new IOException("A fresh empty journal is required");
+            }
+        }
+    }
+    private Stamp stableStamp(String profile,boolean emptyOnly)throws IOException{
         if(db.getVersion()!=2 || db.inTransaction())throw new IOException("V2 restore requires its own transaction");
         db.beginTransactionNonExclusive();
-        try{return stamp(profile);}
-        finally{db.endTransaction();}
+        try{
+            var current=stamp(profile);checkEmpty(emptyOnly,current);return current;
+        }finally{db.endTransaction();}
     }
     private Stamp stamp(String profile)throws IOException{
         try(var q=db.rawQuery("SELECT profile_id,epoch,revision FROM core_profile LIMIT 2",null)){

@@ -2,6 +2,8 @@ package org.glukopapa.v4.lite.working;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.Context;
+import java.nio.charset.StandardCharsets;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import java.io.IOException;
@@ -26,6 +28,37 @@ public class CorrectionRestoreInstrument extends Instrumentation {
     }
     private static String value(SQLiteDatabase db,String query,String... vals){
         try(var q=db.rawQuery(query,vals)){check(q.moveToFirst(),"Missing value");return q.getString(0);}
+    }
+
+    private static void checkEmptyOnly(Context c,byte[] archive,String profile,char[] phrase,String originalId,String digest)throws Exception{
+        var dir=Files.createTempDirectory(c.getCacheDir().toPath(),"gp4-empty-restore-");
+        var dbFile=dir.resolve("empty.sqlite");
+        try(var db=SQLiteDatabase.openOrCreateDatabase(dbFile.toFile(),null)){
+            db.setForeignKeyConstraintsEnabled(true);
+            try(var v1=c.getAssets().open("v4-working-ledger-v1.sql");
+                var v2=c.getAssets().open(WorkingCorrectionMigration.ASSET)){
+                var text=new String(v1.readNBytes(16_385),StandardCharsets.UTF_8);
+                for(var sql:text.split("(?m)^-- @statement$"))if(!sql.isBlank())db.execSQL(sql.trim());
+                WorkingCorrectionMigration.apply(db,v2);db.setVersion(2);
+            }
+            db.execSQL("INSERT INTO core_profile(profile_id,epoch,revision) VALUES(?,0,0)",new Object[]{profile});
+            var restore=new WorkingCorrectionRestore(c,db,()->profile,()->50);
+            try(var ticket=restore.prepareEmpty(archive,profile,phrase)){
+                check(ticket.currentFacts()==0&&ticket.incomingFacts()==2,"Expected a preview into an empty profile");
+                db.execSQL("UPDATE core_profile SET epoch=1 WHERE profile_id=?",new Object[]{profile});
+                reject(()->restore.confirmed(ticket,phrase),"fresh empty journal");
+                check("0".equals(value(db,"SELECT count(*) FROM core_fact")),"Stale empty review must write nothing");
+            }
+            db.execSQL("UPDATE core_profile SET epoch=0 WHERE profile_id=?",new Object[]{profile});
+            try(var ticket=restore.prepareEmpty(archive,profile,phrase)){
+                var result=restore.confirmed(ticket,phrase);
+                check(result.epoch()==1&&result.facts()==2&&result.corrections()==1,"Exact empty restore");
+            }
+            check(digest.equals(value(db,"SELECT request_digest FROM core_fact WHERE fact_id=?",originalId)),"Base receipt changed");
+            check(originalId.equals(value(db,"SELECT meal_fact_id FROM core_fact WHERE kind='INJECTION'")),"Meal link changed");
+            reject(()->restore.prepareEmpty(archive,profile,phrase),"fresh empty journal");
+            System.out.println("PASS empty-only V2 recovery validates a fresh profile twice, keeps the exact receipt and meal link, and cannot run twice");
+        }finally{WorkingCorrectionExport.clear(dbFile);Files.deleteIfExists(dir);}
     }
 
     @Override public void onStart(){
@@ -63,6 +96,15 @@ public class CorrectionRestoreInstrument extends Instrumentation {
                 var codec=new WorkingCorrectionArchive(c);
                 var clean=codec.create(live,profile,pass);
                 var restore=new WorkingCorrectionRestore(c,live,local::get,()->50);
+                if(!rollbackProbe()){
+                    reject(()->restore.prepareEmpty(clean,profile,pass),"fresh empty journal");
+                    checkEmptyOnly(c,clean,profile,pass,meal.factId(),meal.digest());
+                    // The happy-path test below still expects the ordinary protected-original directory initially empty.
+                    var recovery=c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2");
+                    try(var originals=Files.list(recovery)){
+                        for(var file:originals.toList())Files.delete(file);
+                    }
+                }
                 var closed=restore.prepare(clean,profile,pass);closed.close();
                 reject(()->restore.confirmed(closed,pass),"Closed");
                 var stale=restore.prepare(clean,profile,pass);
