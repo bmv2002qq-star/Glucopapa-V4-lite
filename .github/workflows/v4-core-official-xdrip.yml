@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     env:
-      XDRIP_MOCK_TEST: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise the official xDrip mock') && '--publisher-mock' || '' }}"
+      XDRIP_MOCK_TEST: "${{ startsWith(github.event.head_commit.message, 'test(core): verify official xDrip history') && '--publisher-mock-history' || startsWith(github.event.head_commit.message, 'test(core): exercise the official xDrip mock') && '--publisher-mock' || '' }}"
       XDRIP_DIGEST_TEST: "${{ startsWith(github.event.head_commit.message, 'test(core): reject xDrip APK byte mismatch') && '--wrong-digest' || '' }}"
     steps:
       - uses: actions/checkout@v4

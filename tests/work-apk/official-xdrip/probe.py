@@ -21,7 +21,7 @@ def digest(path):
     with path.open("rb") as handle:
         return hashlib.file_digest(handle,"sha256").hexdigest()
 
-def publisher_mock(adb):
+def publisher_mock(adb, history=False):
     # Never used on a phone or on an existing xDrip profile. No APK changes.
     if (os.environ.get("GITHUB_ACTIONS")!="true" or
             not re.fullmatch(r"emulator-\d{4,5}",adb("get-serialno")) or
@@ -35,6 +35,7 @@ def publisher_mock(adb):
     if adb("shell","id","-u")!="0":raise RuntimeError("Disposable emulator did not grant fixture access")
     adb("shell","cmd","connectivity","airplane-mode","enable")
     adb("shell","svc","wifi","disable")
+    adb("shell","svc","power","stayon","true")
     if adb("shell","settings","get","global","airplane_mode_on")!="1":
         raise RuntimeError("Refusing synthetic xDrip startup without airplane mode")
     data_dir="/data/user/0/"+SOURCE
@@ -97,18 +98,24 @@ def publisher_mock(adb):
     adb("shell","am","start","-W","-n",SOURCE+"/.Home")
     forwarded=adb("forward","tcp:0","tcp:17580")
     if not forwarded.isdecimal():raise AssertionError("Could not forward official loopback")
-    url=f"http://127.0.0.1:{int(forwarded)}/sgv.json?count=1"
+    required=2 if history else 1
+    request_count=288 if history else 1
+    url=f"http://127.0.0.1:{int(forwarded)}/sgv.json?count={request_count}"
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        until=time.monotonic()+135
+        until=time.monotonic()+(205 if history else 135)
         while time.monotonic()<until:
             try:
                 with opener.open(url,timeout=2) as response:
                     rows=json.loads(response.read(65536))
-                if (isinstance(rows,list) and len(rows)==1 and isinstance(rows[0].get("sgv"),int)
-                        and isinstance(rows[0].get("date"),int)
+                if (isinstance(rows,list) and required<=len(rows)<=request_count
+                        and all(isinstance(row.get("sgv"),int) and isinstance(row.get("date"),int) for row in rows)
+                        and len({row["date"] for row in rows})>=required
                         and 0<=time.time()*1000-rows[0]["date"]<=180_000):
-                    print("PASS published xDrip APK generated a recent synthetic row using its own closed loopback service",flush=True)
+                    if history:
+                        print("PASS published xDrip generated distinct synthetic history rows on its own count=288 local service",flush=True)
+                    else:
+                        print("PASS published xDrip APK generated a recent synthetic row using its own closed loopback service",flush=True)
                     return
             except (OSError,ValueError,AttributeError):
                 pass
@@ -117,7 +124,29 @@ def publisher_mock(adb):
     finally:
         adb("forward","--remove","tcp:"+forwarded,check=False)
 
-def main(folder,wrong_digest=False,mock=False):
+def verify_history(adb):
+    u.click(u.CORE,"Проверить историю xDrip (V2)")
+    deadline=time.monotonic()+15
+    count=0
+    while time.monotonic()<deadline:
+        adb("shell","rm","-f",u.DUMP,check=False)
+        adb("shell","uiautomator","dump",u.DUMP,check=False)
+        screen=adb("shell","cat",u.DUMP,check=False)
+        match=re.search(r"История совпала с опорой: ([1-9]\d*)\. Источник истории не подтверждён, журнал не изменён\.",screen)
+        if match:
+            count=int(match.group(1))
+            break
+        if "История не совпала с опорным показанием" in screen:
+            raise AssertionError("Official xDrip history did not match its own ContentProvider anchor")
+    if not 1<=count<=287:
+        raise AssertionError("No nonempty unverified preview from the exact publisher APK")
+    u.click(u.CORE,"Сохранить отдельно, без журнала")
+    u.node(u.CORE,f"Сохранено отдельно: {count}, повторов: 0. Журнал не изменён.")
+    u.click(u.CORE,"График отдельной веб-истории")
+    u.node(u.CORE,f"Неподтверждённая веб-история: {count} точек за сутки. Не для лечения.")
+    print("PASS CORE anchored official xDrip mock history and showed only the separately archived points",flush=True)
+
+def main(folder,wrong_digest=False,mock=False,history=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Requires a disposable Android 16 emulator")
@@ -140,7 +169,7 @@ def main(folder,wrong_digest=False,mock=False):
             adb("pull",m.group(1),str(base))
             if digest(base)!=DIGEST:raise AssertionError("Installed bytes differ from the publisher's APK")
         if mock:
-            publisher_mock(adb)
+            publisher_mock(adb,history)
             # Fixture setup needs root; UI and CORE verification must run as the ordinary shell.
             adb("unroot")
             adb("wait-for-device")
@@ -161,6 +190,7 @@ def main(folder,wrong_digest=False,mock=False):
         if mock:
             u.click(u.CORE,"Проверить веб-службу xDrip (V1/V2)")
             u.node(u.CORE,"Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.")
+        if history:verify_history(adb)
 
         if "mg/dL" in adb("shell","cat",u.DUMP):
             raise AssertionError("Empty source unexpectedly displayed a value")
@@ -196,6 +226,7 @@ def main(folder,wrong_digest=False,mock=False):
         for pkg in reversed(installed):adb("uninstall",pkg,check=False)
 
 if __name__=="__main__":
-    if sys.argv[2:] not in ([],["--wrong-digest"],["--publisher-mock"]):
+    if sys.argv[2:] not in ([],["--wrong-digest"],["--publisher-mock"],["--publisher-mock-history"]):
         raise SystemExit("Unknown xDrip evidence mode")
-    main(pathlib.Path(sys.argv[1]),"--wrong-digest" in sys.argv[2:],"--publisher-mock" in sys.argv[2:])
+    history="--publisher-mock-history" in sys.argv[2:]
+    main(pathlib.Path(sys.argv[1]),"--wrong-digest" in sys.argv[2:],"--publisher-mock" in sys.argv[2:] or history,history)
