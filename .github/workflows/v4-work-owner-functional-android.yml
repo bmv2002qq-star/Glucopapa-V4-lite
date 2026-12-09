@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     env:
-      OWNER_PROBE_MODE: "${{ startsWith(github.event.head_commit.message, 'test(build): verify protected M03 update') && '--protected-update-m03-android' || startsWith(github.event.head_commit.message, 'test(build): exercise a protected module update') && '--protected-update-android' || startsWith(github.event.head_commit.message, 'test(build): exercise the exact protected') && '--protected-android' || '--functional-android --loopback' }}"
+      OWNER_PROBE_MODE: "${{ startsWith(github.event.head_commit.message, 'test(build): verify protected CORE update') && '--protected-update-core-android' || startsWith(github.event.head_commit.message, 'test(build): verify protected M03 update') && '--protected-update-m03-android' || startsWith(github.event.head_commit.message, 'test(build): exercise a protected module update') && '--protected-update-android' || startsWith(github.event.head_commit.message, 'test(build): exercise the exact protected') && '--protected-android' || '--functional-android --loopback' }}"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

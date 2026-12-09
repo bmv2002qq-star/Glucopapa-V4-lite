@@ -186,20 +186,26 @@ def main(loopback=False,protected=False,update_role=None):
             upgrade=None
             verify_updated=None
             if update_role is not None:
-                if update_role not in ("m02","m03"):raise AssertionError("Invalid recording module upgrade role")
+                if update_role not in ("core","m02","m03"):raise AssertionError("Invalid protected update role")
                 updated=work/"updated"
                 updated.mkdir()
                 for role in roles:
                     if role!=update_role:(updated/(role+".apk")).hardlink_to(out/(role+".apk"))
-                entry_env=dict(os.environ,WORK_ENTRY_KEYSTORE=str(keys/(update_role+".p12")),WORK_ENTRY_ALIAS="glucopapa",
-                               WORK_ENTRY_PASS=password[update_role],WORK_ENTRY_VERSION_CODE="6",
-                               WORK_CORE_SIGNER_SHA256=components["core"]["certificateSha256"],WORK_ENTRY_BOUND_TRIAL="true")
-                subprocess.run(["bash",root/"tools/build-work-entry.sh",update_role,updated],cwd=root,env=entry_env,
-                               check=True,timeout=120,capture_output=True,text=True)
                 new_meta=json.loads(json.dumps(metadata))
                 new_meta["components"][update_role]["versionCode"]=6
                 updated_config=work/"updated.json"
                 updated_config.write_text(json.dumps(new_meta),encoding="utf-8")
+                if update_role=="core":
+                    core_candidate=work/"candidate-v6"
+                    new_code,_=interactive(["--expected",updated_config,"--out",core_candidate,"--keys-dir",keys,*mode],password)
+                    if new_code!=0:raise AssertionError("Protected CORE v6 did not build")
+                    (updated/"core.apk").hardlink_to(core_candidate/"core.apk")
+                else:
+                    entry_env=dict(os.environ,WORK_ENTRY_KEYSTORE=str(keys/(update_role+".p12")),WORK_ENTRY_ALIAS="glucopapa",
+                                   WORK_ENTRY_PASS=password[update_role],WORK_ENTRY_VERSION_CODE="6",
+                                   WORK_CORE_SIGNER_SHA256=components["core"]["certificateSha256"],WORK_ENTRY_BOUND_TRIAL="true")
+                    subprocess.run(["bash",root/"tools/build-work-entry.sh",update_role,updated],cwd=root,env=entry_env,
+                                   check=True,timeout=120,capture_output=True,text=True)
                 updated_inventory=updated/"apk-inventory.json"
                 updated_args=["--expected",updated_config,"--apks",updated,"--build-tools",sdk/"build-tools/34.0.0",
                               "--inventory",updated_inventory,*mode]
@@ -229,8 +235,8 @@ def main(loopback=False,protected=False,update_role=None):
 
 if __name__=="__main__":
     if sys.argv[1:] not in (["--functional-android"],["--functional-android","--loopback"],
-                            ["--protected-android"],["--protected-update-android"],["--protected-update-m03-android"]):
-        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android [--loopback] | --protected-android | --protected-update-android | --protected-update-m03-android")
-    update_role={"--protected-update-android":"m02","--protected-update-m03-android":"m03"}.get(sys.argv[1])
+                            ["--protected-android"],["--protected-update-android"],["--protected-update-m03-android"],["--protected-update-core-android"]):
+        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android [--loopback] | --protected-android | --protected-update-android | --protected-update-m03-android | --protected-update-core-android")
+    update_role={"--protected-update-android":"m02","--protected-update-m03-android":"m03","--protected-update-core-android":"core"}.get(sys.argv[1])
     main(loopback="--loopback" in sys.argv[1:],protected=update_role is not None or "--protected-android" in sys.argv[1:],
          update_role=update_role)

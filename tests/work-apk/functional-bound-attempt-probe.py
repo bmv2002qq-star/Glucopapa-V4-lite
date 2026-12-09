@@ -175,11 +175,33 @@ def verify_installed(adb,expected_apks):
             raise AssertionError("Installed APK differs from the verified build: "+pkg)
 
 def verify_protected_update(adb,initial,role,upgrade_path,updated):
-    if role not in ("m02","m03"):
-        raise AssertionError("Only a protected recording module may update")
+    if role not in ("core","m02","m03"):
+        raise AssertionError("Unexpected update role")
     pkg=e.PKGS[role]
     if initial.keys()!=updated.keys() or {item for item in initial if initial[item]!=updated[item]}!={pkg}:
-        raise AssertionError("The upgrade test must replace only its chosen recording module")
+        raise AssertionError("The upgrade test must replace only its chosen component")
+    if role=="core":
+        e.journal("Показано записей: 3")
+        for companion in ("m02","m03"):
+            adb("shell","am","force-stop",e.PKGS[companion])
+            e.receipt(companion)
+        if "Success" not in adb("install","-r","-t",str(upgrade_path)).splitlines():
+            raise AssertionError("Protected CORE did not update in place")
+        verify_installed(adb,updated)
+        u.launch(e.ACTS["core"]);e.expect("core","Техническая схема журнала: 2")
+        e.journal("Показано записей: 3")
+        for companion,stage,rows in (("m02",meal.stage_meal,4),("m03",shot.stage_entry,5)):
+            adb("shell","am","force-stop",e.PKGS[companion])
+            e.receipt(companion)
+            if u.node(e.PKGS[companion],"Запись подтверждена").get("enabled")!="false":
+                raise AssertionError("A confirmed attempt became replayable after CORE update")
+            e.tap(companion,"Закрыть попытку");e.tap(companion,"Закрыть")
+            e.expect(companion,"Локальная попытка закрыта.")
+            stage();e.approve();e.receipt(companion)
+            e.journal("Показано записей: "+str(rows))
+        verify_installed(adb,updated)
+        print("PASS protected CORE updated in place; three recovered entries and both old receipts survived; both unchanged companions recorded one new fact each",flush=True)
+        return
     stage=meal.stage_meal if role=="m02" else shot.stage_entry
     e.journal("Показано записей: 3")
     adb("shell","am","force-stop",pkg)
