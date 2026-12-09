@@ -27,6 +27,15 @@ public final class XdripSgvAdapter {
         if(!(v instanceof String s)||s.isBlank()||s.length()>256)throw new IllegalArgumentException("Missing or invalid text");
         return s;
     }
+    private static Long optionalIsoTimestamp(Object value){
+        if(value!=null){
+            var date=requiredText(value);
+            if(date.length()>48)throw new IllegalArgumentException("Oversized measurement time");
+            try{return OffsetDateTime.parse(date.replaceFirst("([+-]\\d{2})(\\d{2})$","$1:$2")).toInstant().toEpochMilli();}
+            catch(DateTimeParseException bad){throw new IllegalArgumentException("Invalid measurement time",bad);}
+        }
+        return null;
+    }
     /** Match the old V2 single-row timestamp contract without changing the strict history parser. */
     static Batch decodeLatestV2(String profile,List<Map<String,?>> rows,Instant received,CgmIntake intake){
         if(rows==null||rows.size()>1)throw new IllegalArgumentException("Expected zero or one latest SGV row");
@@ -43,13 +52,7 @@ public final class XdripSgvAdapter {
             if(numeric.scale()!=0)throw new IllegalArgumentException("Non-integer measurement time");
             epoch=numeric.longValueExact();
         }
-        Long iso=null;
-        if(row.get("dateString")!=null){
-            var date=requiredText(row.get("dateString"));
-            if(date.length()>48)throw new IllegalArgumentException("Oversized measurement time");
-            try{iso=OffsetDateTime.parse(date.replaceFirst("([+-]\\d{2})(\\d{2})$","$1:$2")).toInstant().toEpochMilli();}
-            catch(DateTimeParseException bad){throw new IllegalArgumentException("Invalid measurement time",bad);}
-        }
+        Long iso=optionalIsoTimestamp(row.get("dateString"));
         if(epoch!=null && iso!=null && !epoch.equals(iso))throw new IllegalArgumentException("Conflicting measurement times");
         var stamp=epoch!=null?epoch:iso;
         if(stamp==null || stamp<946684800000L)throw new IllegalArgumentException("Missing or invalid measurement time");
@@ -96,10 +99,14 @@ public final class XdripSgvAdapter {
             int expected=a.originalMgDl().intValue();
             boolean matched=false;
             for(var row:rows){
-                if(row==null)return HistoryReview.refuse(HistoryState.INVALID);
+                if(row==null || row.containsKey("type")&&!"sgv".equals(row.get("type")))
+                    return HistoryReview.refuse(HistoryState.INVALID);
                 var stamp=number(row.get("date"));var value=number(row.get("sgv"));
                 if(stamp.scale()!=0||value.scale()!=0)return HistoryReview.refuse(HistoryState.INVALID);
-                var ts=Instant.ofEpochMilli(stamp.longValueExact());int mgDl=value.intValueExact();
+                long epoch=stamp.longValueExact();
+                Long iso=optionalIsoTimestamp(row.get("dateString"));
+                if(iso!=null && iso!=epoch)return HistoryReview.refuse(HistoryState.INVALID);
+                var ts=Instant.ofEpochMilli(epoch);int mgDl=value.intValueExact();
                 if(ts.isBefore(FIRST)||ts.isAfter(now)||mgDl<27||mgDl>540)
                     return HistoryReview.refuse(HistoryState.INVALID);
                 if(ts.equals(a.measured())){

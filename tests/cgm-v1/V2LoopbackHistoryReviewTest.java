@@ -21,6 +21,9 @@ public final class V2LoopbackHistoryReviewTest{
     static String row(Instant time,int value,String trend){
         return "{\"date\":"+time.toEpochMilli()+",\"sgv\":"+value+",\"direction\":\""+trend+"\"}";
     }
+    static String withWireFields(String row,String type,String stamp){
+        return row.substring(0,row.length()-1)+",\"type\":\""+type+"\",\"dateString\":\""+stamp+"\"}";
+    }
     static String json(String... rows){return "["+String.join(",",rows)+"]";}
     static HistoryReview read(HistoryAnchor anchor)throws Exception{
         return XdripHttpReader.readHistoryV2("synthetic-review",anchor,CLOCK,IN);
@@ -58,6 +61,21 @@ public final class V2LoopbackHistoryReviewTest{
             reply.set(json(h));check(read(GOOD).state()==HistoryState.ANCHOR_MISMATCH,"Anchor missing");
             reply.set(json(h,row(ANCHOR,143,"Flat")));check(read(GOOD).state()==HistoryState.ANCHOR_MISMATCH,"Anchor differs");
             reply.set(json(a,row(NOW.plusSeconds(1),123,"Flat")));check(read(GOOD).state()==HistoryState.INVALID,"Future row");
+            reply.set(json(withWireFields(a,"sgv","2026-01-01T14:59:40.000+0300"),
+                           withWireFields(h,"sgv","2026-01-01T06:58:40.000-0500")));
+            result=read(GOOD);
+            check(result.state()==HistoryState.MATCHED_UNVERIFIED && result.readings().size()==1
+                    && result.readings().get(0).raw().measured().equals(ANCHOR.minusSeconds(60)),
+                    "Publisher timestamps with opposite zone offsets retain exact measurement time");
+            for (String bad : new String[]{
+                withWireFields(h,"sgv","2026-01-01T14:58:41.000+0300"),
+                withWireFields(h,"sgv","not-a-timestamp"),
+                withWireFields(h,"mbg","2026-01-01T14:58:40.000+0300")
+            }) {
+                reply.set(json(a,h,bad));result=read(GOOD);
+                check(result.state()==HistoryState.INVALID && result.readings().isEmpty(),
+                      "Reject conflicting wire time, malformed time, or wrong record type without returning partial rows");
+            }
             System.out.println("PASS V2 count=288 history review "+checks+"/"+checks+": anchor, replay, conflict; no trust or writes");
         }finally{host.stop(0);}
     }
