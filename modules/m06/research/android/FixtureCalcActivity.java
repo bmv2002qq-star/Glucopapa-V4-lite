@@ -12,6 +12,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import static org.glukopapa.v4.lite.research.m06.FixedCalcScenarios.Scenario;
 
+import org.glukopapa.v4.lite.research.join.JoinedFixtureTest;
+import org.glukopapa.v4.lite.research.join.JoinedFixtureTest.AndroidOutcome;
+
 public final class FixtureCalcActivity extends Activity {
     private TextView result,reason,stamp;
     @Override protected void onCreate(Bundle state){
@@ -33,6 +36,8 @@ public final class FixtureCalcActivity extends Activity {
         reason=text(body,"");
         stamp=text(body,"");
         add(body,"Согласованные входы",Scenario.MATCHED);
+        var models=new Button(this);models.setText("Проверить испытательные модели COB и IOB");body.addView(models);
+        models.setOnClickListener(v->showJoinedModels());
         var missing=new Button(this);missing.setText("Проверить пропуск входов");body.addView(missing);
         missing.setOnClickListener(v->{
             var report=FixedCalcScenarios.missingEach();
@@ -59,6 +64,15 @@ public final class FixtureCalcActivity extends Activity {
         add(body,"Предыдущая версия настроек",Scenario.SETTINGS_PREVIOUS_VERSION);
         add(body,"Черновик настроек",Scenario.SETTINGS_DRAFT);
         var scroll=new ScrollView(this);scroll.addView(body);setContentView(scroll);body.requestApplyInsets();
+    }
+    private void showJoinedModels(){
+        boolean passed=JoinedFixtureTest.fixedAndroidCase(AndroidOutcome.MATCHED_METADATA_ONLY)==AndroidOutcome.MATCHED_METADATA_ONLY
+            && JoinedFixtureTest.fixedAndroidCase(AndroidOutcome.COB_COVERAGE_ABSENT)==AndroidOutcome.COB_COVERAGE_ABSENT
+            && JoinedFixtureTest.fixedAndroidCase(AndroidOutcome.IOB_COVERAGE_ABSENT)==AndroidOutcome.IOB_COVERAGE_ABSENT
+            && JoinedFixtureTest.fixedAndroidCase(AndroidOutcome.DIFFERENT_CUT)==AndroidOutcome.DIFFERENT_CUT;
+        result.setText(passed?"COB и IOB проверены только на вымышленных данных.":"Проверка испытательных моделей не пройдена.");
+        reason.setText(passed?"Неполные и разные снимки отклонены. Числа не переданы в M06.":"");
+        stamp.setText(passed?"M06-JOIN-v1 · только метаданные · не для лечения":"");
     }
     private static boolean fixtureLaunch(Intent intent){
         if(intent==null||!Intent.ACTION_MAIN.equals(intent.getAction())||intent.getData()!=null

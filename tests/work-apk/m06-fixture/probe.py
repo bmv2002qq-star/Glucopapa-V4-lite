@@ -88,6 +88,11 @@ def main(folder):
             u.node(PKG,status)
             u.node(PKG,reason)
             u.node(PKG,"M06-INPUT-v6 · "+case+" · опорный снимок 4 · настройки 2")
+        select("Проверить испытательные модели COB и IOB")
+        u.node(PKG,"COB и IOB проверены только на вымышленных данных.")
+        u.node(PKG,"Неполные и разные снимки отклонены. Числа не переданы в M06.")
+        u.node(PKG,"M06-JOIN-v1 · только метаданные · не для лечения")
+        print("PASS Android launcher executed shared COB/IOB producers and M06 provenance, coverage and unit gates",flush=True)
         print("PASS external VIEW URI and external MAIN payload refused; only the launcher opens fixed scenarios",flush=True)
         print("PASS standalone Android 16 M06 renders isolated fixture scenarios, including prior-version/draft settings refusals, unitless COB and absent COB coverage refusals, distinct full-history/no-model and incomplete-history IOB refusals, stale CGM, a partially unknown meal and independent omission of all five roles, and the associated versioned report without a numeric result",flush=True)
     finally:

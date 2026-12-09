@@ -23,7 +23,8 @@ import org.glukopapa.v4.lite.research.calc.SyntheticInputGate.Pin;
 import org.glukopapa.v4.lite.research.calc.SyntheticInputGate.Shape;
 import org.glukopapa.v4.lite.research.calc.SyntheticInputGate.Input;
 
-final class JoinedFixtureTest {
+public final class JoinedFixtureTest {
+    private JoinedFixtureTest() {}
     private static final Instant T=Instant.parse("2000-01-01T00:00:00Z");
     private static final String PARAM="qa-parameters";
     private static final String IOB="fixture-exponential-iob-v1";
@@ -116,6 +117,33 @@ final class JoinedFixtureTest {
         if(out.status()!=SyntheticCalcContract.Status.REFUSED||out.reason()!=SyntheticCalcContract.Reason.UNIT)
             throw new AssertionError("Existing M06 port admitted test units");
     }
+    public enum AndroidOutcome { MATCHED_METADATA_ONLY, COB_COVERAGE_ABSENT, IOB_COVERAGE_ABSENT, DIFFERENT_CUT, FAILED }
+
+    /** Closed Android fixture: no external inputs and only a status leaves the producer/gate chain. */
+    public static AndroidOutcome fixedAndroidCase(AndroidOutcome scenario) {
+        var c=cut(0);
+        var t=c.at();
+        var inputs=base(c);
+        var cob=CobProducer.run(c,scenario!=AndroidOutcome.COB_COVERAGE_ABSENT,true,t);
+        var iobCut=scenario==AndroidOutcome.DIFFERENT_CUT?cut(1):c;
+        var iob=IobProducer.run(iobCut,scenario!=AndroidOutcome.IOB_COVERAGE_ABSENT,iobCut.at());
+        var decision=gate(c,true,inputs,cob,iob,t);
+        return switch(scenario) {
+            case MATCHED_METADATA_ONLY -> {
+                if(!decision.equals("SYNTHETIC_INPUTS_MATCH_NO_CALCULATION"))yield AndroidOutcome.FAILED;
+                var tagged=new ArrayList<>(inputs);
+                tagged.add(new TaggedInput(modelInput(cob),Unit.FIXTURE_UNITLESS));
+                tagged.add(new TaggedInput(modelInput(iob),Unit.FIXTURE_UNITLESS));
+                var result=SyntheticCalcContract.assess(m06Expected(c,true,t),tagged);
+                yield result.status()==SyntheticCalcContract.Status.REFUSED && result.reason()==SyntheticCalcContract.Reason.UNIT
+                    ? scenario : AndroidOutcome.FAILED;
+            }
+            case COB_COVERAGE_ABSENT -> cob==null && iob!=null && decision.equals("MISSING") ? scenario : AndroidOutcome.FAILED;
+            case IOB_COVERAGE_ABSENT -> cob!=null && iob==null && decision.equals("MISSING") ? scenario : AndroidOutcome.FAILED;
+            case DIFFERENT_CUT -> cob!=null && iob!=null && decision.equals("CUT") ? scenario : AndroidOutcome.FAILED;
+            default -> AndroidOutcome.FAILED;
+        };
+    }
     public static void main(String[] a){
         for(int n=0;n<24;n++){
             var c=cut(n);boolean loop=n%2==0;var main=base(c);
@@ -149,6 +177,11 @@ final class JoinedFixtureTest {
         var work=new Cut("WORK",c.id(),c.epoch(),c.revision(),c.settings(),c.digest(),c.at(),c.end());
         if(CobProducer.run(work,true,true,t)!=null||IobProducer.run(work,true,t)!=null)throw new AssertionError("WORK produced a model");
         expect(gate(work,true,base,cob,iob,t),"SCOPE");
+        for(var scenario:List.of(AndroidOutcome.MATCHED_METADATA_ONLY,AndroidOutcome.COB_COVERAGE_ABSENT,
+                AndroidOutcome.IOB_COVERAGE_ABSENT,AndroidOutcome.DIFFERENT_CUT)){
+            if(fixedAndroidCase(scenario)!=scenario)throw new AssertionError("Fixed Android entry: "+scenario);
+        }
+        System.out.println("PASS four closed scenarios shared with Android M06 launcher (host invocation)");
         System.out.println("PASS 24 aligned five-input synthetic snapshots through M06 metadata gate from real COB/IOB fixture producers; 14 rejections; 24 M06 public unit-boundary refusals; no calculator output");
     }
 }

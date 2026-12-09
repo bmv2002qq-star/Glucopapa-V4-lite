@@ -21,6 +21,9 @@ on:
       - 'tests/m06-research/run-meal-input.sh'
       - 'modules/m02/domain/src/main/java/org/glukopapa/v4/lite/plate/PortionLedger.java'
       - 'tests/work-apk/m06-fixture/**'
+      - 'tests/model-numeric-join/**'
+      - 'modules/m04/research/numeric/**'
+      - 'modules/m05/research/numeric/**'
       - '.github/workflows/v4-m06-isolated-fixture.yml'
 
 permissions:
