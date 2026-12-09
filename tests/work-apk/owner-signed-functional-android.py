@@ -136,7 +136,7 @@ def loopback_runtime(kits):
             adb("uninstall",pkg,check=False)
 
 
-def main(loopback=False):
+def main(loopback=False,protected=False):
     expected_source=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
     with tempfile.TemporaryDirectory(prefix="gp4-disposable-owner-proof-") as td:
         work=pathlib.Path(td)
@@ -155,22 +155,41 @@ def main(loopback=False):
         metadata={"purpose":"owner-approved-pins","declaredSourceCommit":expected_source,"components":components}
         expected=work/"expected.json";expected.write_text(json.dumps(metadata),encoding="utf-8")
         out=work/"output"
-        mode=["--functional-v2-fresh-install"]
+        mode=["--protected-recovery-test" if protected else "--functional-v2-fresh-install"]
         code,msg=interactive(["--expected",expected,"--out",out,"--keys-dir",keys,*mode],password)
         if code!=0 or "PASS local technical build" not in msg:
             raise AssertionError("Local build did not finish: "+re.sub(r"[^\w .:\-]","?",msg[-240:]))
         inventory=out/"apk-inventory.json"
-        r=subprocess.run([sys.executable,root/"tools/verify-work-set.py","verify","--expected",expected,
-            "--apks",out,"--build-tools",sdk/"build-tools/34.0.0","--inventory",inventory,*mode],
-            check=True,capture_output=True,text=True,timeout=100)
+        verify=[sys.executable,root/"tools/verify-work-set.py","verify","--expected",expected,
+                "--apks",out,"--build-tools",sdk/"build-tools/34.0.0","--inventory",inventory,*mode]
+        r=subprocess.run(verify,check=True,capture_output=True,text=True,timeout=100)
         assert "exact identities and hashes of four technical APKs" in r.stdout
         assert set(p.name for p in out.iterdir())=={r+".apk" for r in roles}|{"apk-inventory.json","SHA256SUMS"}
         kits=work/"runtime";kits.mkdir()
+        sys.dont_write_bytecode=True
+        sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
+        if protected:
+            declared=json.loads(inventory.read_text())
+            if declared["scope"]!="protected-recovery-emulator-only":
+                raise AssertionError("Unexpected runtime inventory scope")
+            expected_apks={row["packageName"]:row["sha256"] for row in declared["apk"]}
+            (kits/"functional-bound").mkdir()
+            for role in roles:
+                relative=role+".apk" if role=="m01" else "functional-bound/"+role+".apk"
+                (kits/relative).hardlink_to(out/(role+".apk"))
+            # Input driver is a separately marked test utility, never part of the verified set.
+            env=dict(os.environ,PROBE_M03_KEY=str(keys/"m03.p12"),WORK_ENTRY_ALIAS="glucopapa",
+                     WORK_ENTRY_PASS=password["m03"])
+            subprocess.run(["bash",root/"tests/work-apk/input-driver/build.sh",kits],
+                           cwd=root,env=env,check=True,timeout=90,capture_output=True,text=True)
+            test=runpy.run_path(str(pathlib.Path(__file__).with_name("functional-bound-attempt-probe.py")))
+            test["main"](kits,first=True,expected_apks=expected_apks)
+            subprocess.run(verify,check=True,timeout=100,capture_output=True,text=True)
+            print("PASS exact four APKs from the protected owner CLI passed Android 16 first-profile recovery; no publication",flush=True)
+            return
         (kits/"functional").mkdir()
         for role in roles:
             (kits/("functional/core.apk" if role=="core" else role+".apk")).hardlink_to(out/(role+".apk"))
-        sys.dont_write_bytecode=True
-        sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
         if loopback:
             loopback_runtime(kits)
         else:
@@ -180,6 +199,6 @@ def main(loopback=False):
 
 
 if __name__=="__main__":
-    if sys.argv[1:] not in (["--functional-android"],["--functional-android","--loopback"]):
-        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android [--loopback]")
-    main("--loopback" in sys.argv[1:])
+    if sys.argv[1:] not in (["--functional-android"],["--functional-android","--loopback"],["--protected-android"]):
+        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android [--loopback] | --protected-android")
+    main(loopback="--loopback" in sys.argv[1:],protected="--protected-android" in sys.argv[1:])

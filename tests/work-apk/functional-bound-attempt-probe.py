@@ -64,7 +64,7 @@ def v2_epoch_path(adb):
         adb("shell","rm","-f",path,check=False)
 
 
-def first_restore_path(adb,out):
+def first_restore_path(adb,out,*,unbound_control=True):
     files=load("backup-file-probe")
     name="Glucopapa-journal.gp4w"
     dest="/sdcard/Download/"+name
@@ -150,6 +150,7 @@ def first_restore_path(adb,out):
         u.launch(e.ACTS["m03"]);shot.stage_entry();e.approve();e.receipt("m03")
         e.journal("Показано записей: 3")
         print("PASS first-profile restore fenced the old protected draft across restart and gave new M02/M03 receipts in the recovered journal",flush=True)
+        if not unbound_control:return
         # Same validation signer and matching package, but deliberately no epoch-bound IPC.
         if "Success" not in adb("install","-r",str(out/"functional-unbound-control/m02.apk")).splitlines():
             raise AssertionError("Unbound compatibility control did not install")
@@ -164,7 +165,16 @@ def first_restore_path(adb,out):
     finally:
         if made:adb("shell","rm","-f",dest,check=False)
 
-def main(out,restore=False,first=False):
+def verify_installed(adb,expected_apks):
+    for pkg,digest in expected_apks.items():
+        path=re.fullmatch(r"package:(/data/app/[-A-Za-z0-9_./~=+]+/base\.apk)",adb("shell","pm","path",pkg))
+        if not path:
+            raise AssertionError("Expected a single installed base APK: "+pkg)
+        result=adb("shell","sha256sum",path.group(1)).split()
+        if not result or result[0]!=digest:
+            raise AssertionError("Installed APK differs from the verified build: "+pkg)
+
+def main(out,restore=False,first=False,expected_apks=None):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 only")
@@ -181,6 +191,10 @@ def main(out,restore=False,first=False):
             if "Success" not in adb("install","-t",str(out/apk)).splitlines():
                 raise AssertionError("Disposable paired APK did not install")
             installed.append(pkg)
+        if expected_apks is not None:
+            if set(expected_apks)!={pkg for pkg,_ in packages if pkg!=shot.exact.DRIVER}:
+                raise AssertionError("Runtime requires the four verified package identities")
+            verify_installed(adb,expected_apks)
         u.launch(e.ACTS["core"])
         e.tap("core","Создать локальный профиль")
         e.expect("core","Техническая схема журнала: 2")
@@ -192,7 +206,10 @@ def main(out,restore=False,first=False):
             v2_epoch_path(adb)
             return
         if first:
-            first_restore_path(adb,out)
+            first_restore_path(adb,out,unbound_control=expected_apks is None)
+            if expected_apks is not None:
+                verify_installed(adb,expected_apks)
+                print("PASS installed bytes of all four owner-verified protected APKs matched before and after recovery",flush=True)
             return
         for role,stage,n in (("m02",meal.stage_meal,1),("m03",shot.stage_entry,2)):
             u.launch(e.ACTS[role])
