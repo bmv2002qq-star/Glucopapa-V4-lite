@@ -6,6 +6,7 @@ on:
       - 'tests/work-apk/xdrip-functional-preview-probe.py'
       - '.github/workflows/v4-work-xdrip-functional-preview.yml'
       - 'core/working/res/xml/local_xdrip_network.xml'
+      - 'core/working/app/org/glukopapa/v4/lite/working/WorkOwnerParameterNotes.java'
 
 permissions:
   contents: read
