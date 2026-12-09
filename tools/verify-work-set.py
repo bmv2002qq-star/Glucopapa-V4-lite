@@ -17,6 +17,25 @@ HEX40=re.compile("[0-9a-f]{40}")
 QA_UI=tuple(x.encode() for x in (
     "Подготовить восстановление","Проверить файл модуля","Запросить установку Android"))
 
+# Namespaces known to be debug fixtures or research/test code, never runtime WORK classes.
+EXCLUDED_RESEARCH_DEX=tuple(s.encode() for s in (
+    "Lorg/glukopapa/v4/lite/g0/", "Lorg/glukopapa/v4/lite/research/",
+    "Lorg/apache/commons/math3/", "/GoldenModelInput;", "/CoreSeedNumericalProof;"))
+EXCLUDED_PRIVATE_ASSET=re.compile(r"(?:^|/)(?:demo|fixture|synthetic|testdata)(?:[._/-]|$)",re.I)
+EXCLUDED_PAYLOAD_EXT=(".apk",".dex",".jar",".class",".db",".sqlite",".sqlite3")
+def verify_work_payload(entries,role):
+    for name in entries:
+        if re.fullmatch(r"classes[0-9]*\.dex",name):
+            continue
+        if name.lower().endswith(EXCLUDED_PAYLOAD_EXT):
+            raise ValueError("Unexpected embedded executable or database: "+role)
+        if name.startswith(("assets/","res/raw/")) and EXCLUDED_PRIVATE_ASSET.search(name):
+            raise ValueError("Demo or synthetic asset in ordinary APK: "+role)
+
+def verify_work_dex(content,role):
+    if any(s in content for s in EXCLUDED_RESEARCH_DEX):
+        raise ValueError("Research or test namespace present in ordinary APK: "+role)
+
 
 def no_duplicates(items):
     out={}
@@ -195,9 +214,11 @@ def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
         peers=tuple(r for r in ROLES if r!="core") if role=="core" else ("core",)
         pinned={expected["components"][r]["certificateSha256"].encode() for r in peers}
         with zipfile.ZipFile(apk) as z:
+            verify_work_payload(z.namelist(),role)
             for name in z.namelist():
                 if not re.fullmatch(r"classes[0-9]*\.dex",name):continue
                 content=z.read(name)
+                verify_work_dex(content,role)
                 if role=="core" and any(s in content for s in QA_UI):
                     raise ValueError("Validation-only route present")
                 if functional_v2_fresh_install:

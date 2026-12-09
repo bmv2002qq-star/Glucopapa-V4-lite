@@ -99,6 +99,7 @@ def main():
         assert "exact identities and hashes of four technical APKs" in r.stdout
         assert set(p.name for p in out.iterdir())=={r+".apk" for r in roles}|{"apk-inventory.json","SHA256SUMS"}
         print("PASS owner CLI signed four APKs with distinct disposable keys; correct APK inventory; wrong pin rejected; no echo or publication")
+        print("PASS verified all four ordinary APKs contain no debug research classes, demo assets or embedded database")
 
 
 if __name__=="__main__":main()

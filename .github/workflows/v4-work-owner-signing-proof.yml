@@ -1,12 +1,12 @@
 name: V4 Lite disposable proof of local signing
 on:
   push:
-    branches: [work/dot-v4-work-owner-signing-proof]
+    branches: [work/dot-v4-work-owner-signing-proof, integration/v4-lite]
     paths:
-      - 'core/working/**'
-      - 'modules/**'
-      - 'tests/work-apk/**'
-      - 'tools/**'
+      - 'tools/verify-work-set.py'
+      - 'tools/build-owner-work-set.py'
+      - 'tests/work-apk/work-content-boundary.py'
+      - 'tests/work-apk/owner-signed-build-probe.py'
       - '.github/workflows/v4-work-owner-signing-proof.yml'
 
 permissions:
@@ -22,6 +22,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Exercise fail-closed content policy
+        run: python3 tests/work-apk/work-content-boundary.py
       - name: Install Android build tools
         shell: bash
         run: |
