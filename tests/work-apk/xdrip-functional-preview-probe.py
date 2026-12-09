@@ -304,7 +304,8 @@ def check_legacy_history(adb,out):
             earlier={"date":anchor-60_000,"sgv":121}
             ref={"date":anchor,"sgv":124 if mode["kind"]=="mismatch" else 123}
             other={"date":anchor-60_000,"sgv":122} if mode["kind"]=="conflict" else earlier
-            body=json.dumps([ref,earlier,other]).encode("ascii")
+            old={"date":anchor-5*3600_000,"sgv":128}
+            body=json.dumps([ref,earlier,other,old]).encode("ascii")
             self.send_response(200);self.send_header("Content-Length",str(len(body)))
             self.end_headers();self.wfile.write(body)
     u.click(u.CORE,"Создать локальный профиль")
@@ -316,7 +317,7 @@ def check_legacy_history(adb,out):
             u.click(u.CORE,"График отдельной веб-истории")
             u.node(u.CORE,"В отдельной веб-истории нет сохранённых точек за сутки.")
             for kind,status in (
-                ("match","История совпала с опорой: 1. Источник истории не подтверждён, журнал не изменён."),
+                ("match","История совпала с опорой: 2. Источник истории не подтверждён, журнал не изменён."),
                 ("mismatch","История не совпала с опорным показанием. Записи не приняты."),
                 ("conflict","В истории разные значения с одинаковым временем. Записи не приняты."),
             ):
@@ -324,18 +325,26 @@ def check_legacy_history(adb,out):
                 u.click(u.CORE,"Проверить историю xDrip (V2)");u.node(u.CORE,status)
                 if kind=="match":
                     u.click(u.CORE,"Сохранить отдельно, без журнала")
-                    u.node(u.CORE,"Сохранено отдельно: 1, повторов: 0. Журнал не изменён.")
+                    u.node(u.CORE,"Сохранено отдельно: 2, повторов: 0. Журнал не изменён.")
                     u.click(u.CORE,"Проверить историю xDrip (V2)");u.node(u.CORE,status)
                     u.click(u.CORE,"Сохранить отдельно, без журнала")
-                    u.node(u.CORE,"Сохранено отдельно: 0, повторов: 1. Журнал не изменён.")
+                    u.node(u.CORE,"Сохранено отдельно: 0, повторов: 2. Журнал не изменён.")
                     u.click(u.CORE,"График отдельной веб-истории")
-                    u.node(u.CORE,"Неподтверждённая веб-история: 1 точек за сутки. Не для лечения.")
+                    u.node(u.CORE,"Неподтверждённая веб-история: 2 точек за сутки. Не для лечения.")
                     u.node(u.CORE,"График неподтверждённой веб-истории, мг/дл")
-            if paths!=["/sgv.json?count=288"]*4: raise AssertionError("Unexpected retrospective transport")
+            u.click(u.CORE,"График отдельной веб-истории")
+            u.click(u.CORE,"Период графика: 24 ч")
+            u.node(u.CORE,"Неподтверждённая веб-история: 1 точек за 3 ч. Не для лечения.")
+            u.click(u.CORE,"Период графика: 3 ч")
+            u.node(u.CORE,"Неподтверждённая веб-история: 2 точек за 6 ч. Не для лечения.")
+            u.click(u.CORE,"Период графика: 6 ч")
+            u.node(u.CORE,"Неподтверждённая веб-история: 2 точек за сутки. Не для лечения.")
+            if paths!=["/sgv.json?count=288"]*4: raise AssertionError("Graph period made an extra xDrip request")
+            print("PASS archived CGM graph switches 24h / 3h / 6h with correct point counts and no new HTTP reads",flush=True)
             u.click(u.CORE,"Единицы просмотра: мг/дл")
             u.node(u.CORE,"Единицы просмотра: ммоль/л")
             u.click(u.CORE,"График отдельной веб-истории")
-            u.node(u.CORE,"Неподтверждённая веб-история: 1 точек за сутки. Не для лечения.")
+            u.node(u.CORE,"Неподтверждённая веб-история: 2 точек за сутки. Не для лечения.")
             u.node(u.CORE,"График неподтверждённой веб-истории, ммоль/л")
             u.click(u.CORE,"Включить просмотр как в V2")
             expect_text=time.monotonic()+12
@@ -354,7 +363,7 @@ def check_legacy_history(adb,out):
             u.node(u.CORE,"Единицы просмотра: ммоль/л")
             u.click(u.CORE,"График отдельной веб-истории")
             u.node(u.CORE,"График неподтверждённой веб-истории, ммоль/л")
-            u.node(u.CORE,"Неподтверждённая веб-история: 1 точек за сутки. Не для лечения.")
+            u.node(u.CORE,"Неподтверждённая веб-история: 2 точек за сутки. Не для лечения.")
             u.click(u.CORE,"Единицы просмотра: ммоль/л")
             u.click(u.CORE,"График отдельной веб-истории")
             u.node(u.CORE,"График неподтверждённой веб-истории, мг/дл")

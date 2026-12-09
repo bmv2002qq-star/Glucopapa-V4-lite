@@ -65,7 +65,8 @@ public final class WorkSourceStatusActivity extends Activity {
             String action=intent.getAction();
             if(!visible || !observingClock || isFinishing() || isDestroyed()
                 || (!Intent.ACTION_TIME_CHANGED.equals(action) && !Intent.ACTION_TIMEZONE_CHANGED.equals(action))
-                || (!legacyPolling && current==null && !main.hasCallbacks(expireRecent)))return;
+                || (!legacyPolling && current==null && !main.hasCallbacks(expireRecent)
+                    && (plotPeriod==null || plotPeriod.getVisibility()!=android.view.View.VISIBLE)))return;
             stopLegacy();
             forgetResult();
             result.setText("Время устройства изменилось. Проверьте источник снова.");
@@ -80,7 +81,8 @@ public final class WorkSourceStatusActivity extends Activity {
     private Button versionOnly;
     private Button legacy;
     private Button legacyAuto;
-    private Button legacyHistory,saveWebHistory,openWebPlot;
+    private Button legacyHistory,saveWebHistory,openWebPlot,plotPeriod;
+    private WorkWebHistoryArchive.Period webPeriod=WorkWebHistoryArchive.Period.DAY;
     private WorkWebHistoryPlot webPlot;
     private record StagedHistory(long epoch,XdripSgvAdapter.HistoryReview review){}
     private StagedHistory stagedHistory;
@@ -242,6 +244,11 @@ public final class WorkSourceStatusActivity extends Activity {
         result.setSaveEnabled(false);
         result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(result);
         if(openWebPlot!=null){
+            plotPeriod=new Button(this);plotPeriod.setVisibility(android.view.View.GONE);
+            plotPeriod.setOnClickListener(v->{
+                if(!visible||!hasWindowFocus()||current!=null||legacyPolling)return;
+                webPeriod=webPeriod.next();renderWebPlot();
+            });panel.addView(plotPeriod);
             webPlot=new WorkWebHistoryPlot(this);
             webPlot.displayMmol(displayMmol);
             webPlot.setVisibility(android.view.View.GONE);
@@ -436,12 +443,15 @@ public final class WorkSourceStatusActivity extends Activity {
     private void clearHistory(){
         stagedHistory=null;
         if(webPlot!=null){webPlot.clear();webPlot.setVisibility(android.view.View.GONE);}
+        if(plotPeriod!=null)plotPeriod.setVisibility(android.view.View.GONE);
         if(saveWebHistory!=null)saveWebHistory.setVisibility(android.view.View.GONE);
     }
     private void renderWebPlot(){
         if(webPlot==null||!visible||!hasWindowFocus()||current!=null||legacyPolling||isFinishing()||isDestroyed())return;
         clearHistory();main.removeCallbacks(expireRecent);
+        var period=webPeriod;
         var signal=new CancellationSignal();current=signal;setButtons(false);
+        result.setText("Читаю сохранённую веб-историю…");
         try{
             worker.execute(()->{
                 long now=System.currentTimeMillis();
@@ -451,7 +461,7 @@ public final class WorkSourceStatusActivity extends Activity {
                     var owner=new WorkingOwnerState(getApplicationContext());
                     var head=ledger.head(WorkingOwnerState.PROFILE);
                     if(owner.ready()&&head!=null){
-                        var rows=archive.recent(head.epoch(),now,getApplicationContext());
+                        var rows=archive.recent(head.epoch(),now,period,getApplicationContext());
                         var after=ledger.head(WorkingOwnerState.PROFILE);
                         if(after!=null&&after.epoch()==head.epoch()&&owner.ready())loaded=rows;
                     }
@@ -462,12 +472,14 @@ public final class WorkSourceStatusActivity extends Activity {
                     finish(signal);
                     if(!hasWindowFocus()||!new WorkingOwnerState(this).ready())return;
                     if(window==null){result.setText("Веб-история недоступна.");return;}
+                    plotPeriod.setText("Период графика: "+period.hours+" ч");
+                    plotPeriod.setVisibility(android.view.View.VISIBLE);
                     if(window.points().isEmpty()){
-                        result.setText("В отдельной веб-истории нет сохранённых точек за сутки.");return;
+                        result.setText("В отдельной веб-истории нет сохранённых точек за "+period.label+".");return;
                     }
                     result.setText("Неподтверждённая веб-история: "+window.points().size()
-                        +" точек за сутки"+(window.clipped()?" (только последние 288).":".")+" Не для лечения.");
-                    webPlot.show(window.points(),now);webPlot.setVisibility(android.view.View.VISIBLE);
+                        +" точек за "+period.label+(window.clipped()?" (только последние 288).":".")+" Не для лечения.");
+                    webPlot.show(window.points(),now,period);webPlot.setVisibility(android.view.View.VISIBLE);
                 });
             });
         }catch(RejectedExecutionException busy){finish(signal);result.setText("Предыдущий запрос ещё завершается.");}
@@ -631,6 +643,7 @@ public final class WorkSourceStatusActivity extends Activity {
         if(legacyHistory!=null)legacyHistory.setEnabled(enabled&&!legacyPolling);
         if(saveWebHistory!=null)saveWebHistory.setEnabled(enabled&&!legacyPolling);
         if(openWebPlot!=null)openWebPlot.setEnabled(enabled&&!legacyPolling);
+        if(plotPeriod!=null)plotPeriod.setEnabled(enabled&&!legacyPolling);
         if(viewUnits!=null)viewUnits.setEnabled(enabled&&!legacyPolling);
         if(viewZone!=null)viewZone.setEnabled(enabled&&!legacyPolling&&timeView!=null);
         if(versionOnly!=null)versionOnly.setEnabled(enabled&&!legacyPolling);

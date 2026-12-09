@@ -17,14 +17,24 @@ final class WorkWebHistoryArchive extends SQLiteOpenHelper {
     record Window(java.util.List<Point> points,boolean clipped){
         Window {points=java.util.List.copyOf(points);}
     }
-    Window recent(long epoch,long now,Context context){
-        if(epoch<0||now<=86_400_000L)throw new IllegalArgumentException("Invalid history cut");
+    enum Period {
+        DAY(24,"сутки"), THREE(3,"3 ч"), SIX(6,"6 ч");
+        final long millis;
+        final int hours;
+        final String label;
+        Period(int hours,String label){this.hours=hours;this.label=label;this.millis=hours*3_600_000L;}
+        Period next(){return switch(this){case DAY -> THREE;case THREE -> SIX;case SIX -> DAY;};}
+    }
+    Window recent(long epoch,long now,Context context){return recent(epoch,now,Period.DAY,context);}
+    Window recent(long epoch,long now,Period period,Context context){
+        Objects.requireNonNull(period);
+        if(epoch<0||now<=period.millis)throw new IllegalArgumentException("Invalid history cut");
         if(!new File(context.getNoBackupFilesDir(),"isolated-web-sgv-v1.sqlite").isFile())
             return new Window(java.util.List.of(),false);
         var points=new java.util.ArrayList<Point>();
         try(var q=getReadableDatabase().query(TABLE,new String[]{"measured_ms","mgdl"},
                 "profile=? AND epoch=? AND measured_ms>=? AND measured_ms<=?",
-                new String[]{WorkingOwnerState.PROFILE,Long.toString(epoch),Long.toString(now-86_400_000L),Long.toString(now)},
+                new String[]{WorkingOwnerState.PROFILE,Long.toString(epoch),Long.toString(now-period.millis),Long.toString(now)},
                 null,null,"measured_ms DESC","289")){
             while(q.moveToNext()){
                 if(points.size()==288)return new Window(points,true);

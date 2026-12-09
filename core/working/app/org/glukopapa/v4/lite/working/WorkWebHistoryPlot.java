@@ -14,6 +14,7 @@ final class WorkWebHistoryPlot extends View {
     private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
     private List<WorkWebHistoryArchive.Point> points=List.of();
     private long now;
+    private WorkWebHistoryArchive.Period period=WorkWebHistoryArchive.Period.DAY;
     private boolean mmol;
     WorkWebHistoryPlot(Context c){
         super(c);displayMmol(false);
@@ -32,7 +33,9 @@ final class WorkWebHistoryPlot extends View {
         return mmol?mmolLabel(raw)+" ммоль/л":raw.stripTrailingZeros().toPlainString()+" mg/dL";
     }
     private String axis(int raw){return mmol?mmolLabel(BigDecimal.valueOf(raw)):Integer.toString(raw);}
-    void show(List<WorkWebHistoryArchive.Point> p,long end){points=List.copyOf(p);now=end;invalidate();}
+    void show(List<WorkWebHistoryArchive.Point> p,long end,WorkWebHistoryArchive.Period selected){
+        points=List.copyOf(p);now=end;period=selected;invalidate();
+    }
     void clear(){points=List.of();now=0;invalidate();}
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);
@@ -48,10 +51,10 @@ final class WorkWebHistoryPlot extends View {
         canvas.drawLine(l,t,l,b,ink);canvas.drawLine(l,b,r,b,ink);
         ink.setColor(Color.DKGRAY);ink.setTextSize(11*dp);
         canvas.drawText(axis(hi),2*dp,t+4*dp,ink);canvas.drawText(axis(lo),2*dp,b,ink);
-        canvas.drawText("−24 ч",l,b+16*dp,ink);canvas.drawText("сейчас",r-42*dp,b+16*dp,ink);
+        canvas.drawText("−"+period.hours+" ч",l,b+16*dp,ink);canvas.drawText("сейчас",r-42*dp,b+16*dp,ink);
         ink.setColor(Color.rgb(64,79,161));
         for(var p:points){
-            float x=l+(r-l)*(1f-(now-p.measuredMs())/86_400_000f);
+            float x=l+(r-l)*(1f-(now-p.measuredMs())/(float)period.millis);
             float y=b-(b-t)*(p.mgDl()-lo)/(hi-lo);
             canvas.drawCircle(x,y,3*dp,ink);
         }
