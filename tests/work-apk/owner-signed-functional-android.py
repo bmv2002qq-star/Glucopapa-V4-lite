@@ -136,7 +136,7 @@ def loopback_runtime(kits):
             adb("uninstall",pkg,check=False)
 
 
-def main(loopback=False,protected=False,update=False):
+def main(loopback=False,protected=False,update_role=None):
     expected_source=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
     with tempfile.TemporaryDirectory(prefix="gp4-disposable-owner-proof-") as td:
         work=pathlib.Path(td)
@@ -185,18 +185,19 @@ def main(loopback=False,protected=False,update=False):
             test=runpy.run_path(str(pathlib.Path(__file__).with_name("functional-bound-attempt-probe.py")))
             upgrade=None
             verify_updated=None
-            if update:
+            if update_role is not None:
+                if update_role not in ("m02","m03"):raise AssertionError("Invalid recording module upgrade role")
                 updated=work/"updated"
                 updated.mkdir()
-                for role in ("core","m01","m03"):
-                    (updated/(role+".apk")).hardlink_to(out/(role+".apk"))
-                entry_env=dict(os.environ,WORK_ENTRY_KEYSTORE=str(keys/"m02.p12"),WORK_ENTRY_ALIAS="glucopapa",
-                               WORK_ENTRY_PASS=password["m02"],WORK_ENTRY_VERSION_CODE="6",
+                for role in roles:
+                    if role!=update_role:(updated/(role+".apk")).hardlink_to(out/(role+".apk"))
+                entry_env=dict(os.environ,WORK_ENTRY_KEYSTORE=str(keys/(update_role+".p12")),WORK_ENTRY_ALIAS="glucopapa",
+                               WORK_ENTRY_PASS=password[update_role],WORK_ENTRY_VERSION_CODE="6",
                                WORK_CORE_SIGNER_SHA256=components["core"]["certificateSha256"],WORK_ENTRY_BOUND_TRIAL="true")
-                subprocess.run(["bash",root/"tools/build-work-entry.sh","m02",updated],cwd=root,env=entry_env,
+                subprocess.run(["bash",root/"tools/build-work-entry.sh",update_role,updated],cwd=root,env=entry_env,
                                check=True,timeout=120,capture_output=True,text=True)
                 new_meta=json.loads(json.dumps(metadata))
-                new_meta["components"]["m02"]["versionCode"]=6
+                new_meta["components"][update_role]["versionCode"]=6
                 updated_config=work/"updated.json"
                 updated_config.write_text(json.dumps(new_meta),encoding="utf-8")
                 updated_inventory=updated/"apk-inventory.json"
@@ -208,7 +209,7 @@ def main(loopback=False,protected=False,update=False):
                 later=json.loads(updated_inventory.read_text())
                 if later["scope"]!="protected-recovery-emulator-only":
                     raise AssertionError("Updated set escaped the protected emulator profile")
-                upgrade=(updated/"m02.apk",{row["packageName"]:row["sha256"] for row in later["apk"]})
+                upgrade=(update_role,updated/(update_role+".apk"),{row["packageName"]:row["sha256"] for row in later["apk"]})
                 verify_updated=[*verifier,"verify",*updated_args]
             test["main"](kits,first=True,expected_apks=expected_apks,upgrade=upgrade)
             subprocess.run(verify,check=True,timeout=100,capture_output=True,text=True)
@@ -228,7 +229,8 @@ def main(loopback=False,protected=False,update=False):
 
 if __name__=="__main__":
     if sys.argv[1:] not in (["--functional-android"],["--functional-android","--loopback"],
-                            ["--protected-android"],["--protected-update-android"]):
-        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android [--loopback] | --protected-android | --protected-update-android")
-    update="--protected-update-android" in sys.argv[1:]
-    main(loopback="--loopback" in sys.argv[1:],protected=update or "--protected-android" in sys.argv[1:],update=update)
+                            ["--protected-android"],["--protected-update-android"],["--protected-update-m03-android"]):
+        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android [--loopback] | --protected-android | --protected-update-android | --protected-update-m03-android")
+    update_role={"--protected-update-android":"m02","--protected-update-m03-android":"m03"}.get(sys.argv[1])
+    main(loopback="--loopback" in sys.argv[1:],protected=update_role is not None or "--protected-android" in sys.argv[1:],
+         update_role=update_role)

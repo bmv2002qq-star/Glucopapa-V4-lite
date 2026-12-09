@@ -174,25 +174,30 @@ def verify_installed(adb,expected_apks):
         if not result or result[0]!=digest:
             raise AssertionError("Installed APK differs from the verified build: "+pkg)
 
-def verify_protected_update(adb,initial,upgrade_path,updated):
-    meal_pkg=e.PKGS["m02"]
-    if initial.keys()!=updated.keys() or {pkg for pkg in initial if initial[pkg]!=updated[pkg]}!={meal_pkg}:
-        raise AssertionError("The upgrade test must replace only M02")
+def verify_protected_update(adb,initial,role,upgrade_path,updated):
+    if role not in ("m02","m03"):
+        raise AssertionError("Only a protected recording module may update")
+    pkg=e.PKGS[role]
+    if initial.keys()!=updated.keys() or {item for item in initial if initial[item]!=updated[item]}!={pkg}:
+        raise AssertionError("The upgrade test must replace only its chosen recording module")
+    stage=meal.stage_meal if role=="m02" else shot.stage_entry
     e.journal("Показано записей: 3")
-    adb("shell","am","force-stop",meal_pkg)
-    e.receipt("m02")
+    adb("shell","am","force-stop",pkg)
+    e.receipt(role)
     if "Success" not in adb("install","-r",str(upgrade_path)).splitlines():
-        raise AssertionError("Protected M02 did not update in place")
+        raise AssertionError("Protected recording module did not update in place")
     verify_installed(adb,updated)
-    adb("shell","am","force-stop",meal_pkg)
-    e.receipt("m02")
+    adb("shell","am","force-stop",pkg)
+    e.receipt(role)
+    if u.node(pkg,"Запись подтверждена").get("enabled")!="false":
+        raise AssertionError("A receipt-backed entry became replayable after updating")
     e.journal("Показано записей: 3")
-    u.launch(e.ACTS["m02"]);e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
-    e.expect("m02","Локальная попытка закрыта.")
-    meal.stage_meal();e.approve();e.receipt("m02")
+    u.launch(e.ACTS[role]);e.tap(role,"Закрыть попытку");e.tap(role,"Закрыть")
+    e.expect(role,"Локальная попытка закрыта.")
+    stage();e.approve();e.receipt(role)
     e.journal("Показано записей: 4")
     verify_installed(adb,updated)
-    print("PASS protected M02 in-place update preserved its receipt and all three recovering rows, accepted one fresh meal, and kept CORE/M01/M03 bytes unchanged",flush=True)
+    print(f"PASS protected {role.upper()} in-place update recovered the same receipt, blocked resend, accepted one fresh fact and left the other three APKs unchanged",flush=True)
 
 def main(out,restore=False,first=False,expected_apks=None,upgrade=None):
     adb=u.adb
