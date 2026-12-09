@@ -25,6 +25,28 @@ public final class XdripHttpReaderTest{
         };
     }
     static String at(Instant stamp){return "["+ROW.replace("180.125","180").replace(Long.toString(T.toEpochMilli()),Long.toString(stamp.toEpochMilli()))+"]";}
+    /** Shape from official xDrip 99484ef; all field values below are made up. */
+    static void publisherShape(AtomicReference<Reply> response)throws Exception{
+        var measured=T.minusMillis(3_211);
+        var fmt=java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ",java.util.Locale.US);
+        for(var zone:java.util.List.of(ZoneOffset.ofHours(3),ZoneOffset.ofHoursMinutes(-3,-30))){
+            var stamp=fmt.withZone(zone).format(measured);
+            var wire=("""
+                [{"_id":"invented-fixture","device":"Mock","dateString":"%s","sysTime":"%s",
+                  "date":%d,"sgv":144,"delta":-0.500,"direction":"Flat","noise":1,
+                  "filtered":143000,"unfiltered":144000,"rssi":100,"type":"sgv","units_hint":"mmol"}]
+                """).formatted(stamp,stamp,measured.toEpochMilli());
+            response.set(reply(200,wire));
+            var batch=XdripHttpReader.readLatestV2("synthetic-p1",Clock.fixed(T,ZoneOffset.UTC),INTAKE);
+            check(!batch.historyProven()&&batch.readings().size()==1,"publisher live response is only a display point");
+            var row=batch.readings().get(0);
+            check(row.raw().measured().equals(measured)&&row.raw().value().intValueExact()==144
+                &&row.raw().unit()==CgmIntake.Unit.MG_DL,"publisher offsets and display-unit hint do not change wire measurement");
+            check(row.quality()==CgmIntake.Quality.UNVERIFIED_SOURCE&&row.normalizedMmolL()==null
+                &&INTAKE.snapshot("synthetic-p1").isEmpty(),"publisher-shaped HTTP remains unverified and unsaved");
+        }
+        System.out.println("PASS official xDrip 99484ef wire shape at positive and negative offsets, display hint is not wire unit");
+    }
     static void receiptTimes(AtomicReference<Reply> reply)throws Exception{
         Instant sample=T.plusMillis(800),received=T.plusMillis(1200);
         reply.set(reply(200,at(sample)));
@@ -77,6 +99,7 @@ public final class XdripHttpReaderTest{
             reject(response,reply(200," ".repeat(XdripHttpReader.MAX_BYTES+1)));
             response.set(reply(200,"[]"));
             check(XdripHttpReader.read("synthetic-p1",1,T,INTAKE).readings().isEmpty(),"empty response");
+            publisherShape(response);
             receiptTimes(response);
             System.out.println("PASS XdripHttpReader "+count+"/"+count);
         }finally{server.stop(0);}
