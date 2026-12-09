@@ -1,0 +1,406 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GlucoPapa V4 Lite M01 WORK Bundle/Intent contract",
+  "description": "Canonical client messages and provider replies, not Android authorization. Parallel row lengths, chronology, identity, snapshot expiry and transaction checks are runtime invariants.",
+  "$defs": {
+    "PageQuery": {
+      "type": "object",
+      "required": [
+        "api",
+        "profile",
+        "from",
+        "to",
+        "limit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "api": {
+          "const": 1
+        },
+        "profile": {
+          "const": "local-owner"
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 35,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+          "format": "date-time"
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 35,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+          "format": "date-time"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "rowAmendment": {
+          "type": "boolean"
+        },
+        "wantChangeTag": {
+          "type": "boolean"
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{48}$"
+        }
+      }
+    },
+    "NutritionQuery": {
+      "type": "object",
+      "required": [
+        "api",
+        "profile",
+        "from",
+        "to",
+        "limit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "api": {
+          "const": 1
+        },
+        "profile": {
+          "const": "local-owner"
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 35,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+          "format": "date-time"
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 35,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+          "format": "date-time"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "rowAmendment": {
+          "type": "boolean"
+        },
+        "wantChangeTag": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SnapshotQuery": {
+      "type": "object",
+      "required": [
+        "api",
+        "profile",
+        "changeTag"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "api": {
+          "const": 1
+        },
+        "profile": {
+          "const": "local-owner"
+        },
+        "changeTag": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "SnapshotReply": {
+      "type": "object",
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "UNCHANGED",
+            "CHANGED",
+            "DENIED",
+            "BAD_QUERY",
+            "UNAVAILABLE"
+          ]
+        }
+      }
+    },
+    "PageReply": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "code"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "enum": [
+                "DENIED",
+                "BAD_QUERY",
+                "RESTART",
+                "UNAVAILABLE"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "code",
+            "ids",
+            "occurred",
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "OK"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+              },
+              "maxItems": 50,
+              "uniqueItems": true
+            },
+            "occurred": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 35,
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+                "format": "date-time"
+              },
+              "maxItems": 50
+            },
+            "kind": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "MEAL",
+                  "INJECTION"
+                ]
+              },
+              "maxItems": 50
+            },
+            "amended": {
+              "type": "array",
+              "items": {
+                "type": "boolean"
+              },
+              "maxItems": 50
+            },
+            "next": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{48}$"
+            },
+            "changeTag": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      ]
+    },
+    "NutritionReply": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "code"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "enum": [
+                "DENIED",
+                "BAD_QUERY",
+                "RESTART",
+                "UNAVAILABLE"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "code",
+            "ids",
+            "occurred",
+            "kind",
+            "nutrition"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "const": "OK"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+              },
+              "maxItems": 50,
+              "uniqueItems": true
+            },
+            "occurred": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 35,
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+                "format": "date-time"
+              },
+              "maxItems": 50
+            },
+            "kind": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "MEAL",
+                  "INJECTION"
+                ]
+              },
+              "maxItems": 50
+            },
+            "amended": {
+              "type": "array",
+              "items": {
+                "type": "boolean"
+              },
+              "maxItems": 50
+            },
+            "next": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{48}$"
+            },
+            "changeTag": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "nutrition": {
+              "$ref": "#/$defs/Nutrition"
+            }
+          }
+        }
+      ]
+    },
+    "Nutrition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "tooMany"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tooMany": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "tooMany",
+            "meals",
+            "totals",
+            "missing"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tooMany": {
+              "const": false
+            },
+            "meals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 500
+            },
+            "totals": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                  }
+                ]
+              },
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 500
+              },
+              "maxItems": 4,
+              "minItems": 4
+            }
+          }
+        }
+      ]
+    },
+    "OpenCorrectionEntry": {
+      "type": "object",
+      "required": [
+        "domain",
+        "caller",
+        "component",
+        "action",
+        "data",
+        "clipData",
+        "extras"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "const": "FUNCTIONAL_WORK"
+        },
+        "caller": {
+          "const": "org.glukopapa.v4.lite.m01.WorkJournalActivity"
+        },
+        "component": {
+          "const": "org.glukopapa.v4.lite.working.WorkJournalLinkActivity"
+        },
+        "action": {
+          "const": "org.glukopapa.v4.lite.core.OPEN_EXACT_JOURNAL"
+        },
+        "data": {
+          "type": "null"
+        },
+        "clipData": {
+          "type": "null"
+        },
+        "extras": {
+          "type": "object",
+          "required": [
+            "journalFactId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "journalFactId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -5,6 +5,10 @@ on:
     branches: [main, integration/v4-lite]
     paths:
       - 'docs/api-v1.schema.json'
+      - 'docs/work-m01.schema.json'
+      - 'core/working/**/WorkJournalLinkActivity.java'
+      - 'core/working/**/WorkingJournalLinkGrant.java'
+      - 'modules/m01/working/**/WorkingJournalClient.java'
       - 'core/working/AndroidManifest.xml'
       - 'core/working/**/WorkingJournalContentPort.java'
       - 'core/working/**/WorkingFactProposalProvider.java'
@@ -26,6 +30,7 @@ jobs:
       - run: python -m pip install jsonschema==4.23.0
       - run: python tests/api-v1/test_schema.py
       - run: python tests/api-v1/test_work_ports.py
+      - run: python tests/api-v1/test_work_m01.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
