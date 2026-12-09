@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     env:
+      XDRIP_MOCK_TEST: "${{ startsWith(github.event.head_commit.message, 'test(core): exercise the official xDrip mock') && '--publisher-mock' || '' }}"
       XDRIP_DIGEST_TEST: "${{ startsWith(github.event.head_commit.message, 'test(core): reject xDrip APK byte mismatch') && '--wrong-digest' || '' }}"
     steps:
       - uses: actions/checkout@v4
@@ -54,14 +55,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 official xDrip with no source or history
+      - name: Android 16 official xDrip with a disposable profile
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'args=(); if [[ -n "$XDRIP_DIGEST_TEST" ]]; then args+=("$XDRIP_DIGEST_TEST"); fi; python3 tests/work-apk/official-xdrip/probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/official-xdrip.txt'
+          script: bash -o pipefail -c 'args=(); if [[ -n "$XDRIP_DIGEST_TEST" ]]; then args+=("$XDRIP_DIGEST_TEST"); fi; if [[ -n "$XDRIP_MOCK_TEST" ]]; then args+=("$XDRIP_MOCK_TEST"); fi; python3 tests/work-apk/official-xdrip/probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/official-xdrip.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
