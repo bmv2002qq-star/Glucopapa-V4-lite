@@ -213,6 +213,12 @@ JAVA
         "$core_manifest" > "$restore_manifest"
       core_manifest="$restore_manifest"
     fi
+    if [[ "$first_restore_qa" == true ]]; then
+      first_manifest="$t/FirstRestoreTest.xml"
+      sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.protectedFirstRestoreTest" android:value="true"/>' \
+        "$core_manifest" > "$first_manifest"
+      core_manifest="$first_manifest"
+    fi
     core_assets="$t/functional-v2-assets"
     mkdir "$core_assets"
     cp core/working/assets/* core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$core_assets/"

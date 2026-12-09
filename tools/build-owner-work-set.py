@@ -72,13 +72,23 @@ def owner_keys(expected,env,java):
     return store
 
 
-def run_builder(args,base_env,bindings,*,functional_core=False):
+def run_builder(args,base_env,bindings,*,functional_core=False,protected_role=None):
     env=base_env.copy();env.update(bindings)
     for f in FLAGS:env.pop(f,None)
     if functional_core:
         if len(args)!=3 or args[0]!="tools/build-work-pair.sh" or args[2]!="core":
             raise ValueError("Functional profile is restricted to the exact CORE builder")
         env["WORK_LEDGER_V2_FUNCTIONAL"]="true"
+    if protected_role=="core":
+        if not functional_core or len(args)!=3 or args[0]!="tools/build-work-pair.sh" or args[2]!="core":
+            raise ValueError("Protected recovery fixture is restricted to the exact CORE builder")
+        env.update(WORK_FUNCTIONAL_BOUND_QA="true",WORK_FUNCTIONAL_BOUND_RESTORE_QA="true",
+                   WORK_FUNCTIONAL_FIRST_RESTORE_QA="true")
+    elif protected_role in ("m02","m03"):
+        if len(args)!=3 or args[0]!="tools/build-work-entry.sh" or args[1]!=protected_role:
+            raise ValueError("Protected attempt build is restricted to the exact recording module")
+        env["WORK_ENTRY_BOUND_TRIAL"]="true"
+    elif protected_role is not None:raise ValueError("Unknown protected role")
     env["PYTHONDONTWRITEBYTECODE"]="1"
     p=subprocess.run(["bash",str(ROOT/args[0]),*map(str,args[1:])],cwd=ROOT,env=env,
         capture_output=True,check=False,timeout=240)
@@ -131,7 +141,8 @@ def xdrip_bindings(path,tools,verify_apk=None):
             "WORK_XDRIP_VERSION_NAME":name,"WORK_XDRIP_APK_SHA256":sha}
 
 
-def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=None,*,functional_v2_fresh_install=False):
+def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=None,*,functional_v2_fresh_install=False,protected_recovery_test=False):
+    functional_v2_fresh_install=functional_v2_fresh_install or protected_recovery_test
     no_trial(os.environ)
     expected=verify.config(outside(config_path,ROOT))
     head=git("rev-parse","HEAD")
@@ -160,7 +171,8 @@ def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=N
             core_env["WORK_PEER_SIGNER_SHA256"]=keys["m01"][4]
             m01_env={k:v for k,v in pair.items() if k.startswith("WORK_M01_")}
             m01_env["WORK_PEER_SIGNER_SHA256"]=keys["core"][4]
-            run_builder(["tools/build-work-pair.sh",core_dir,"core"],base,core_env,functional_core=True)
+            run_builder(["tools/build-work-pair.sh",core_dir,"core"],base,core_env,functional_core=True,
+                        protected_role="core" if protected_recovery_test else None)
             run_builder(["tools/build-work-pair.sh",m01_dir,"m01"],base,m01_env)
             folder.mkdir()
             (core_dir/"core.apk").rename(folder/"core.apk")
@@ -171,9 +183,11 @@ def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=N
             values={"WORK_CORE_SIGNER_SHA256":keys["core"][4]}
             for setting,value in zip(("KEYSTORE","ALIAS","PASS","VERSION_CODE"),keys[role]):
                 values["WORK_ENTRY_"+setting]=value
-            run_builder(["tools/build-work-entry.sh",role,folder],base,values)
+            run_builder(["tools/build-work-entry.sh",role,folder],base,values,
+                        protected_role=role if protected_recovery_test else None)
         tools=sdk/"build-tools/34.0.0"
-        manifest=verify.inspect(folder,expected,tools,functional_v2_fresh_install=functional_v2_fresh_install)
+        manifest=verify.inspect(folder,expected,tools,functional_v2_fresh_install=functional_v2_fresh_install,
+                                protected_recovery_test=protected_recovery_test)
         if git("rev-parse","HEAD")!=head:raise ValueError("Source changed while building")
         clean()
         import json
@@ -182,7 +196,9 @@ def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=N
         if dest.exists():raise ValueError("Destination already exists")
         folder.rename(dest)
     print("PASS local technical build and verified owner identities; no publication performed")
-    if functional_v2_fresh_install:
+    if protected_recovery_test:
+        print("Protected recovery: testOnly Android 16 emulator set; not a release or an in-place update.")
+    elif functional_v2_fresh_install:
         print("Functional V2: clean Android 16 installation only; not an update or data migration.")
 
 
@@ -193,11 +209,14 @@ def main():
     p.add_argument("--keys-dir",type=pathlib.Path,help="Existing local role.p12 stores; prompt without echo")
     p.add_argument("--alias",default="glucopapa",help="Shared local entry alias for the four separate stores")
     p.add_argument("--trusted-xdrip-apk",type=pathlib.Path,help="An independently trusted APK, not a download or auto-approved installed copy")
-    p.add_argument("--functional-v2-fresh-install",action="store_true",
+    profile=p.add_mutually_exclusive_group()
+    profile.add_argument("--functional-v2-fresh-install",action="store_true",
         help="Build the clean Android 16 functional V2 profile only for a fresh installation")
+    profile.add_argument("--protected-recovery-test",action="store_true",
+        help="Assemble and verify all protected first-restore APKs for an Android 16 emulator; not a release")
     args=p.parse_args()
     try:build(args.expected,args.out,args.keys_dir,args.alias,args.trusted_xdrip_apk,
-        functional_v2_fresh_install=args.functional_v2_fresh_install)
+        functional_v2_fresh_install=args.functional_v2_fresh_install,protected_recovery_test=args.protected_recovery_test)
     except (EOFError,getpass.GetPassWarning,KeyboardInterrupt):
         print("REJECTED: Local password entry cancelled or unavailable",file=sys.stderr);return 1
     except (ValueError,OSError,KeyError,subprocess.SubprocessError,zipfile.BadZipFile) as e:

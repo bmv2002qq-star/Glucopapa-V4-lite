@@ -1,0 +1,38 @@
+name: V4 Lite protected recovery set verification
+on:
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - 'tools/build-owner-work-set.py'
+      - 'tools/verify-work-set.py'
+      - 'tests/work-apk/owner-signed-build-probe.py'
+      - '.github/workflows/v4-work-protected-recovery-set.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'build-tools;34.0.0' 'platform-tools' 'emulator'
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+      - name: Build and verify the four test-only recovery APKs with disposable keys
+        run: python3 tests/work-apk/owner-signed-build-probe.py --protected-recovery-test

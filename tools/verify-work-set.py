@@ -71,6 +71,13 @@ def config(path):
 
 WORK_ROOT="org.glukopapa.v4.lite."
 FUNCTIONAL_MARKER=WORK_ROOT+"functionalLedgerV2"
+RECOVERY_MARKER=WORK_ROOT+"protectedFirstRestoreTest"
+ATTEMPT_MARKER=WORK_ROOT+"internalAttemptV2"
+ATTEMPT_PROVIDER=WORK_ROOT+"working.WorkBoundAttemptProvider"
+ATTEMPT_AUTHORITY=WORK_ROOT+"core.attempts"
+RECOVERY_ACTIVITY=WORK_ROOT+"working.WorkFunctionalBoundRestoreHost"
+RECOVERY_CORE_CLASSES={"WorkBoundAttemptProvider","WorkingV2FilesActivity","WorkingCorrectionRestore",
+                       "WorkFunctionalBoundRestoreHost","ProtectedOriginalFile"}
 EXPLICIT_MEAL_PICKER=WORK_ROOT+"working.WorkMealLinkPickerActivity"
 EXPLICIT_JOURNAL_DETAIL=WORK_ROOT+"working.WorkJournalLinkActivity"
 FUNCTIONAL_EXPLICIT=(EXPLICIT_MEAL_PICKER,EXPLICIT_JOURNAL_DETAIL)
@@ -126,12 +133,21 @@ def manifest_nodes(xml,*,track_unknown_attrs=False):
     return root[0][2]
 
 
-def verify_functional_manifest(root,app,role):
+def verify_functional_manifest(root,app,role,protected_recovery_test=False):
     metadata=[attrs for tag,attrs,_ in app if tag=="meta-data"]
     expected_meta=[{"name":FUNCTIONAL_MARKER,"value":"true"}] if role=="core" else [
         {"name":WORK_ROOT+"work.module","value":role},
         {"name":WORK_ROOT+"work.apiMin","value":"1"},
         {"name":WORK_ROOT+"work.apiMax","value":"1"}]
+    if protected_recovery_test:
+        if role=="core":expected_meta.append({"name":RECOVERY_MARKER,"value":"true"})
+        elif role in ("m02","m03"):
+            expected_meta.append({"name":ATTEMPT_MARKER,"value":"true"})
+            queries=[node for tag,_,nodes in root if tag=="queries" for node in nodes if node[0]=="provider"]
+            expected_queries=[("provider",{"authorities":WORK_ROOT+"core."+port},[])
+                              for port in ("offer","receipts","attempts")]
+            if len(queries)!=len(expected_queries) or any(q not in queries for q in expected_queries):
+                raise ValueError("Unexpected protected module provider visibility for "+role)
     if (sorted(metadata,key=lambda item:item.get("name",""))!=sorted(expected_meta,key=lambda item:item["name"])
         or any(attrs.get("name")==FUNCTIONAL_MARKER for _,attrs,_ in root)):
         raise ValueError("Unexpected fresh-install profile marker for "+role)
@@ -143,6 +159,12 @@ def verify_functional_manifest(root,app,role):
         expected.update(("activity",name,"true") for name in FUNCTIONAL_EXPLICIT)
     elif role=="m02":
         expected.add(("activity",WORK_ROOT+"working.MealPlanActivity","false"))
+    if protected_recovery_test and role=="core":
+        expected.add(("provider",ATTEMPT_PROVIDER,"true"))
+        expected.add(("activity",RECOVERY_ACTIVITY,"false"))
+        restore=[node for node in app if node[1].get("name")==RECOVERY_ACTIVITY]
+        if restore!=[("activity",{"name":RECOVERY_ACTIVITY,"exported":"false"},[])]:
+            raise ValueError("Unexpected route on private first restore")
     if components!=expected:
         raise ValueError("Unexpected fresh-install component surface for "+role)
     if role=="core":
@@ -186,16 +208,17 @@ def verify_local_network_resource(network_id,resources,xml):
         raise ValueError("CORE cleartext XML is not the reviewed base-deny / numeric-loopback rule")
 
 
-def verify_surface(xml,role,*,functional_v2_fresh_install=False):
+def verify_surface(xml,role,*,functional_v2_fresh_install=False,protected_recovery_test=False):
     root=manifest_nodes(xml,track_unknown_attrs=functional_v2_fresh_install)
     network=work_network_manifest(root,role)
     apps=[children for tag,_,children in root if tag=="application"]
     if len(apps)!=1:raise ValueError("Expected one Android application")
-    if functional_v2_fresh_install:verify_functional_manifest(root,apps[0],role)
+    if functional_v2_fresh_install:verify_functional_manifest(root,apps[0],role,protected_recovery_test)
     expected={WORK_ACTIVITY[role]:("activity",None)}
     if role=="core":
         expected.update({n:("provider",a) for n,a in WORK_PROVIDERS.items()})
         if functional_v2_fresh_install:expected.update((name,("activity",None)) for name in FUNCTIONAL_EXPLICIT)
+        if protected_recovery_test:expected[ATTEMPT_PROVIDER]=("provider",ATTEMPT_AUTHORITY)
     seen=set()
     exposed={}
     for tag,attrs,children in apps[0]:
@@ -213,6 +236,9 @@ def verify_surface(xml,role,*,functional_v2_fresh_install=False):
         if functional_v2_fresh_install and role=="core" and name in FUNCTIONAL_EXPLICIT:
             if tag!="activity" or attrs!={"name":name,"exported":"true"} or children:
                 raise ValueError("Unexpected explicit functional manifest route")
+        if protected_recovery_test and name==ATTEMPT_PROVIDER:
+            if attrs!={"name":ATTEMPT_PROVIDER,"exported":"true","grantUriPermissions":"false","authorities":ATTEMPT_AUTHORITY}:
+                raise ValueError("Unexpected protected IPC provider attributes")
         if name==WORK_ACTIVITY[role]:
             launcher=[("action",{"name":"android.intent.action.MAIN"},[]),
                       ("category",{"name":"android.intent.category.LAUNCHER"},[])]
@@ -224,7 +250,8 @@ def verify_surface(xml,role,*,functional_v2_fresh_install=False):
     return network
 
 
-def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
+def inspect(path,expected,tools,*,functional_v2_fresh_install=False,protected_recovery_test=False):
+    functional_v2_fresh_install=functional_v2_fresh_install or protected_recovery_test
     if functional_v2_fresh_install and expected["purpose"]!="owner-approved-pins":
         raise ValueError("Explicit fresh-install verification requires the approved owner pins")
     inventory=[]
@@ -235,7 +262,9 @@ def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
     for role in ROLES:
         apk=path/(role+".apk")
         if apk.is_symlink() or not apk.is_file():raise ValueError("Invalid APK path")
-        observed[role]=gate.check(apk,role,expected["components"][role]["certificateSha256"],tools)
+        qa_core=protected_recovery_test and role=="core"
+        observed[role]=gate.check(apk,role,expected["components"][role]["certificateSha256"],tools,
+                                  functional_bound_qa=qa_core,functional_bound_restore_qa=qa_core)
     for role in ROLES:
         apk=path/(role+".apk")
         item=expected["components"][role]
@@ -245,16 +274,29 @@ def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
         if len(fields)!=1 or fields[0][:2]!=(gate.PACKAGE[role],str(item["versionCode"])):
             raise ValueError("Unexpected installed identity/version: "+role)
         xml=gate.cmd(tools/"aapt2","dump","xmltree","--file","AndroidManifest.xml",apk)
-        if any(marker in xml for marker in ("org.glukopapa.v4.lite.internalLedgerV2","org.glukopapa.v4.lite.internalAttemptV2","org.glukopapa.v4.lite.internalBoundV1","org.glukopapa.v4.lite.core.attempts")):
-            raise ValueError("Isolated ledger or attempt path cannot enter an ordinary APK set")
+        markers={WORK_ROOT+"internalLedgerV2",WORK_ROOT+"internalBoundV1",ATTEMPT_MARKER,ATTEMPT_AUTHORITY,RECOVERY_MARKER}
+        allowed=({ATTEMPT_AUTHORITY,RECOVERY_MARKER} if role=="core" else
+                 {ATTEMPT_AUTHORITY,ATTEMPT_MARKER} if role in ("m02","m03") else set()) if protected_recovery_test else set()
+        detected={marker for marker in markers if marker in xml}
+        if detected!=allowed:
+            if not protected_recovery_test:
+                raise ValueError("Isolated ledger or attempt path cannot enter an ordinary APK set")
+            raise ValueError("Protected recovery manifest mode mismatch: "+role)
+        if protected_recovery_test and role in ("core","m02","m03") and item["versionCode"]<2:
+            raise ValueError("Protected recovery needs a matching CORE and protected recording modules")
         if "android.permission.REQUEST_INSTALL_PACKAGES" in xml:
             raise ValueError("Installer probe permission present")
-        network=verify_surface(xml,role,functional_v2_fresh_install=functional_v2_fresh_install)
+        network=verify_surface(xml,role,functional_v2_fresh_install=functional_v2_fresh_install,
+                               protected_recovery_test=protected_recovery_test)
         if network is not None:
             resources=gate.cmd(tools/"aapt2","dump","resources",apk)
             cleartext=gate.cmd(tools/"aapt2","dump","xmltree","--file","res/xml/local_xdrip_network.xml",apk)
             verify_local_network_resource(network,resources,cleartext)
         required=REQUIRED_FUNCTIONAL_CORE_DEX.copy() if functional_v2_fresh_install and role=="core" else set()
+        allowed_classes=(RECOVERY_CORE_CLASSES if role=="core" else
+                         {"BoundFactClient"} if role in ("m02","m03") else set()) if protected_recovery_test else set()
+        required|={b"/"+name.encode()+b";" for name in allowed_classes}
+        forbidden=tuple(item for item in FORBIDDEN_FUNCTIONAL_DEX if item[1:-1].decode("ascii") not in allowed_classes)
         peers=tuple(r for r in ROLES if r!="core") if role=="core" else ("core",)
         pinned={expected["components"][r]["certificateSha256"].encode() for r in peers}
         with zipfile.ZipFile(apk) as z:
@@ -266,7 +308,7 @@ def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
                 if role=="core" and any(s in content for s in QA_UI):
                     raise ValueError("Validation-only route present")
                 if functional_v2_fresh_install:
-                    blocked=next((item for item in FORBIDDEN_FUNCTIONAL_DEX if item in content),None)
+                    blocked=next((item for item in forbidden if item in content),None)
                     if blocked is not None:
                         raise ValueError("Isolated trial or legacy code in fresh-install APK: "+role+" ("+blocked[1:-1].decode("ascii")+")")
                     required={entry for entry in required if entry not in content}
@@ -279,7 +321,8 @@ def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
         inventory.append({"role":role,"packageName":fields[0][0],"file":apk.name,
             "versionCode":item["versionCode"],"versionName":fields[0][2],
             "certificateSha256":item["certificateSha256"],"sha256":sha,"bytes":apk.stat().st_size})
-    return {"schema":"glucopapa-v4-lite-apk-inventory-v1","scope":"technical-identity-only",
+    scope="protected-recovery-emulator-only" if protected_recovery_test else "technical-identity-only"
+    return {"schema":"glucopapa-v4-lite-apk-inventory-v1","scope":scope,
         "purpose":expected["purpose"],"declaredSourceCommit":expected["declaredSourceCommit"],"apk":inventory}
 
 
@@ -290,12 +333,15 @@ def main():
     p.add_argument("--apks",type=pathlib.Path,required=True)
     p.add_argument("--build-tools",type=pathlib.Path,required=True)
     p.add_argument("--inventory",type=pathlib.Path,required=True)
-    p.add_argument("--functional-v2-fresh-install",action="store_true",
+    profile=p.add_mutually_exclusive_group()
+    profile.add_argument("--functional-v2-fresh-install",action="store_true",
         help="Explicitly verify the clean Android 16 owner profile; not update authorization")
+    profile.add_argument("--protected-recovery-test",action="store_true",
+        help="Verify an explicitly assembled protected Android 16 emulator-only recovery set")
     a=p.parse_args()
     try:
         observed=inspect(a.apks,config(a.expected),a.build_tools,
-            functional_v2_fresh_install=a.functional_v2_fresh_install)
+            functional_v2_fresh_install=a.functional_v2_fresh_install,protected_recovery_test=a.protected_recovery_test)
         if a.mode=="record":
             with a.inventory.open("x",encoding="utf-8") as f:
                 f.write(json.dumps(observed,sort_keys=True,indent=2)+"\n")
