@@ -230,8 +230,18 @@ public final class WorkSourceStatusActivity extends Activity {
                 }
                 displayMmol=next;showDisplayUnits();
             });panel.addView(viewUnits);
+            var graphActions=new LinearLayout(this);
+            graphActions.setOrientation(LinearLayout.HORIZONTAL);
             openWebPlot=new Button(this);openWebPlot.setText("График отдельной веб-истории");
-            openWebPlot.setOnClickListener(v->renderWebPlot());panel.addView(openWebPlot);
+            openWebPlot.setOnClickListener(v->renderWebPlot());
+            graphActions.addView(openWebPlot,new LinearLayout.LayoutParams(0,-2,2f));
+            plotPeriod=new Button(this);plotPeriod.setVisibility(android.view.View.GONE);
+            plotPeriod.setOnClickListener(v->{
+                if(!visible||!hasWindowFocus()||current!=null||legacyPolling)return;
+                webPeriod=webPeriod.next();renderWebPlot();
+            });
+            graphActions.addView(plotPeriod,new LinearLayout.LayoutParams(0,-2,1.4f));
+            panel.addView(graphActions);
             if(canPreview && !WorkXdripPin.APK_SHA.isEmpty()){
                 legacyHistory=new Button(this);legacyHistory.setText("Проверить историю xDrip (V2)");
                 legacyHistory.setOnClickListener(v->beginHistory());panel.addView(legacyHistory);
@@ -244,11 +254,6 @@ public final class WorkSourceStatusActivity extends Activity {
         result.setSaveEnabled(false);
         result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(result);
         if(openWebPlot!=null){
-            plotPeriod=new Button(this);plotPeriod.setVisibility(android.view.View.GONE);
-            plotPeriod.setOnClickListener(v->{
-                if(!visible||!hasWindowFocus()||current!=null||legacyPolling)return;
-                webPeriod=webPeriod.next();renderWebPlot();
-            });panel.addView(plotPeriod);
             webPlot=new WorkWebHistoryPlot(this);
             webPlot.displayMmol(displayMmol);
             webPlot.setVisibility(android.view.View.GONE);
