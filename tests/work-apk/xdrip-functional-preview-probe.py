@@ -718,6 +718,9 @@ def main(out, mode=None):
         if "123.5" in adb("shell", "cat", u.DUMP) or p.traces() != before + 2:
             raise AssertionError("Preview value survived background or provider reread")
         print("PASS one original-unit xDrip fixture preview; same Activity clears on background, no new read", flush=True)
+    except (AssertionError, RuntimeError):
+        print(adb("logcat","-d","-b","crash","-t","100",check=False),flush=True)
+        raise
     finally:
         adb("shell", "rm", "-f", u.DUMP, check=False)
         for pkg in reversed(installed):

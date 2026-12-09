@@ -94,7 +94,7 @@ final class WorkWebHistoryPlot extends View {
             float x=xFor(p,l,r);
             float y=b-(b-t)*(p.mgDl()-lo)/(hi-lo);
             canvas.drawCircle(x,y,3*dp,ink);
-            if(p.equals(highlighted)){
+            if(p==highlighted){
                 ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(2*dp);
                 canvas.drawCircle(x,y,6*dp,ink);ink.setStyle(Paint.Style.FILL);
             }
