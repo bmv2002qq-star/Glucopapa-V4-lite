@@ -11,7 +11,11 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import static org.glukopapa.v4.lite.research.iob.SyntheticHistory.*;
+import org.glukopapa.v4.lite.research.iob.SyntheticHistory.Head;
+import org.glukopapa.v4.lite.research.iob.SyntheticHistory.Kind;
+import org.glukopapa.v4.lite.research.iob.SyntheticHistory.Scope;
+import org.glukopapa.v4.lite.research.iob.SyntheticHistory.Stamp;
+import org.glukopapa.v4.lite.research.iob.SyntheticHistory.State;
 import static org.glukopapa.v4.lite.research.iob.SyntheticHistoryAdmission.*;
 import static org.glukopapa.v4.lite.research.iobnumeric.FixtureIob.*;
 
