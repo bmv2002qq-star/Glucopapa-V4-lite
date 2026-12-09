@@ -33,6 +33,7 @@ public class CorrectionRestoreInstrument extends Instrumentation {
     private static void checkEmptyOnly(Context c,byte[] archive,String profile,char[] phrase,String originalId,String digest)throws Exception{
         var dir=Files.createTempDirectory(c.getCacheDir().toPath(),"gp4-empty-restore-");
         var dbFile=dir.resolve("empty.sqlite");
+        java.nio.file.Path fixtureOriginal=null;
         try(var db=SQLiteDatabase.openOrCreateDatabase(dbFile.toFile(),null)){
             db.setForeignKeyConstraintsEnabled(true);
             try(var v1=c.getAssets().open("v4-working-ledger-v1.sql");
@@ -52,13 +53,18 @@ public class CorrectionRestoreInstrument extends Instrumentation {
             db.execSQL("UPDATE core_profile SET epoch=0 WHERE profile_id=?",new Object[]{profile});
             try(var ticket=restore.prepareEmpty(archive,profile,phrase)){
                 var result=restore.confirmed(ticket,phrase);
+                fixtureOriginal=c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2")
+                    .resolve(result.protectedOriginal());
                 check(result.epoch()==1&&result.facts()==2&&result.corrections()==1,"Exact empty restore");
             }
             check(digest.equals(value(db,"SELECT request_digest FROM core_fact WHERE fact_id=?",originalId)),"Base receipt changed");
             check(originalId.equals(value(db,"SELECT meal_fact_id FROM core_fact WHERE kind='INJECTION'")),"Meal link changed");
             reject(()->restore.prepareEmpty(archive,profile,phrase),"fresh empty journal");
             System.out.println("PASS empty-only V2 recovery validates a fresh profile twice, keeps the exact receipt and meal link, and cannot run twice");
-        }finally{WorkingCorrectionExport.clear(dbFile);Files.deleteIfExists(dir);}
+        }finally{
+            if(fixtureOriginal!=null)Files.deleteIfExists(fixtureOriginal);
+            WorkingCorrectionExport.clear(dbFile);Files.deleteIfExists(dir);
+        }
     }
 
     @Override public void onStart(){
@@ -99,11 +105,6 @@ public class CorrectionRestoreInstrument extends Instrumentation {
                 if(!rollbackProbe()){
                     reject(()->restore.prepareEmpty(clean,profile,pass),"fresh empty journal");
                     checkEmptyOnly(c,clean,profile,pass,meal.factId(),meal.digest());
-                    // The happy-path test below still expects the ordinary protected-original directory initially empty.
-                    var recovery=c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2");
-                    try(var originals=Files.list(recovery)){
-                        for(var file:originals.toList())Files.delete(file);
-                    }
                 }
                 var closed=restore.prepare(clean,profile,pass);closed.close();
                 reject(()->restore.confirmed(closed,pass),"Closed");
