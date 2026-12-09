@@ -295,6 +295,10 @@ def check_legacy_history(adb,out):
         def log_message(self,*args): pass
         def do_GET(self):
             paths.append(self.path)
+            if self.path=="/sgv.json?count=1":
+                data=json.dumps([{"date":(int(time.time())-2)*1000,"sgv":126}]).encode("ascii")
+                self.send_response(200);self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
+                return
             if self.path!="/sgv.json?count=288":
                 self.send_error(404);return
             earlier={"date":anchor-60_000,"sgv":121}
@@ -328,6 +332,26 @@ def check_legacy_history(adb,out):
                     u.node(u.CORE,"Неподтверждённая веб-история: 1 точек за сутки. Не для лечения.")
                     u.node(u.CORE,"График неподтверждённой веб-истории, мг/дл")
             if paths!=["/sgv.json?count=288"]*4: raise AssertionError("Unexpected retrospective transport")
+            u.click(u.CORE,"Единицы просмотра: мг/дл")
+            u.node(u.CORE,"Единицы просмотра: ммоль/л")
+            u.click(u.CORE,"График отдельной веб-истории")
+            u.node(u.CORE,"Неподтверждённая веб-история: 1 точек за сутки. Не для лечения.")
+            u.node(u.CORE,"График неподтверждённой веб-истории, ммоль/л")
+            u.click(u.CORE,"Включить просмотр как в V2")
+            expect_text=time.monotonic()+12
+            found=False
+            while time.monotonic()<expect_text:
+                adb("shell","rm","-f",u.DUMP,check=False);adb("shell","uiautomator","dump",u.DUMP,check=False)
+                xml=adb("shell","cat",u.DUMP,check=False)
+                if "Веб-служба: 7,0 ммоль/л" in xml and "Источник не подтверждён." in xml:
+                    found=True;break
+            if not found: raise AssertionError("Display-only conversion not visible in mmol/L")
+            u.click(u.CORE,"Остановить просмотр V2")
+            u.node(u.CORE,"Проверка ещё не выполнена.")
+            u.click(u.CORE,"Единицы просмотра: ммоль/л")
+            u.click(u.CORE,"График отдельной веб-истории")
+            u.node(u.CORE,"График неподтверждённой веб-истории, мг/дл")
+            print("PASS CGM view switches between original and converted units; archived raw point preserved",flush=True)
             print("PASS native V4 history inspection: exact APK anchor, count=288, unverified explicit archival and replay, mismatches and conflicts",flush=True)
         finally:
             adb("reverse","--remove","tcp:17580",check=False)

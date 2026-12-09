@@ -92,7 +92,8 @@ public final class WorkSourceStatusActivity extends Activity {
             main.postDelayed(this,15_000);
         }
     };
-    private Button viewZone;
+    private Button viewZone,viewUnits;
+    private volatile boolean displayMmol;
     private record TimeView(long revision,boolean utc){}
     private static final Object VIEW_ZONE_LOCK=new Object();
     private static final TimeView DEFAULT_VIEW_ZONE=new TimeView(0,false);
@@ -191,6 +192,14 @@ public final class WorkSourceStatusActivity extends Activity {
             legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
             legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
             legacyAuto.setOnClickListener(v->toggleLegacy());panel.addView(legacyAuto);
+            viewUnits=new Button(this);
+            viewUnits.setText("Единицы просмотра: мг/дл");
+            viewUnits.setOnClickListener(v->{
+                if(!visible||!hasWindowFocus()||legacyPolling||current!=null)return;
+                forgetResult();displayMmol=!displayMmol;
+                viewUnits.setText("Единицы просмотра: "+(displayMmol?"ммоль/л":"мг/дл"));
+                if(webPlot!=null)webPlot.displayMmol(displayMmol);
+            });panel.addView(viewUnits);
             openWebPlot=new Button(this);openWebPlot.setText("График отдельной веб-истории");
             openWebPlot.setOnClickListener(v->renderWebPlot());panel.addView(openWebPlot);
             if(canPreview && !WorkXdripPin.APK_SHA.isEmpty()){
@@ -333,7 +342,7 @@ public final class WorkSourceStatusActivity extends Activity {
                             originalMgDl=reading.raw().value();
                             if(auto){
                                 var timestamp=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
-                                status="Веб-служба: "+reading.raw().value().toPlainString()+" mg/dL · "+timestamp.format(measured)
+                                status="Веб-служба: "+WorkWebHistoryPlot.display(reading.raw().value(),displayMmol)+" · "+timestamp.format(measured)
                                     +"\nИсточник не подтверждён. Только просмотр, без записи или расчёта доз.";
                             }else status="Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.";
                         }
@@ -351,7 +360,7 @@ public final class WorkSourceStatusActivity extends Activity {
                         if(fb.displayMgDl()!=null){
                             alternateTime=fb.status().measuredAt();
                             var stamp=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
-                            status+="\n"+fb.displayMgDl().stripTrailingZeros().toPlainString()+" mg/dL · "+stamp.format(alternateTime)
+                            status+="\n"+WorkWebHistoryPlot.display(fb.displayMgDl(),displayMmol)+" · "+stamp.format(alternateTime)
                                 +"\nТолько просмотр, без записи или расчёта доз.";
                         }
                     }catch(RuntimeException denied){status+="\nЗапасной ContentProvider недоступен.";}
@@ -547,8 +556,8 @@ public final class WorkSourceStatusActivity extends Activity {
                         var snapshot=AndroidDisplayStatus.preview(getApplicationContext(),signal,"local-owner",pin,WorkXdripPin.APK_SHA,clock,SOURCE_MAX_AGE,intake);
                         if(snapshot.displayMgDl()!=null){
                             var time=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(zone);
-                            display="xDrip: "+snapshot.displayMgDl().stripTrailingZeros().toPlainString()
-                                +" mg/dL · "+time.format(snapshot.status().measuredAt())+"\nТолько просмотр. Не для расчёта доз.";
+                            display="xDrip: "+WorkWebHistoryPlot.display(snapshot.displayMgDl(),displayMmol)
+                                +" · "+time.format(snapshot.status().measuredAt())+"\nТолько просмотр. Не для расчёта доз.";
                         }
                         status=snapshot.status();
                     }else{
@@ -591,6 +600,7 @@ public final class WorkSourceStatusActivity extends Activity {
         if(legacyHistory!=null)legacyHistory.setEnabled(enabled&&!legacyPolling);
         if(saveWebHistory!=null)saveWebHistory.setEnabled(enabled&&!legacyPolling);
         if(openWebPlot!=null)openWebPlot.setEnabled(enabled&&!legacyPolling);
+        if(viewUnits!=null)viewUnits.setEnabled(enabled&&!legacyPolling);
         if(versionOnly!=null)versionOnly.setEnabled(enabled&&!legacyPolling);
     }
     private void cancel(CancellationSignal signal){
