@@ -40,7 +40,11 @@ public class CorrectionRestoreInstrument extends Instrumentation {
                 var v2=c.getAssets().open(WorkingCorrectionMigration.ASSET)){
                 var text=new String(v1.readNBytes(16_385),StandardCharsets.UTF_8);
                 for(var sql:text.split("(?m)^-- @statement$"))if(!sql.isBlank())db.execSQL(sql.trim());
-                WorkingCorrectionMigration.apply(db,v2);db.setVersion(2);
+                db.setVersion(1);
+                db.beginTransaction();
+                try{
+                    WorkingCorrectionMigration.apply(db,v2);db.setVersion(2);db.setTransactionSuccessful();
+                }finally{db.endTransaction();}
             }
             db.execSQL("INSERT INTO core_profile(profile_id,epoch,revision) VALUES(?,0,0)",new Object[]{profile});
             var restore=new WorkingCorrectionRestore(c,db,()->profile,()->50);
@@ -105,6 +109,7 @@ public class CorrectionRestoreInstrument extends Instrumentation {
                 if(!rollbackProbe()){
                     reject(()->restore.prepareEmpty(clean,profile,pass),"fresh empty journal");
                     checkEmptyOnly(c,clean,profile,pass,meal.factId(),meal.digest());
+                    out.putString("empty_only","PASS fresh profile only; blocked populated or changed target and preserved receipt/link");
                 }
                 var closed=restore.prepare(clean,profile,pass);closed.close();
                 reject(()->restore.confirmed(closed,pass),"Closed");
