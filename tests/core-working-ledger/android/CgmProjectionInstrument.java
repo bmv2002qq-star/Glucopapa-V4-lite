@@ -71,33 +71,35 @@ public final class CgmProjectionInstrument extends Instrumentation {
                 && approved.request().source().equals(Optional.of(source)),"Exact TEST fixture identity in chart provenance");
             var graph=approved.graph().orElseThrow();
             check(!graph.historyProven(),"A visible chart is not proof of history completeness");
-            var expected=java.util.List.of(new TimelineRow(start,"CGM_FIXTURE","cgm-start"),
-                new TimelineRow(mealTime,"CORE_MEAL",mealReceipt.factId()),
-                new TimelineRow(start.plusSeconds(35),"CGM_FIXTURE","cgm-mid"),
-                new TimelineRow(shotTime,"CORE_INJECTION",shotReceipt.factId()));
-            check(timeline(facts,approved).equals(expected),"Shared half-open timeline, explicit provenance, no foreign CGM");
-            var denied=WorkingCgmProjection.read(store,profile,Optional.empty(),start,end,end,
+            var expected=java.util.List.of("LOCAL_CGM:cgm-start","CONFIRMED_MEAL:"+mealReceipt.factId(),
+                "LOCAL_CGM:cgm-mid","CONFIRMED_INJECTION:"+shotReceipt.factId());
+            var joined=WorkingJournalTimeline.read(reader,scope,query,store,Optional.of(source),end,
                 Duration.ofMinutes(1),Duration.ofMinutes(2),10);
-            check(denied.status()==WorkingCgmProjection.Status.SOURCE_NOT_APPROVED
-                && timeline(facts,denied).equals(java.util.List.of(expected.get(1),expected.get(3))),
+            check(joined.status()==WorkingJournalTimeline.Status.OK
+                && joined.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.LOCAL_ROWS))
+                && ids(joined).equals(expected),"Shared half-open timeline, explicit provenance, no foreign CGM");
+            var denied=WorkingJournalTimeline.read(reader,scope,query,store,Optional.empty(),end,
+                Duration.ofMinutes(1),Duration.ofMinutes(2),10);
+            check(denied.status()==WorkingJournalTimeline.Status.OK
+                && denied.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.SOURCE_NOT_APPROVED))
+                && ids(denied).equals(java.util.List.of(expected.get(1),expected.get(3))),
                 "Unapproved history adds nothing to the existing journal");
+            var partial=WorkingJournalTimeline.read(reader,scope,new WorkingJournalReader.Query(start,end,1),
+                store,Optional.of(source),end,Duration.ofMinutes(1),Duration.ofMinutes(2),10);
+            check(partial.status()==WorkingJournalTimeline.Status.FACT_WINDOW_INCOMPLETE && partial.rows().isEmpty(),
+                "A partial page does not publish a mixed timeline");
+            var stale=WorkingJournalTimeline.read(reader,new WorkingJournalReader.ReadScope(profile,1),query,
+                store,Optional.of(source),end,Duration.ofMinutes(1),Duration.ofMinutes(2),10);
+            check(stale.status()==WorkingJournalTimeline.Status.FACTS_UNAVAILABLE && stale.rows().isEmpty(),
+                "A stale ledger epoch cannot carry CGM rows across the fence");
             var after=reader.page(scope,query,null);
             check(after.revision()==facts.revision() && after.correctionSequence()==facts.correctionSequence()
                 && after.facts().equals(facts.facts()),"Joined display did not change the facts or the journal head");
         }
     }
 
-    private record TimelineRow(Instant when,String provenance,String id) {}
-    private static java.util.List<TimelineRow> timeline(WorkingJournalReader.Page facts,
-            WorkingCgmProjection.Result chart) {
-        var rows=new java.util.ArrayList<TimelineRow>();
-        for(var fact:facts.facts())rows.add(new TimelineRow(fact.occurred(),
-            fact.payload() instanceof WorkingFactPayload.MealFact ? "CORE_MEAL" : "CORE_INJECTION",fact.id()));
-        chart.graph().ifPresent(g->g.segments().forEach(segment->segment.forEach(point->
-            rows.add(new TimelineRow(point.measured(),"CGM_FIXTURE",point.eventId())))));
-        rows.sort(java.util.Comparator.comparing(TimelineRow::when).thenComparing(TimelineRow::provenance)
-            .thenComparing(TimelineRow::id));
-        return java.util.List.copyOf(rows);
+    private static java.util.List<String> ids(WorkingJournalTimeline.Result result) {
+        return result.rows().stream().map(row->row.lane().name()+":"+row.id()).toList();
     }
     @Override public void onStart(){
         var context=getTargetContext();var result=new Bundle();
