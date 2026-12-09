@@ -23,3 +23,25 @@ for r in work.ROLES:
               b"Lorg/apache/commons/math3/special/Gamma;",b"Lcom/example/GoldenModelInput;"):
         reject(lambda:work.verify_work_dex(b"dex"+s,r))
 print("PASS ordinary APK content boundary: 40 shared negative cases and clean positives")
+
+net=[("uses-permission",{"name":"android.permission.INTERNET"},[]),
+     ("application",{"networkSecurityConfig":"@0x7f010000"},[])]
+assert work.work_network_manifest(net,"core")=="0x7f010000"
+reject(lambda:work.work_network_manifest(net,"m01"))
+reject(lambda:work.work_network_manifest([net[0],("application",{},[])],"core"))
+reject(lambda:work.work_network_manifest(net+[("uses-permission",{"name":"android.permission.ACCESS_NETWORK_STATE"},[])],"core"))
+r="    resource 0x7f010000 xml/local_xdrip_network\n      () (file) res/xml/local_xdrip_network.xml type=XML"
+xml='''E: network-security-config (line=2)
+  E: base-config (line=3)
+    A: cleartextTrafficPermitted=false
+  E: domain-config (line=4)
+    A: cleartextTrafficPermitted=true
+    E: domain (line=5)
+      A: includeSubdomains=false
+      T: "127.0.0.1"'''
+work.verify_local_network_resource("0x7f010000",r,xml)
+reject(lambda:work.verify_local_network_resource("0x7f010001",r,xml))
+reject(lambda:work.verify_local_network_resource("0x7f010000",r,xml.replace("127.0.0.1","example.com")))
+reject(lambda:work.verify_local_network_resource("0x7f010000",r,xml.replace("cleartextTrafficPermitted=false","cleartextTrafficPermitted=true")))
+reject(lambda:work.verify_local_network_resource("0x7f010000",r+"\n (night) (file) res/xml/network.xml type=XML",xml))
+print("PASS CORE network constraint: exact numeric loopback resource, other permissions/domains rejected")

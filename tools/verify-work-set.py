@@ -146,10 +146,43 @@ def verify_functional_manifest(root,app,role):
         raise ValueError("Unexpected fresh-install component surface for "+role)
 
 
+def work_network_manifest(root,role):
+    permissions=[(tag,attrs,children) for tag,attrs,children in root if tag.startswith("uses-permission")]
+    app_attrs=[attrs for tag,attrs,_ in root if tag=="application"]
+    if len(app_attrs)!=1:
+        raise ValueError("Expected one Android application")
+    config=app_attrs[0].get("networkSecurityConfig")
+    if not permissions:
+        if config is not None:raise ValueError("Unexpected Android network configuration: "+role)
+        return None
+    if role!="core" or permissions!=[("uses-permission",{"name":"android.permission.INTERNET"},[])]:
+        raise ValueError("Unexpected Android permission in ordinary APK: "+role)
+    if (not isinstance(config,str) or not re.fullmatch(r"@0x[0-9a-fA-F]{8}",config)
+            or app_attrs[0].get("usesCleartextTraffic") not in (None,"false")):
+        raise ValueError("CORE Internet permission lacks constrained cleartext policy")
+    return config[1:]
+
+
+def verify_local_network_resource(network_id,resources,xml):
+    blocks=re.split(r"(?m)(?=^\s*resource 0x)",resources)
+    headers=[block for block in blocks if re.match(
+        r"\s*resource "+re.escape(network_id)+r" (?:[\w.]+:)?xml/local_xdrip_network\b",block,re.I)]
+    if len(headers)!=1:
+        raise ValueError("CORE network policy resource does not match manifest")
+    options=re.findall(r"(?m)^\s*\([^\n]*",headers[0])
+    if len(options)!=1 or not re.fullmatch(r"\s*\(\) \(file\) res/xml/local_xdrip_network\.xml(?: type=XML)?\s*",options[0],re.I):
+        raise ValueError("Unexpected CORE network policy variant")
+    lines=[re.sub(r" \(line=\d+\)$","",x.strip()).partition(" (Raw: ")[0]
+           for x in xml.splitlines() if x.strip()]
+    if lines!=['E: network-security-config','E: base-config','A: cleartextTrafficPermitted=false',
+              'E: domain-config','A: cleartextTrafficPermitted=true','E: domain',
+              'A: includeSubdomains=false','T: "127.0.0.1"']:
+        raise ValueError("CORE cleartext policy must allow only the numeric loopback host")
+
+
 def verify_surface(xml,role,*,functional_v2_fresh_install=False):
     root=manifest_nodes(xml,track_unknown_attrs=functional_v2_fresh_install)
-    if any(tag.startswith("uses-permission") for tag,_,_ in root):
-        raise ValueError("Unexpected Android permission in ordinary APK: "+role)
+    network=work_network_manifest(root,role)
     apps=[children for tag,_,children in root if tag=="application"]
     if len(apps)!=1:raise ValueError("Expected one Android application")
     if functional_v2_fresh_install:verify_functional_manifest(root,apps[0],role)
@@ -182,6 +215,7 @@ def verify_surface(xml,role,*,functional_v2_fresh_install=False):
                 raise ValueError("Unexpected exported launcher route: "+role)
     if exposed!=expected:
         raise ValueError("Unexpected externally accessible Android component: "+role)
+    return network
 
 
 def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
@@ -209,7 +243,11 @@ def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
             raise ValueError("Isolated ledger or attempt path cannot enter an ordinary APK set")
         if "android.permission.REQUEST_INSTALL_PACKAGES" in xml:
             raise ValueError("Installer probe permission present")
-        verify_surface(xml,role,functional_v2_fresh_install=functional_v2_fresh_install)
+        network=verify_surface(xml,role,functional_v2_fresh_install=functional_v2_fresh_install)
+        if network is not None:
+            resources=gate.cmd(tools/"aapt2","dump","resources",apk)
+            cleartext=gate.cmd(tools/"aapt2","dump","xmltree","--file","res/xml/local_xdrip_network.xml",apk)
+            verify_local_network_resource(network,resources,cleartext)
         required=REQUIRED_FUNCTIONAL_CORE_DEX.copy() if functional_v2_fresh_install and role=="core" else set()
         peers=tuple(r for r in ROLES if r!="core") if role=="core" else ("core",)
         pinned={expected["components"][r]["certificateSha256"].encode() for r in peers}
