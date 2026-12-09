@@ -7,6 +7,7 @@ on:
       - 'tools/verify-work-set.py'
       - 'tests/work-apk/owner-signed-build-probe.py'
       - 'tests/work-apk/owner-signed-functional-android.py'
+      - 'tests/work-apk/functional-bound-attempt-probe.py'
       - '.github/workflows/v4-work-owner-functional-android.yml'
 
 permissions:

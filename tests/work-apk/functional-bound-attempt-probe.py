@@ -73,9 +73,10 @@ def first_restore_path(adb,out,*,unbound_control=True):
         raise RuntimeError("Refusing an existing archive")
     made=False
 
-    def swipe_core():
+    def swipe_core(down=True):
         width,height=map(int,re.findall(r"(\d+)x(\d+)",adb("shell","wm","size"))[-1])
-        adb("shell","input","swipe",str(width//2),str(height*8//10),str(width//2),str(height*4//10),"350")
+        y1,y2=(height*8//10,height*4//10) if down else (height*4//10,height*8//10)
+        adb("shell","input","swipe",str(width//2),str(y1),str(width//2),str(y2),"350")
 
     def select_copy():
         e.tap("core","Выбрать копию V2")
@@ -110,6 +111,7 @@ def first_restore_path(adb,out,*,unbound_control=True):
             raise AssertionError("Could not initialise new disposable CORE")
         u.launch(e.ACTS["core"])
         e.tap("core","Создать локальный профиль")
+        swipe_core()
         e.tap("core","Проверка восстановления V2")
         e.expect("core","Восстановление только в новый пустой профиль.")
         if "disabled-user" not in adb("shell","pm","disable-user","--user","0",e.PKGS["m03"]):
@@ -119,6 +121,7 @@ def first_restore_path(adb,out,*,unbound_control=True):
         if "enabled" not in adb("shell","pm","enable",e.PKGS["m03"]):
             raise AssertionError("Unable to re-enable the disposable injection module")
         adb("shell","input","keyevent","KEYCODE_BACK")
+        swipe_core()
         e.tap("core","Проверка восстановления V2")
         e.expect("core","Восстановление только в новый пустой профиль.")
         select_copy()
@@ -130,6 +133,7 @@ def first_restore_path(adb,out,*,unbound_control=True):
         if saved!=adb("shell","sha256sum",dest).split()[0]:
             raise AssertionError("Restore changed the encrypted source")
         adb("shell","input","keyevent","KEYCODE_BACK")
+        swipe_core(down=False)
         e.tap("core","Разрешить журнал")
         e.journal("Показано записей: 1")
         print("PASS owner-facing first restore UI: local encrypted archive, native confirmation, fresh profile only, repeated import denied, exactly one recovered journal row",flush=True)
