@@ -112,6 +112,15 @@ def first_restore_path(adb,out):
         e.tap("core","Создать локальный профиль")
         e.tap("core","Проверка восстановления V2")
         e.expect("core","Восстановление только в новый пустой профиль.")
+        if "disabled-user" not in adb("shell","pm","disable-user","--user","0",e.PKGS["m03"]):
+            raise AssertionError("Unable to disable the disposable injection module")
+        e.tap("core","Выбрать копию V2")
+        e.expect("core","Для восстановления нужны оба совместимых модуля: еда и инъекции. Откройте экран заново после проверки комплекта.")
+        if "enabled" not in adb("shell","pm","enable",e.PKGS["m03"]):
+            raise AssertionError("Unable to re-enable the disposable injection module")
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        e.tap("core","Проверка восстановления V2")
+        e.expect("core","Восстановление только в новый пустой профиль.")
         select_copy()
         e.expect("core","Восстановление в пустой профиль")
         files.secret("Фраза копии",secret);e.tap("core","Восстановить V2")
@@ -124,6 +133,7 @@ def first_restore_path(adb,out):
         e.tap("core","Разрешить журнал")
         e.journal("Показано записей: 1")
         print("PASS owner-facing first restore UI: local encrypted archive, native confirmation, fresh profile only, repeated import denied, exactly one recovered journal row",flush=True)
+        print("PASS first restore refuses a disabled companion before opening the document picker and accepts the matching enabled pair on re-entry",flush=True)
         u.launch(e.ACTS["core"])
         e.tap("core","Разрешить предложения еды")
         e.tap("core","Разрешить предложения инъекций")

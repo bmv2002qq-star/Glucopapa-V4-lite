@@ -65,6 +65,7 @@ public class WorkingV2FilesActivity extends Activity {
     protected boolean allowedPackage(){return WorkingV2DetailActivity.TRIAL.equals(getPackageName());}
     protected boolean legacyImportAllowed(){return true;}
     protected boolean firstRestoreOnly(){return false;}
+    protected String firstRestoreBlockedMessage(){return "Нужен новый профиль без выданных разрешений. Журнал не изменён.";}
     protected WorkingOwnerState firstRestoreOwner(){return null;}
     protected boolean activeOwner(){return true;} // isolated fixture only; integrated trial verifies actual local owner state
     private String profile(){
@@ -80,7 +81,7 @@ public class WorkingV2FilesActivity extends Activity {
     }
     private void picker(int request){
         if(firstRestoreOnly()&&(request!=OPEN||!activeOwner())){
-            show("Нужен новый профиль без выданных разрешений. Журнал не изменён.",false);return;
+            show(firstRestoreBlockedMessage(),false);return;
         }
         boolean write=request==CREATE;
         var mode=write?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT;
@@ -203,6 +204,7 @@ public class WorkingV2FilesActivity extends Activity {
                 var review=firstRestoreOnly()?restore.prepareForFirstOwner(exact,firstRestoreOwner(),key):restore.prepare(exact,owner,key);
                 runOnUiThread(()->{
                     if(!alive || token!=visibleGeneration){review.close();show("Предпросмотр закрыт.",false);return;}
+                    if(firstRestoreOnly()&&!activeOwner()){review.close();show(firstRestoreBlockedMessage(),false);return;}
                     show("Копия V2 проверена. Журнал не изменён.",true);
                     phrase(firstRestoreOnly()?"Восстановление в пустой профиль":"Подтверждение замены V2","Восстановить V2",review,
                         confirmation->apply(restore,review,confirmation));
@@ -301,7 +303,12 @@ public class WorkingV2FilesActivity extends Activity {
         go.setOnTouchListener((v,e)->(e.getFlags()&(MotionEvent.FLAG_WINDOW_IS_OBSCURED|MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0);
         go.setOnClickListener(v->{
             if(!alive || used[0] || !d.isShowing() || (firstRestoreOnly()&&
-                (isFinishing()||d.getWindow()==null||!d.getWindow().getDecorView().hasWindowFocus()||!activeOwner())))return;
+                (isFinishing()||d.getWindow()==null||!d.getWindow().getDecorView().hasWindowFocus())))return;
+            if(firstRestoreOnly()&&!activeOwner()){
+                used[0]=true;
+                if(ticket!=null)ticket.close();
+                d.dismiss();show(firstRestoreBlockedMessage(),false);return;
+            }
             var text=key.getText();if(text.length()<12 || (legacy && text.length()>256)){
                 key.setError(legacy?"Введите от 12 до 256 символов.":"Введите не менее 12 символов.");return;
             }
