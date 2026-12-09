@@ -4,6 +4,7 @@ import importlib.util
 import pathlib
 import sys
 import tempfile
+from unittest.mock import patch
 
 sys.dont_write_bytecode=True
 root=pathlib.Path(__file__).resolve().parents[2]
@@ -17,7 +18,31 @@ def rejects(f,text):
     else:raise AssertionError("Unexpected acceptance")
 
 
+def check_source_inventory():
+    def fake_status(state="",ignored="",entries="H core/Tracked.java"):
+        def invoke(*args):
+            if args[0]=="status":return state
+            if args[0:3]==("ls-files","--others","--ignored"):
+                assert args[-5:]==("--","core","contracts","modules","tools")
+                return ignored
+            if args[0:2]==("ls-files","-v"):
+                assert args[-5:]==("--","core","contracts","modules","tools")
+                return entries
+            raise AssertionError(args)
+        return patch.object(b,"git",side_effect=invoke)
+    with fake_status():b.clean()
+    with fake_status(state=" M core/Tracked.java"):
+        rejects(b.clean,"untouched checkout")
+    with fake_status(ignored="core/.local-cache"):
+        rejects(b.clean,"contain ignored files")
+    for entries in ("","h core/Tracked.java","S core/Tracked.java","s core/Tracked.java"):
+        with fake_status(entries=entries):
+            rejects(b.clean,"unsupported Git index flags")
+    print("PASS owner-build source inventory: reject non-HEAD inputs and concealed index state")
+
+
 def main():
+    check_source_inventory()
     b.no_trial({})
     for name in b.FLAGS:
         rejects(lambda:b.no_trial({name:"true"}),"Trial build flags")

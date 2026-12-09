@@ -42,6 +42,14 @@ def mode_and_commit(config,head):
 def clean():
     if git("status","--porcelain","--untracked-files=normal"):
         raise ValueError("Owner build needs an untouched checkout")
+    # Component scripts collect source files by directory glob. An "ignored" file
+    # in these directories is still a filesystem input, but is not part of HEAD.
+    if git("ls-files","--others","--ignored","--exclude-standard","--","core","contracts","modules","tools"):
+        raise ValueError("Owner build inputs contain ignored files; use a fresh checkout")
+    # Do not trust status when index flags hide locally changed tracked files.
+    indexed=git("ls-files","-v","--","core","contracts","modules","tools")
+    if not indexed or any(not line.startswith("H ") for line in indexed.splitlines()):
+        raise ValueError("Owner build inputs have unsupported Git index flags; use a fresh checkout")
 
 
 def no_trial(env):
