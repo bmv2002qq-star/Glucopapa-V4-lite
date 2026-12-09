@@ -186,7 +186,17 @@ public final class WorkSourceStatusActivity extends Activity {
     }
     private boolean loadDisplayMmol(){return loadToggle(unitSettings,'M');}
     private boolean saveDisplayMmol(boolean mmol){return saveToggle(unitSettings,mmol,'M','G');}
-    private SourceMode loadSourceMode(){
+    private static AtomicFile autoSourceSettings(android.content.Context context){
+        return new AtomicFile(new File(context.getNoBackupFilesDir(),"cgm-auto-source.v1"));
+    }
+    static String configuredAutoSource(android.content.Context context){
+        var mode=loadSourceMode(autoSourceSettings(context));
+        if(mode==null)return "Канал xDrip: выберите заново";
+        if(mode==SourceMode.PROVIDER && WorkXdripPin.APK_SHA.isEmpty())
+            return "Канал xDrip: ContentProvider не настроен";
+        return "Канал xDrip: "+mode.label;
+    }
+    private static SourceMode loadSourceMode(AtomicFile sourceModeSettings){
         try(var input=sourceModeSettings.openRead()){
             int token=input.read();
             if(input.read()!=-1)return null;
@@ -257,8 +267,8 @@ public final class WorkSourceStatusActivity extends Activity {
             legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
             legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
             legacyAuto.setOnClickListener(v->toggleLegacy());panel.addView(legacyAuto);
-            sourceModeSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-auto-source.v1"));
-            sourceMode=loadSourceMode();
+            sourceModeSettings=autoSourceSettings(this);
+            sourceMode=loadSourceMode(sourceModeSettings);
             sourceModeButton=new Button(this);showSourceMode();
             sourceModeButton.setOnClickListener(v->changeSourceMode());panel.addView(sourceModeButton);
             viewSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-view-zone.v1"));

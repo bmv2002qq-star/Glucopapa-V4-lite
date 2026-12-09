@@ -13,7 +13,7 @@ import java.util.HexFormat;
 
 public final class WorkCoreActivity extends Activity {
     private WorkingOwnerState owner;
-    private TextView status,trialSchema,trialLegacyNotice;
+    private TextView status,trialSchema,trialLegacyNotice,xdripSource;
     private Button profile, access, open, mealAccess, injectionAccess, reviewButton, backup;
     private final java.util.concurrent.ExecutorService factExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.app.AlertDialog reviewDialog;
@@ -82,6 +82,10 @@ public final class WorkCoreActivity extends Activity {
             trialLegacyNotice=new TextView(this);panel.addView(trialLegacyNotice);
         }
         button(panel,"Состояние источника xDrip",()->startActivity(new Intent(this,WorkSourceStatusActivity.class)));
+        if(WorkLedgerMode.functional()){
+            xdripSource=new TextView(this);
+            panel.addView(xdripSource);
+        }
         button(panel,"Модули V4 Lite",()->startActivity(new Intent(this,WorkModuleStatusActivity.class)));
         if(WorkLedgerMode.functional()){
             if(WorkLedgerMode.FILES)button(panel,"Проверка восстановления V2",()->{
@@ -108,6 +112,10 @@ public final class WorkCoreActivity extends Activity {
     private void refresh() {
         if(owner==null)return;
         boolean ready=owner.ready(), enabled=owner.enabled();
+        if(xdripSource!=null){
+            xdripSource.setVisibility(ready?android.view.View.VISIBLE:android.view.View.GONE);
+            if(ready)xdripSource.setText(WorkSourceStatusActivity.configuredAutoSource(this));
+        }
         status.setText(!ready?"Локальный профиль не создан.":enabled?"Доступ к журналу разрешён.":"Доступ к журналу отключён.");
         profile.setEnabled(!ready);access.setEnabled(ready);if(backup!=null)backup.setEnabled(ready);
         boolean freezeLegacy=false;

@@ -526,6 +526,9 @@ def check_legacy_fallback(adb,out,unconfigured=False):
             u.node(u.CORE,"Канал автопросмотра: только ContentProvider")
             adb("shell","am","force-stop",u.CORE)
             u.launch(u.CORE_ACTIVITY)
+            u.node(u.CORE,"Канал xDrip: только ContentProvider")
+            if p.traces()!=before+1 or len(paths)!=5:
+                raise AssertionError("Showing the configured route on the home screen read xDrip")
             u.click(u.CORE,"Состояние источника xDrip")
             u.node(u.CORE,"Канал автопросмотра: только ContentProvider")
             u.click(u.CORE,"Включить просмотр как в V2")
