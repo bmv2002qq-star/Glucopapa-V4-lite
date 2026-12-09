@@ -4,6 +4,9 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'tools/build-work-pair.sh'
+      - 'core/working/app/org/glukopapa/v4/lite/working/WorkingOwnerState.java'
+      - 'core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java'
+      - 'core/working/correction/org/glukopapa/v4/lite/working/WorkingV2FilesActivity.java'
       - 'tools/verify-work-set.py'
       - 'tests/work-apk/owner-signed-build-probe.py'
       - 'tests/work-apk/owner-signed-functional-android.py'

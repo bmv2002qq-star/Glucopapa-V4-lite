@@ -10,6 +10,14 @@ final class WorkingOwnerState {
     static final String M01="org.glukopapa.v4.lite.m01";
     private final SharedPreferences prefs;
     WorkingOwnerState(Context context) { prefs=context.getSharedPreferences("working-owner",Context.MODE_PRIVATE); }
+    // Eligibility for the recovery/receipt test harness, not an owner grant.
+    static boolean recoveryFixtureAllowed(Context context,boolean protectedFirstRestore) {
+        if(context==null || android.os.Build.VERSION.SDK_INT!=36 || !"ranchu".equals(android.os.Build.HARDWARE))
+            return false;
+        if(!protectedFirstRestore)return true; // historical isolated QA paths
+        var app=context.getApplicationInfo();
+        return app!=null && (app.flags&android.content.pm.ApplicationInfo.FLAG_TEST_ONLY)!=0;
+    }
     boolean ready() { return prefs.getBoolean("ownerConfigured",false); }
     long grant() { return ready()?prefs.getLong("journalGrant",0):0; }
     boolean initialize(CoreFactLedger ledger) {

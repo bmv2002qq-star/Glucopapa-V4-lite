@@ -28,9 +28,10 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
     private static final Set<String> OFFER=Set.of("profile","kind","occurred","fact","request","draftDigest","proof");
     private static final Set<String> LOOKUP=Set.of("profile","request","draftDigest","proof");
     private boolean trial(){
-        return WorkBuildFeatures.BOUND_ATTEMPTS && "ranchu".equals(android.os.Build.HARDWARE)
-            && android.os.Build.VERSION.SDK_INT==36 && getContext()!=null
-            && "org.glukopapa.v4.lite.core".equals(getContext().getPackageName());
+        var host=getContext();
+        return WorkBuildFeatures.BOUND_ATTEMPTS
+            && WorkingOwnerState.recoveryFixtureAllowed(host,WorkBuildFeatures.FIRST_RESTORE)
+            && "org.glukopapa.v4.lite.core".equals(host.getPackageName());
     }
     @Override public boolean onCreate() { return trial(); }
     @Override public Bundle call(String method,String arg,Bundle input) {

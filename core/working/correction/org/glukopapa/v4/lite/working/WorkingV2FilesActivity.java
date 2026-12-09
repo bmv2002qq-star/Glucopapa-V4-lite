@@ -42,8 +42,9 @@ public class WorkingV2FilesActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        if(!allowedPackage() || !"ranchu".equals(android.os.Build.HARDWARE)
-            || android.os.Build.VERSION.SDK_INT!=36){finish();return;}
+        if(!allowedPackage() || !WorkingOwnerState.recoveryFixtureAllowed(this,firstRestoreOnly())){
+            finish();return;
+        }
         db=new WorkingV2DetailActivity.Journal(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
