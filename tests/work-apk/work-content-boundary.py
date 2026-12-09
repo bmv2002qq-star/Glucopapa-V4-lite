@@ -23,10 +23,10 @@ for r in work.ROLES:
               b"Lorg/apache/commons/math3/special/Gamma;",b"Lcom/example/GoldenModelInput;"):
         reject(lambda:work.verify_work_dex(b"dex"+s,r))
     for descriptor in (b"WorkingJournalTimeline;", b"WorkingJournalTimeline$Entry;",
-                       b"WorkingJournalTimelineView;", b"WorkingJournalTimelineView$1;"):
+                       b"WorkingJournalTimelineView;", b"WorkingJournalTimelineView$1;", b"TestTimelineUi;"):
         reject(lambda:work.verify_work_dex(b"Lorg/glukopapa/v4/lite/working/"+descriptor,r))
     work.verify_work_dex(b"Lorg/glukopapa/v4/lite/working/WorkingJournalReader;",r)
-print("PASS ordinary APK content boundary: 56 shared negative cases and clean positives")
+print("PASS ordinary APK content boundary: 60 shared negative cases and clean positives")
 
 net=[("uses-permission",{"name":"android.permission.INTERNET"},[]),
      ("application",{"networkSecurityConfig":"@0x7f010000"},[])]

@@ -21,7 +21,7 @@ QA_UI=tuple(x.encode() for x in (
 EXCLUDED_RESEARCH_DEX=tuple(s.encode() for s in (
     "Lorg/glukopapa/v4/lite/g0/", "Lorg/glukopapa/v4/lite/research/",
     "Lorg/apache/commons/math3/", "/GoldenModelInput;", "/CoreSeedNumericalProof;"))
-EXCLUDED_TIMELINE_DEX=re.compile(rb"Lorg/glukopapa/v4/lite/working/WorkingJournalTimeline(?:View)?(?:[;$])")
+EXCLUDED_TIMELINE_DEX=re.compile(rb"Lorg/glukopapa/v4/lite/working/(?:WorkingJournalTimeline(?:View)?|TestTimelineUi)(?:[;$])")
 EXCLUDED_PRIVATE_ASSET=re.compile(r"(?:^|/)(?:demo|fixture|synthetic|testdata)(?:[._/-]|$)",re.I)
 EXCLUDED_PAYLOAD_EXT=(".apk",".dex",".jar",".class",".db",".sqlite",".sqlite3")
 def verify_work_payload(entries,role):

@@ -17,7 +17,9 @@ if [[ "$mode" == build ]]; then
   mkdir -p "$tmp/classes" "$tmp/dex" "$tmp/assets"
   manifest="$testdir/AndroidManifest.xml"
   qa_args=()
-  if [[ "$runner" == NativeRestoreReceiptInstrument ]]; then
+  if [[ "$runner" == CgmProjectionInstrument ]]; then
+    manifest="$testdir/TimelineTestManifest.xml"
+  elif [[ "$runner" == NativeRestoreReceiptInstrument ]]; then
     receipt_qa=tests/work-native-receipt-qa
     python3 "$receipt_qa/generate.py" "$tmp/receipt"
     qa_args=("$tmp/receipt/"*.java "$receipt_qa/NativeRestoreReceiptInstrument.java" "$receipt_qa/NativeRestoreLossInstrument.java")
@@ -38,7 +40,7 @@ if [[ "$mode" == build ]]; then
     core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java \
     core/working/correction/org/glukopapa/v4/lite/working/*.java \
     core/working/app/org/glukopapa/v4/lite/working/WorkingOwnerState.java \
-    core/working/java/org/glukopapa/v4/lite/working/*.java "$testdir"/*Instrument.java "$testdir"/FactReviewActivity.java "${qa_args[@]}"
+    core/working/java/org/glukopapa/v4/lite/working/*.java "$testdir"/*Instrument.java "$testdir"/*Activity.java "$testdir"/TestTimelineUi.java "${qa_args[@]}"
   "$JAVA_HOME/bin/jar" cf "$tmp/test.jar" -C "$tmp/classes" .
   "$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/test.jar"
   "$tools/aapt2" link -o "$tmp/unsigned.apk" -I "$api" -A "$tmp/assets" --manifest "$manifest"
@@ -50,7 +52,9 @@ if [[ "$mode" == build ]]; then
   "$tools/apksigner" sign --ks "$tmp/probe.p12" --ks-pass env:LEDGER_PROBE_PASS --out "$out/ledger-probe.apk" "$tmp/aligned.apk"
   "$tools/apksigner" verify "$out/ledger-probe.apk"
 elif [[ "$mode" == test ]]; then
-  adb install "$out/ledger-probe.apk"
+  install_flags=()
+  if [[ "$runner" == CgmProjectionInstrument ]]; then install_flags=(-t); fi
+  adb install "${install_flags[@]}" "$out/ledger-probe.apk"
   adb shell am instrument -w org.glukopapa.v4.lite.core.ledgerprobe/org.glukopapa.v4.lite.working."$runner" \
     | tee "$out/android-ledger-evidence.txt"
   grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$out/android-ledger-evidence.txt"

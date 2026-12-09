@@ -149,6 +149,47 @@ public final class CgmProjectionInstrument extends Instrumentation {
     private static java.util.List<String> ids(WorkingJournalTimeline.Result result) {
         return result.rows().stream().map(row->row.lane().name()+":"+row.id()).toList();
     }
+    private void verifyTimelineLauncher(android.content.Context context) throws Exception {
+        var pkg=context.getPackageName();
+        var manager=context.getPackageManager();
+        var info=manager.getPackageInfo(pkg,android.content.pm.PackageManager.GET_PERMISSIONS);
+        check((info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_TEST_ONLY)!=0,
+            "Launcher exists only in the install-with-test-flag variant");
+        check(info.requestedPermissions==null || info.requestedPermissions.length==0,
+            "Launcher probe requests no network, storage, or other permission");
+        var launch=manager.getLaunchIntentForPackage(pkg);
+        check(launch!=null && "org.glukopapa.v4.lite.research.JournalTimelineTestActivity"
+            .equals(launch.getComponent().getClassName()),"Android package launcher resolves to the TEST timeline");
+        launch.putExtra("test_show_cgm",false).putExtra("external_value","external-probe-text");
+        var screen=startActivitySync(launch);
+        try {
+            waitForIdleSync();
+            final Throwable[] failure={null};
+            runOnMainSync(()->{
+                try{
+                    var content=(android.view.ViewGroup)screen.findViewById(android.R.id.content);
+                    var scroll=(android.widget.ScrollView)content.getChildAt(0);
+                    var body=(android.widget.LinearLayout)scroll.getChildAt(0);
+                    var title=(android.widget.TextView)body.getChildAt(0);
+                    var button=(android.widget.Button)body.getChildAt(1);
+                    var nativeTimeline=(WorkingJournalTimelineView)body.getChildAt(2);
+                    var gaps=(android.widget.TextView)nativeTimeline.getChildAt(2);
+                    var facts=(android.widget.LinearLayout)nativeTimeline.getChildAt(3);
+                    check(TestTimelineUi.TITLE.contentEquals(title.getText())
+                        && gaps.getText().toString().contains("пропуски 1; конфликт времени 1")
+                        && facts.getChildCount()==2,"Actual launcher shows the deterministic samples, ignores extra inputs");
+                    check(button.performClick()
+                        && !gaps.getText().toString().contains("пропуски 1")
+                        && facts.getChildCount()==2,"Toggle hides unapproved CGM without clearing accounting rows");
+                    check(button.performClick()
+                        && gaps.getText().toString().contains("пропуски 1; конфликт времени 1")
+                        && facts.getChildCount()==2,"Toggle recovers deterministic fixture view without duplicate rows");
+                }catch(RuntimeException|AssertionError e){failure[0]=e;}
+            });
+            if(failure[0]!=null)throw new AssertionError("Activity entry-point scenario failed",failure[0]);
+        }finally{runOnMainSync(screen::finish);}
+    }
+
     @Override public void onStart(){
         var context=getTargetContext();var result=new Bundle();
         try {
@@ -200,6 +241,8 @@ public final class CgmProjectionInstrument extends Instrumentation {
                     "257th row including a cut timestamp suppresses the entire graph");
             }
             verifyJournalJoin(context);
+            verifyTimelineLauncher(context);
+            result.putString("launcher","PASS: no permissions; actual TEST launcher ignored extras; synthetic CGM toggle preserved exactly two accounting rows");
             result.putString("result","PASS");
             result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval; same owner/window joins synthetic CGM with receipt-backed meal and linked injection without mutating CORE; native timeline renders gap reasons and no bridge");
             finish(Activity.RESULT_OK,result);

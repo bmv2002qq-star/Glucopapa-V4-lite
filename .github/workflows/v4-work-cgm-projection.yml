@@ -15,6 +15,9 @@ on:
       - 'core/chart/**'
       - 'contracts/src/main/java/**/Fact*.java'
       - 'tests/core-working-ledger/android/CgmProjectionInstrument.java'
+      - 'tests/core-working-ledger/android/JournalTimelineTestActivity.java'
+      - 'tests/core-working-ledger/android/TestTimelineUi.java'
+      - 'tests/core-working-ledger/android/TimelineTestManifest.xml'
       - 'tests/core-working-ledger/android/AndroidManifest.xml'
       - 'tests/core-working-ledger/android/run.sh'
       - '.github/workflows/v4-work-cgm-projection.yml'
@@ -46,7 +49,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
       - name: Build isolated ledger probe
-        run: bash tests/core-working-ledger/android/run.sh build artifacts
+        run: bash tests/core-working-ledger/android/run.sh build artifacts CgmProjectionInstrument
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
