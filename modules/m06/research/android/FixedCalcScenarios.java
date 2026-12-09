@@ -26,7 +26,7 @@ import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
 
 final class FixedCalcScenarios {
     private FixedCalcScenarios(){}
-    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, EXPIRED, MEAL_CARBS_UNKNOWN, CGM_SAMPLE_STALE, IOB_HISTORY_ONLY, IOB_HISTORY_INCOMPLETE, COB_UNITLESS, COB_NO_COVERAGE, SETTINGS_PREVIOUS_VERSION, SETTINGS_DRAFT }
+    enum Scenario { MATCHED, WRONG_UNIT, DIFFERENT_SNAPSHOT, REUSED_EVIDENCE, EXPIRED, MEAL_CARBS_UNKNOWN, CGM_SAMPLE_STALE, IOB_HISTORY_ONLY, IOB_HISTORY_INCOMPLETE, COB_UNITLESS, COB_NO_COVERAGE, SETTINGS_PREVIOUS_VERSION, SETTINGS_DRAFT }
     private static final Instant CUT=Instant.parse("2000-01-01T00:00:00Z"),END=CUT.plusSeconds(10);
     private static final Snapshot STAMP=new Snapshot(Scope.FIXTURE,"qa-m06-android",1,4,2,"c".repeat(64),CUT);
     private static final List<Pin> PINS=List.of(new Pin(Role.MEAL,"fixture-meal",null,Shape.PREPARED),
@@ -110,8 +110,12 @@ final class FixedCalcScenarios {
             expectedStamp=new Snapshot(Scope.FIXTURE,"qa-m06-"+scenario.name(),STAMP.epoch(),
                 STAMP.revision(),STAMP.settingsRevision(),
                 (scenario==Scenario.CGM_SAMPLE_STALE?"e":"f").repeat(64),CUT);
+        var pins=scenario==Scenario.REUSED_EVIDENCE
+            ?PINS.stream().map(pin->pin.role()==Role.CGM
+                ?new Pin(pin.role(),"fixture-meal",pin.modelVersion(),pin.shape()):pin).toList()
+            :PINS;
         var input=new ArrayList<TaggedInput>();
-        for(var pin:PINS){
+        for(var pin:pins){
             var role=pin.role();
             if(role==missing||(role==Role.IOB&&history!=null))continue; // A history status is never an IOB value.
             var stamp=role==Role.MEAL&&scenario==Scenario.DIFFERENT_SNAPSHOT
@@ -158,6 +162,6 @@ final class FixedCalcScenarios {
                 stamp.settingsRevision(),CUT.toString(),END.toString(),pin.evidence());
             input.add(new TaggedInput(new Input(role,stamp,pin.shape(),State.READY,pin.evidence(),END,metadata),unit));
         }
-        return SyntheticCalcContract.assess(new Expected(expectedStamp,scenario==Scenario.EXPIRED?END:CUT,END,PINS),input);
+        return SyntheticCalcContract.assess(new Expected(expectedStamp,scenario==Scenario.EXPIRED?END:CUT,END,pins),input);
     }
 }

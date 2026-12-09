@@ -2,6 +2,7 @@
 import importlib.util
 import pathlib
 import sys
+import time
 import re
 import xml.etree.ElementTree as ET
 
@@ -39,7 +40,23 @@ def main(folder):
     if "Success" not in adb("install","-t",str(folder/"m06-fixture.apk")).splitlines():
         raise AssertionError("Disposable M06 fixture did not install")
     try:
-        u.launch(ACT)
+        def start(action,*extra):
+            adb("shell","am","start","-W","-a",action,"-n",ACT,*extra)
+        def expect_closed():
+            deadline=time.monotonic()+8
+            while time.monotonic()<deadline:
+                focus=adb("shell","dumpsys","window")
+                resumed=[r for r in focus.splitlines() if "mCurrentFocus=" in r]
+                if any("mCurrentFocus=" in r and PKG not in r and "null" not in r for r in resumed):
+                    return
+                time.sleep(.25)
+            raise AssertionError("M06 did not close an unsupported launch")
+        adb("shell","input","keyevent","KEYCODE_HOME")
+        start("android.intent.action.VIEW","-d","content://fixture.invalid/input")
+        expect_closed()
+        start("android.intent.action.MAIN","--es","fixtureInput","external-fixture")
+        expect_closed()
+        start("android.intent.action.MAIN","-c","android.intent.category.LAUNCHER")
         u.node(PKG,"М06 · испытательный стенд")
         u.node(PKG,"Выберите синтетический сценарий.")
         u.node(PKG,"Это проверка входов, не расчёт. Не для лечения.")
@@ -48,6 +65,7 @@ def main(folder):
             ("Проверить пропуск входов","Отказ: каждый из пяти входов обязателен.","Тарелка, CGM, настройки, COB и IOB. Нулём не заменяются.","MISSING_EACH"),
             ("Другая единица CGM","Набор отклонён.","Единицы не совпадают. Пересчёт не выполнялся.","WRONG_UNIT"),
             ("Другой снимок","Набор отклонён.","Входы относятся к разным снимкам.","DIFFERENT_SNAPSHOT"),
+            ("Повторное подтверждение","Набор отклонён.","Одно подтверждение нельзя использовать для разных входов.","REUSED_EVIDENCE"),
             ("Истёк срок входов","Снимок устарел.","Срок синтетического сценария истёк.","EXPIRED"),
             ("Неизвестные углеводы в порции","Недостаточно подтверждённых входов.",
              "Углеводы одной порции неизвестны. Частичная сумма не считается итогом.","MEAL_CARBS_UNKNOWN"),
@@ -70,6 +88,7 @@ def main(folder):
             u.node(PKG,status)
             u.node(PKG,reason)
             u.node(PKG,"M06-INPUT-v6 · "+case+" · опорный снимок 4 · настройки 2")
+        print("PASS external VIEW URI and external MAIN payload refused; only the launcher opens fixed scenarios",flush=True)
         print("PASS standalone Android 16 M06 renders isolated fixture scenarios, including prior-version/draft settings refusals, unitless COB and absent COB coverage refusals, distinct full-history/no-model and incomplete-history IOB refusals, stale CGM, a partially unknown meal and independent omission of all five roles, and the associated versioned report without a numeric result",flush=True)
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)

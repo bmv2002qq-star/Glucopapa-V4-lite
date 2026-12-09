@@ -1,6 +1,8 @@
 package org.glukopapa.v4.lite.research.m06;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -14,6 +16,9 @@ public final class FixtureCalcActivity extends Activity {
     private TextView result,reason,stamp;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        if(Build.VERSION.SDK_INT!=36||!"ranchu".equals(Build.HARDWARE)||!fixtureLaunch(getIntent())){
+            finish();return;
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
@@ -43,6 +48,7 @@ public final class FixtureCalcActivity extends Activity {
         });
         add(body,"Другая единица CGM",Scenario.WRONG_UNIT);
         add(body,"Другой снимок",Scenario.DIFFERENT_SNAPSHOT);
+        add(body,"Повторное подтверждение",Scenario.REUSED_EVIDENCE);
         add(body,"Истёк срок входов",Scenario.EXPIRED);
         add(body,"Неизвестные углеводы в порции",Scenario.MEAL_CARBS_UNKNOWN);
         add(body,"Устаревшее показание CGM",Scenario.CGM_SAMPLE_STALE);
@@ -53,6 +59,16 @@ public final class FixtureCalcActivity extends Activity {
         add(body,"Предыдущая версия настроек",Scenario.SETTINGS_PREVIOUS_VERSION);
         add(body,"Черновик настроек",Scenario.SETTINGS_DRAFT);
         var scroll=new ScrollView(this);scroll.addView(body);setContentView(scroll);body.requestApplyInsets();
+    }
+    private static boolean fixtureLaunch(Intent intent){
+        if(intent==null||!Intent.ACTION_MAIN.equals(intent.getAction())||intent.getData()!=null
+            ||intent.getClipData()!=null||intent.getSelector()!=null
+            ||(intent.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                |Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION))!=0)return false;
+        try{
+            var extras=intent.getExtras();
+            return extras==null||extras.isEmpty();
+        }catch(RuntimeException invalid){return false;}
     }
     private TextView text(LinearLayout parent,String caption){
         var text=new TextView(this);text.setText(caption);parent.addView(text);return text;
@@ -94,7 +110,9 @@ public final class FixtureCalcActivity extends Activity {
             case EXPIRED -> "Срок синтетического сценария истёк.";
             case DUPLICATE -> "Роль входа повторяется.";
             case SCOPE -> "Допустим только синтетический сценарий.";
-            case EVIDENCE -> "Происхождение входа не подтверждено.";
+            case EVIDENCE -> report.scenarioId().equals("REUSED_EVIDENCE")
+                ?"Одно подтверждение нельзя использовать для разных входов."
+                :"Происхождение входа не подтверждено.";
             case SHAPE -> "Форма результата модели не совпадает.";
         });
     }
