@@ -45,6 +45,13 @@ final class SyntheticCgmInputTest {
         var work=new Snapshot(Scope.WORK,"fixture",1,2,3,SNAP.inputDigest(),CUT);
         require(SyntheticCgmInput.prepare(new SyntheticCgmInput.Pin(work,SOURCE,r,CUT,MAX,END,"quality-pin"),
             new SyntheticCgmInput.Offered(work,SOURCE,r,CUT)).isEmpty());
-        System.out.println("PASS 12 isolated CGM cases: freshness, exact source pin, no conversion and no WORK admission");
+        var offer=new SyntheticCgmInput.Offered(SNAP,SOURCE,r,CUT);
+        var longAge=new SyntheticCgmInput.Pin(SNAP,SOURCE,r,CUT,Duration.ofSeconds(Long.MAX_VALUE),END,"quality-pin");
+        var bounded=SyntheticCgmInput.prepare(longAge,offer).orElseThrow().input();
+        require(bounded.state()==State.READY&&bounded.expires().equals(END));
+        var exactDeadline=new SyntheticCgmInput.Pin(SNAP,SOURCE,r,CUT,Duration.ofSeconds(11).minusNanos(1),END,"quality-pin");
+        var coincident=SyntheticCgmInput.prepare(exactDeadline,offer).orElseThrow().input();
+        require(coincident.state()==State.READY&&coincident.expires().equals(END));
+        System.out.println("PASS 14 isolated CGM cases: freshness, exact source pin, no conversion and no WORK admission");
     }
 }

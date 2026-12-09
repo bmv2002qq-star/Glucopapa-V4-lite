@@ -35,8 +35,11 @@ public final class SyntheticCgmInput {
         // Known mmol/L samples also expire when freshness expires, even before fixture end.
         var expires=pin.deadline();
         if(state==State.READY){
-            var ageExpiry=pin.raw().measured().plus(pin.maximumAge()).plusNanos(1);
-            if(ageExpiry.isBefore(expires))expires=ageExpiry;
+            // Compare durations before adding to the instant. The earlier fixture
+            // deadline wins even if the configured age extends beyond Instant.MAX.
+            var latestBeforeDeadline=Duration.between(pin.raw().measured(),expires.minusNanos(1));
+            if(pin.maximumAge().compareTo(latestBeforeDeadline)<0)
+                expires=pin.raw().measured().plus(pin.maximumAge()).plusNanos(1);
         }
         return Optional.of(new SyntheticCalcContract.TaggedInput(new Input(
             Role.CGM,pin.snapshot(),Shape.PREPARED,state,pin.evidence(),expires,null),unit));
