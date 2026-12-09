@@ -54,7 +54,7 @@ public final class WorkReadOnlyModuleCheck extends Activity {
         worker.execute(()->{
             String result;
             try(var input=getContentResolver().openInputStream(uri)){
-                var inspected=new WorkModuleArchive(this).inspect(input);
+                var inspected=WorkArchiveFileReview.inspect(this,input);
                 result=switch(inspected.decision()){
                     case ACCEPT -> "Файл подходит: "+inspected.module().toUpperCase(java.util.Locale.ROOT)
                         +", версия "+inspected.version()+". Установка не запущена.";

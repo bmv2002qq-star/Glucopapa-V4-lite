@@ -3,6 +3,7 @@ on:
   push:
     branches: [integration/v4-lite]
     paths:
+      - 'tools/build-work-pair.sh'
       - 'tools/verify-work-set.py'
       - 'tests/work-apk/owner-signed-build-probe.py'
       - '.github/workflows/v4-work-owner-functional-android.yml'

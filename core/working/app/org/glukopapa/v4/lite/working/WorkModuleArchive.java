@@ -19,7 +19,7 @@ import static org.glukopapa.v4.lite.working.WorkInstalledModule.*;
 
 /** CORE-private inspection. This deliberately does not install the archive. */
 final class WorkModuleArchive {
-    private static final long LIMIT=256L*1024*1024;
+    private static final long LIMIT=WorkArchiveFileReview.LIMIT;
     private final Context context;
     private final WorkModuleUpdatePolicy.Pins pins;
     record Inspection(WorkModuleUpdatePolicy.Decision decision,String module,long version,String digest) {}
@@ -46,10 +46,6 @@ final class WorkModuleArchive {
         @Override public void close() throws IOException {Files.deleteIfExists(file);}
     }
 
-    Inspection inspect(InputStream file) throws IOException {
-        try(var result=stage(file)){return result.inspection();}
-    }
-
     Staged stage(InputStream file) throws IOException {
         if(file==null)throw new IOException("No selected file");
         var target=Files.createTempFile(context.getCacheDir().toPath(),"module-update-",".apk");
@@ -67,19 +63,9 @@ final class WorkModuleArchive {
                 }
             } finally { Arrays.fill(block,(byte)0); }
             if(count==0)throw new IOException("Archive size");
-            var manager=context.getPackageManager();
-            var apk=identity(manager.getPackageArchiveInfo(target.toString(),FLAGS));
-            var id=apk==null?"":WorkModuleUpdatePolicy.moduleFor(apk.pkg());
-            WorkModuleUpdatePolicy.Identity installed=null;
-            if(!id.isEmpty()) {
-                try {
-                    installed=identity(manager.getPackageInfo(apk.pkg(),FLAGS));
-                    if(installed==null)throw new IOException("Installed module cannot be verified");
-                } catch(PackageManager.NameNotFoundException noInstalled){ /* known visible module, not installed */ }
-            }
-            var status=WorkModuleUpdatePolicy.check(apk,installed,pins,Build.VERSION.SDK_INT);
-            var inspection=new Inspection(status,id,apk==null?0:apk.version(),
-                status==WorkModuleUpdatePolicy.Decision.ACCEPT?HexFormat.of().formatHex(digest.digest()):null);
+            var review=WorkArchiveFileReview.evaluate(context,target,pins);
+            var inspection=new Inspection(review.decision(),review.module(),review.version(),
+                review.decision()==WorkModuleUpdatePolicy.Decision.ACCEPT?HexFormat.of().formatHex(digest.digest()):null);
             held=true;return new Staged(target,inspection);
         } finally { if(!held)Files.deleteIfExists(target); }
     }

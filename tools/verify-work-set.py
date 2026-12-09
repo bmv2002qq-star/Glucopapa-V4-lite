@@ -86,7 +86,7 @@ FORBIDDEN_FUNCTIONAL_DEX=tuple(b"/"+name.encode()+sep
     for name in FORBIDDEN_FUNCTIONAL_CLASSES for sep in (b";",b"$"))
 REQUIRED_FUNCTIONAL_CORE_DEX={b"/WorkCoreV2DetailsActivity;",b"/WorkFunctionalExportActivity;",
     b"/WorkMealLinkPickerActivity;",b"/WorkJournalLinkActivity;",
-    b"/WorkInstalledModule;",b"/WorkReadOnlyModuleCheck;"}
+    b"/WorkInstalledModule;",b"/WorkReadOnlyModuleCheck;",b"/WorkArchiveFileReview;"}
 WORK_ACTIVITY={role: WORK_ROOT+name for role,name in {
     "core":"working.WorkCoreActivity", "m01":"m01.WorkJournalActivity",
     "m02":"working.WorkMealEntryActivity","m03":"working.WorkInjectionEntryActivity"}.items()}
@@ -266,8 +266,9 @@ def inspect(path,expected,tools,*,functional_v2_fresh_install=False):
                 if role=="core" and any(s in content for s in QA_UI):
                     raise ValueError("Validation-only route present")
                 if functional_v2_fresh_install:
-                    if any(item in content for item in FORBIDDEN_FUNCTIONAL_DEX):
-                        raise ValueError("Isolated trial or legacy code in fresh-install APK: "+role)
+                    blocked=next((item for item in FORBIDDEN_FUNCTIONAL_DEX if item in content),None)
+                    if blocked is not None:
+                        raise ValueError("Isolated trial or legacy code in fresh-install APK: "+role+" ("+blocked[1:-1].decode("ascii")+")")
                     required={entry for entry in required if entry not in content}
                 pinned={p for p in pinned if p not in content}
         if required:raise ValueError("Fresh-install routes unavailable in CORE DEX")
