@@ -177,7 +177,7 @@ def verify_local_network_resource(network_id,resources,xml):
     if lines!=['E: network-security-config','E: base-config','A: cleartextTrafficPermitted=false',
               'E: domain-config','A: cleartextTrafficPermitted=true','E: domain',
               'A: includeSubdomains=false','T: "127.0.0.1"']:
-        raise ValueError("CORE cleartext policy must allow only the numeric loopback host")
+        raise ValueError("CORE network XML mismatch: "+repr(lines)[:600])
 
 
 def verify_surface(xml,role,*,functional_v2_fresh_install=False):
