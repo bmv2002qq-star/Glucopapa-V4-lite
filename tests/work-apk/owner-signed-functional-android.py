@@ -1,5 +1,6 @@
 """Build the owner functional profile and exercise only those APK bytes, with disposable keys."""
 import hashlib
+import http.server
 import json
 import os
 import pathlib
@@ -9,12 +10,79 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 sys.dont_write_bytecode=True
 base=runpy.run_path(str(pathlib.Path(__file__).with_name("owner-signed-build-probe.py")))
 root,roles,java,sdk,interactive=(base[k] for k in ("root","roles","java","sdk","interactive"))
 
-def main():
+def loopback_runtime(kits):
+    directory=pathlib.Path(__file__).resolve().parent
+    e=runpy.run_path(str(directory/"entry-probe.py"))
+    u=e["ui"]
+    adb=u.adb
+    packages=e["PKGS"]
+    if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
+        raise AssertionError("Requires disposable Android 16")
+    if any(adb("shell","pm","list","packages",pkg) for pkg in packages.values()):
+        raise AssertionError("Refusing to replace existing apps")
+    paths=[]
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_GET(self):
+            paths.append(self.path)
+            if self.path!="/sgv.json?count=1":
+                self.send_error(404);return
+            data=json.dumps([{"date":int((time.time()-10)*1000),"sgv":126}]).encode("ascii")
+            self.send_response(200)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    installed=[]
+    try:
+        adb("shell","input","keyevent","82")
+        adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
+        for role,pkg in packages.items():
+            path=kits/("functional/core.apk" if role=="core" else role+".apk")
+            if "Success" not in adb("install",str(path)).splitlines():
+                raise AssertionError("Could not install role "+role)
+            installed.append(pkg)
+        u.launch(e["ACTS"]["core"])
+        for label in ("Создать локальный профиль","Разрешить журнал","Разрешить предложения еды","Разрешить предложения инъекций"):
+            e["tap"]("core",label)
+        e["journal"]("Нет записей за этот день.")
+        with http.server.ThreadingHTTPServer(("127.0.0.1",17580),Handler) as server:
+            worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+            try:
+                adb("reverse","tcp:17580","tcp:17580")
+                u.launch(e["ACTS"]["core"])
+                u.click(u.CORE,"Состояние источника xDrip")
+                u.click(u.CORE,"Проверить веб-службу xDrip (V1/V2)")
+                u.node(u.CORE,"Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.")
+                if paths!=["/sgv.json?count=1"]:
+                    raise AssertionError("Expected exactly one V1/V2 Web Service request")
+                e["journal"]("Нет записей за этот день.")
+            finally:
+                adb("reverse","--remove","tcp:17580",check=False)
+                server.shutdown()
+                worker.join(timeout=5)
+        e["write_form"]("m02","FixtureV2Meal","5","Граммы");e["approve"]();e["receipt"]("m02")
+        e["write_form"]("m03","FixtureV2Injection","1","Быстрый");e["approve"]();e["receipt"]("m03")
+        adb("shell","am","force-stop",u.CORE)
+        e["journal"]("Показано записей: 2")
+        e["receipt"]("m02");e["receipt"]("m03")
+        print("PASS owner functional CORE read one synthetic V1/V2 Web Service sample; no CGM journal fact; meal and injection receipts survive CORE restart",flush=True)
+    finally:
+        adb("shell","rm","-f",u.DUMP,check=False)
+        for pkg in reversed(installed):
+            adb("uninstall",pkg,check=False)
+
+
+def main(loopback=False):
     expected_source=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
     with tempfile.TemporaryDirectory(prefix="gp4-disposable-owner-proof-") as td:
         work=pathlib.Path(td)
@@ -49,12 +117,15 @@ def main():
             (kits/("functional/core.apk" if role=="core" else role+".apk")).hardlink_to(out/(role+".apk"))
         sys.dont_write_bytecode=True
         sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
-        test=runpy.run_path(str(pathlib.Path(__file__).with_name("functional-v2-kit-probe.py")))
-        test["refresh"](kits)
+        if loopback:
+            loopback_runtime(kits)
+        else:
+            test=runpy.run_path(str(pathlib.Path(__file__).with_name("functional-v2-kit-probe.py")))
+            test["refresh"](kits)
         print("PASS verified and exercised the same four owner CLI functional V2 APKs without publishing them",flush=True)
 
 
 if __name__=="__main__":
-    if sys.argv[1:]!=["--functional-android"]:
-        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android")
-    main()
+    if sys.argv[1:] not in (["--functional-android"],["--functional-android","--loopback"]):
+        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android [--loopback]")
+    main("--loopback" in sys.argv[1:])
