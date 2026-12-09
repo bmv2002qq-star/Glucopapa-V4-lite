@@ -424,14 +424,14 @@ def check_legacy_kit(adb,out,entry):
     print("PASS one Android 16 kit: separate V2 SGV archive and graph, two native receipts, and exactly two journal facts after restart",flush=True)
 
 
-def check_legacy_fallback(adb,unconfigured=False):
+def check_legacy_fallback(adb,out,unconfigured=False):
     import http.server
     import json
     import threading
     paths=[]
     mode={"stale":False}
-    original_web_time=int((time.time()-10)*1000)
-    mode["fresh_time"]=original_web_time
+    mode["fresh_time"]=(int((time.time()-10)*1000) if unconfigured
+                        else int((out/"v2-history-anchor-ms.txt").read_text())-1000)
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self,*args): pass
         def do_GET(self):
@@ -639,7 +639,7 @@ def main(out, mode=None):
             readonly_module_picker(adb,out,update=mode=="--module-update")
             return
         if mode in ("--legacy-fallback","--legacy-unpinned"):
-            check_legacy_fallback(adb,unconfigured=mode=="--legacy-unpinned")
+            check_legacy_fallback(adb,out,unconfigured=mode=="--legacy-unpinned")
             return
         if mode == "--legacy-kit":
             check_legacy_kit(adb,out,entry)
