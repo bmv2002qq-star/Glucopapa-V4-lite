@@ -174,10 +174,11 @@ def verify_local_network_resource(network_id,resources,xml):
         raise ValueError("Unexpected CORE network policy variant")
     lines=[re.sub(r" \(line=\d+\)$","",x.strip()).partition(" (Raw: ")[0]
            for x in xml.splitlines() if x.strip()]
-    if lines!=['E: network-security-config','E: base-config','A: cleartextTrafficPermitted=false',
-              'E: domain-config','A: cleartextTrafficPermitted=true','E: domain',
-              'A: includeSubdomains=false','T: "127.0.0.1"']:
-        raise ValueError("CORE network XML mismatch: "+repr(lines)[:600])
+    prefix=['E: network-security-config','E: base-config','A: cleartextTrafficPermitted=false',
+            'E: domain-config','A: cleartextTrafficPermitted=true','E: domain','A: includeSubdomains=false']
+    loopback={'T: "127.0.0.1"', "T: '127.0.0.1'"}
+    if len(lines)!=8 or lines[:7]!=prefix or lines[7] not in loopback:
+        raise ValueError("CORE cleartext XML is not the reviewed base-deny / numeric-loopback rule")
 
 
 def verify_surface(xml,role,*,functional_v2_fresh_install=False):
