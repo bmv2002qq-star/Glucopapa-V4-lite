@@ -10,7 +10,7 @@ import java.util.Objects;
 /** Native read-only timeline, compiled into isolated TEST history builds only. */
 final class WorkingJournalTimelineView extends LinearLayout {
     private static final DateTimeFormatter UTC=DateTimeFormatter.ofPattern("HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC);
-    private final TextView status,gapSummary;
+    private final TextView status,gapSummary,foodSummary;
     private final WorkingCgmHistoryView chart;
     private final LinearLayout events;
 
@@ -19,10 +19,11 @@ final class WorkingJournalTimelineView extends LinearLayout {
         status=new TextView(context);
         chart=new WorkingCgmHistoryView(context);
         gapSummary=new TextView(context);
+        foodSummary=new TextView(context);
         events=new LinearLayout(context);events.setOrientation(VERTICAL);
         addView(status);
         addView(chart,new LayoutParams(LayoutParams.MATCH_PARENT,Math.round(168*getResources().getDisplayMetrics().density)));
-        addView(gapSummary);addView(events);
+        addView(gapSummary);addView(events);addView(foodSummary);
         reset();
     }
 
@@ -49,6 +50,7 @@ final class WorkingJournalTimelineView extends LinearLayout {
         }else{
             gapSummary.setText(chart.getContentDescription());
         }
+        foodSummary.setText(formatFood(timeline.foodTotals()));
         for(var row:timeline.rows()){
             if(row.lane()==WorkingJournalTimeline.Lane.LOCAL_CGM)continue;
             var label=new TextView(getContext());
@@ -59,8 +61,30 @@ final class WorkingJournalTimelineView extends LinearLayout {
         }
     }
 
+    private static String formatFood(WorkingJournalTimeline.FoodTotals totals){
+        return switch(totals.status()){
+            case NO_CONFIRMED_MEALS -> "Питание за период: подтверждённых записей нет.";
+            case TOO_MANY -> "Питание за период: слишком много записей для точной сводки.";
+            case UNAVAILABLE -> "Питание за период: точная сводка недоступна.";
+            case REPORTED -> {
+                var data=totals.reported().orElseThrow();
+                var missing=data.missing();
+                yield "Подтверждённое питание: "+data.meals()+" зап.\n"
+                    +"Углеводы: "+metric(data.carbs(),missing.carbs(),data.meals(),"г")+"\n"
+                    +"Белки: "+metric(data.protein(),missing.protein(),data.meals(),"г")+"\n"
+                    +"Жиры: "+metric(data.fat(),missing.fat(),data.meals(),"г")+"\n"
+                    +"Энергия: "+metric(data.energy(),missing.energy(),data.meals(),"ккал");
+            }
+        };
+    }
+
+    private static String metric(java.math.BigDecimal total,int missing,int meals,String unit){
+        if(total==null)return "неизвестно в "+missing+" из "+meals+" зап.";
+        return total.stripTrailingZeros().toPlainString()+" "+unit;
+    }
+
     private void reset(){
         chart.clearHistory();events.removeAllViews();
-        status.setText("Испытательная шкала: нет данных.");gapSummary.setText("");
+        status.setText("Испытательная шкала: нет данных.");gapSummary.setText("");foodSummary.setText("");
     }
 }

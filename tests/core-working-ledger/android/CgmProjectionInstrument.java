@@ -199,6 +199,86 @@ public final class CgmProjectionInstrument extends Instrumentation {
             "Sparse owner journal follows cursor to the surviving meal without reviving voided rows");
     }
 
+    private void verifyPinnedFoodTotals(android.content.Context context){
+        var scope=new WorkingJournalReader.ReadScope("timeline-nutrition",0);
+        var start=Instant.parse("2026-04-01T00:00:00Z");
+        var end=start.plusSeconds(120);
+        var query=new WorkingJournalReader.Query(start,end,1);
+        var source=new WorkingCgmStore.Source("fixture.source","fixture.data","c".repeat(64),10,
+            "fixture-release-10","2".repeat(64));
+        var known=fixtureMeal(new BigDecimal("3.25"),BigDecimal.ZERO,new BigDecimal("0.5"),new BigDecimal("7.125"));
+        var unknown=fixtureMeal(null,BigDecimal.ZERO,null,new BigDecimal("4.25"));
+        var outside=fixtureMeal(new BigDecimal("9"),BigDecimal.ONE,BigDecimal.ONE,BigDecimal.TEN);
+        try(var ledger=new CoreFactLedger(context);var store=new WorkingCgmStore(context)){
+            check(ledger.initializeProfile(scope.profile())&&ledger.initializeProfile("timeline-nutrition-foreign"),
+                "Separate synthetic owners");
+            var writer=new ConfirmedFactWriter(ledger);
+            var owner=new ConfirmedFactWriter.VerifiedScope(scope.profile(),0,ConfirmedFactWriter.Role.M02);
+            var other=new ConfirmedFactWriter.VerifiedScope("timeline-nutrition-foreign",0,ConfirmedFactWriter.Role.M02);
+            writer.confirmMeal(owner,"known",start,start,known);
+            var withheld=writer.confirmMeal(owner,"unknown",start.plusSeconds(2),start.plusSeconds(2),unknown);
+            writer.confirmMeal(owner,"outside",end,end,outside);
+            writer.confirmMeal(other,"other-owner",start,start,outside);
+            store.remember(scope.profile(),source,row("food-cgm","108",WorkingCgmStore.Unit.MG_DL,start.toEpochMilli()));
+            var reader=new WorkingJournalReader(ledger);
+            var absent=WorkingJournalTimeline.read(reader,scope,query,store,Optional.empty(),end,
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            var present=WorkingJournalTimeline.read(reader,scope,query,store,Optional.of(source),end,
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            check(absent.status()==WorkingJournalTimeline.Status.OK && present.status()==WorkingJournalTimeline.Status.OK
+                && present.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.LOCAL_ROWS))
+                && absent.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.SOURCE_NOT_APPROVED))
+                && present.foodTotals().equals(absent.foodTotals()),"CGM absence does not alter confirmed nutrition");
+            var n=present.foodTotals().reported().orElseThrow();
+            check(n.meals()==2 && n.carbs()==null && n.protein().signum()==0 && n.fat()==null
+                && n.energy().compareTo(new BigDecimal("11.375"))==0
+                && n.missing().equals(new WorkingJournalReader.MissingNutrients(1,0,1,0)),
+                "Pinned totals keep unknown distinct from explicit zero and exclude other owner and end boundary");
+            var noMeals=WorkingJournalTimeline.read(reader,scope,new WorkingJournalReader.Query(start.plusSeconds(3),end,1),
+                store,Optional.empty(),end,Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            check(noMeals.foodTotals().status()==WorkingJournalTimeline.FoodStatus.NO_CONFIRMED_MEALS
+                && noMeals.foodTotals().reported().isEmpty(),"No confirmed meals has no numeric zero summary");
+
+            var corrected=new WorkingJournalReader(ledger,(db,s,revision)->new WorkingJournalReader.ProjectedSnapshot(){
+                @Override public long correctionSequence(){return 1;}
+                @Override public WorkingJournalReader.Effective apply(WorkingJournalReader.Fact fact){
+                    if(fact.id().equals(withheld.factId()))
+                        return new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VOIDED,null);
+                    return new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VISIBLE,fact.payload());
+                }
+            });
+            var effective=WorkingJournalTimeline.read(corrected,scope,query,store,Optional.empty(),end,
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10).foodTotals().reported().orElseThrow();
+            check(effective.meals()==1 && effective.carbs().compareTo(new BigDecimal("3.25"))==0
+                && effective.energy().compareTo(new BigDecimal("7.125"))==0
+                && effective.missing().equals(new WorkingJournalReader.MissingNutrients(0,0,0,0)),
+                "Pinned correction excludes a voided meal from totals and missing counts");
+
+            final Throwable[] failure={null};
+            runOnMainSync(()->{
+                try{
+                    var view=new WorkingJournalTimelineView(context);
+                    var request=new WorkingCgmProjection.Request(scope.profile(),Optional.empty(),start,end);
+                    view.show(absent,request);
+                    var summary=(android.widget.TextView)view.getChildAt(4);
+                    var text=summary.getText().toString();
+                    check(text.contains("Углеводы: неизвестно в 1 из 2")
+                        && text.contains("Белки: 0 г")&&text.contains("Энергия: 11.375 ккал"),
+                        "Native view differentiates unknown and zero when CGM is unavailable");
+                    view.show(absent,new WorkingCgmProjection.Request(scope.profile(),Optional.empty(),
+                        start.plusSeconds(1),end));
+                    check(summary.getText().length()==0,"Mismatched time clears stale nutrition summary");
+                }catch(RuntimeException|AssertionError error){failure[0]=error;}
+            });
+            if(failure[0]!=null)throw new AssertionError("Confirmed nutrition view failed",failure[0]);
+        }
+    }
+
+    private static FactCodec.Meal fixtureMeal(BigDecimal carbs,BigDecimal protein,BigDecimal fat,BigDecimal kcal){
+        return new FactCodec.Meal(java.util.List.of(new FactCodec.MealLine("row","fixture","owner","v1",
+            FactCodec.Unit.G,BigDecimal.ONE,new FactCodec.Nutrients(carbs,protein,fat,kcal))),null);
+    }
+
     private static void verifyTimelineView(android.content.Context context,WorkingJournalTimeline.Result joined,
                                            WorkingCgmProjection.Request request) {
         var preserved=joined.cgmProjection().orElseThrow().graph().orElseThrow();
@@ -329,6 +409,8 @@ public final class CgmProjectionInstrument extends Instrumentation {
                     "257th row including a cut timestamp suppresses the entire graph");
             }
             verifyJournalJoin(context);
+            verifyPinnedFoodTotals(context);
+            result.putString("nutrition","PASS: pinned confirmed food totals; explicit zero, missing, no meals, correction and CGM independence");
             result.putString("pagination","PASS: pinned real SQLite pages, sparse cursor, replay/scope/revision/correction rejection, exact cap");
             verifyTimelineLauncher(context);
             result.putString("launcher","PASS: no permissions; actual TEST launcher ignored extras; synthetic CGM toggle preserved exactly two accounting rows");

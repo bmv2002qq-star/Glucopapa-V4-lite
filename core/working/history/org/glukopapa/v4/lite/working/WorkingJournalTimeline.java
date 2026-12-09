@@ -26,11 +26,26 @@ final class WorkingJournalTimeline {
                 throw new IllegalArgumentException("Timeline row has mismatched provenance");
         }
     }
-    record Result(Status status,Optional<WorkingCgmProjection.Result> cgmProjection,List<Row> rows) {
+    enum FoodStatus { REPORTED, NO_CONFIRMED_MEALS, TOO_MANY, UNAVAILABLE }
+    record FoodTotals(FoodStatus status,Optional<WorkingJournalReader.Nutrition> reported){
+        FoodTotals {
+            Objects.requireNonNull(status);Objects.requireNonNull(reported);
+            if((status==FoodStatus.REPORTED)!=reported.isPresent()
+                || reported.isPresent()&&(reported.get().tooMany() || reported.get().meals()<1))
+                throw new IllegalArgumentException("Invalid period food totals");
+        }
+        static FoodTotals missing(FoodStatus status){return new FoodTotals(status,Optional.empty());}
+    }
+    record Result(Status status,Optional<WorkingCgmProjection.Result> cgmProjection,List<Row> rows,
+                  FoodTotals foodTotals) {
+        // The launcher-only canned fixture never reads the ledger and never claims a period total.
+        Result(Status status,Optional<WorkingCgmProjection.Result> cgmProjection,List<Row> rows){
+            this(status,cgmProjection,rows,FoodTotals.missing(FoodStatus.UNAVAILABLE));
+        }
         Result {
-            Objects.requireNonNull(status);Objects.requireNonNull(cgmProjection);
+            Objects.requireNonNull(status);Objects.requireNonNull(cgmProjection);Objects.requireNonNull(foodTotals);
             rows=List.copyOf(rows);
-            if((status==Status.OK)!=cgmProjection.isPresent() || status!=Status.OK&&!rows.isEmpty())
+            if((status==Status.OK)!=cgmProjection.isPresent() || (status!=Status.OK&&(!rows.isEmpty() || foodTotals.status()!=FoodStatus.UNAVAILABLE)))
                 throw new IllegalArgumentException("Timeline scope was not validated");
         }
         Optional<WorkingCgmProjection.Status> cgmStatus(){return cgmProjection.map(WorkingCgmProjection.Result::status);}
@@ -108,9 +123,19 @@ final class WorkingJournalTimeline {
 
         var cgm=WorkingCgmProjection.read(store,scope.profile(),approvedHistory,query.fromInclusive(),
             query.toExclusive(),observedAt,chartGap,maximumAge,cgmLimit);
+        var nutrition=journal.nutrition(scope,new CoreFactLedger.Head(scope.epoch(),revision),correctionSequence,query);
         var head=journal.changeHead(scope);
         if(head==null || head.revision()!=revision || head.correctionSequence()!=correctionSequence)
             return refused(Status.FACTS_CHANGED);
+        FoodTotals foodTotals;
+        if(nutrition==null)foodTotals=FoodTotals.missing(FoodStatus.UNAVAILABLE);
+        else if(nutrition.tooMany())foodTotals=FoodTotals.missing(FoodStatus.TOO_MANY);
+        else{
+            long countedMeals=rows.stream().filter(row->row.lane()==Lane.CONFIRMED_MEAL).count();
+            if(nutrition.meals()!=countedMeals)return refused(Status.INVALID_PROJECTION);
+            foodTotals=countedMeals==0?FoodTotals.missing(FoodStatus.NO_CONFIRMED_MEALS)
+                :new FoodTotals(FoodStatus.REPORTED,Optional.of(nutrition));
+        }
         var cgmIds=new HashSet<String>();
         if(cgm.graph().isPresent()){
             for(var segment:cgm.graph().orElseThrow().segments())for(var point:segment){
@@ -121,7 +146,7 @@ final class WorkingJournalTimeline {
         }
         rows.sort(Comparator.comparing(Row::when).thenComparing(Row::lane).thenComparing(Row::id));
         // Keep the graph's independent segments and quality/gap reasons intact for rendering.
-        return new Result(Status.OK,Optional.of(cgm),rows);
+        return new Result(Status.OK,Optional.of(cgm),rows,foodTotals);
     }
     private static boolean inWindow(Instant time,WorkingJournalReader.Query query){
         return !time.isBefore(query.fromInclusive()) && time.isBefore(query.toExclusive());
