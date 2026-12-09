@@ -4,10 +4,10 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.ArrayList;
 import java.util.List;
 import org.glukopapa.v4.lite.cgm.CgmIntake;
+import org.glukopapa.v4.lite.contract.ResultStamp;
 import org.glukopapa.v4.lite.plate.PortionLedger;
 import org.glukopapa.v4.lite.research.calc.SyntheticInputGate;
 import org.glukopapa.v4.lite.research.calc.SyntheticCalcContract;
@@ -19,6 +19,9 @@ import org.glukopapa.v4.lite.research.calc.SyntheticMealInput;
 import org.glukopapa.v4.lite.research.cobnumeric.CobProducer;
 import org.glukopapa.v4.lite.research.iobnumeric.IobProducer;
 import static org.glukopapa.v4.lite.research.join.JoinTypes.*;
+import org.glukopapa.v4.lite.research.calc.SyntheticInputGate.Pin;
+import org.glukopapa.v4.lite.research.calc.SyntheticInputGate.Shape;
+import org.glukopapa.v4.lite.research.calc.SyntheticInputGate.Input;
 
 final class JoinedFixtureTest {
     private static final Instant T=Instant.parse("2000-01-01T00:00:00Z");
@@ -48,6 +51,37 @@ final class JoinedFixtureTest {
             new SyntheticSettingsInput.Offered(snap,meta)).orElseThrow();
         return List.of(new TaggedInput(meal,Unit.CARBOHYDRATE_GRAMS),cgm,settings);
     }
+    private static final String COB_EVIDENCE="numeric-cob-test";
+    private static final String IOB_EVIDENCE="numeric-iob-test";
+
+    private static Input modelInput(Signal signal) {
+        boolean cob=signal.role()==Role.COB;
+        var cut=signal.cut();
+        var evidence=cob?COB_EVIDENCE:IOB_EVIDENCE;
+        var metadata=new ResultStamp.Metadata(cob?ResultStamp.Model.COB:ResultStamp.Model.IOB,
+            ResultStamp.Scope.TEST,ResultStamp.Status.MODEL_ESTIMATE,cut.id(),signal.source(),
+            cut.digest(),cut.revision(),cut.epoch(),cut.settings(),cut.at().toString(),cut.end().toString(),evidence);
+        // Numerical quantities and fixture units deliberately do not cross the M06 metadata seam.
+        return new Input(cob?SyntheticInputGate.Role.COB:SyntheticInputGate.Role.IOB,
+            inputCut(cut),cob?Shape.RANGE:Shape.POINT,SyntheticInputGate.State.READY,evidence,cut.end(),metadata);
+    }
+    private static SyntheticInputGate.Expected m06Expected(Cut cut,boolean loop,Instant now) {
+        return new SyntheticInputGate.Expected(inputCut(cut),now,cut.end(),List.of(
+            new Pin(SyntheticInputGate.Role.MEAL,"meal",null,Shape.PREPARED),
+            new Pin(SyntheticInputGate.Role.CGM,"cgm",null,Shape.PREPARED),
+            new Pin(SyntheticInputGate.Role.SETTINGS,"settings",null,Shape.PREPARED),
+            new Pin(SyntheticInputGate.Role.COB,COB_EVIDENCE,
+                "fixture-cob-"+(loop?"LOOP_STATIC":"GAMMA"),Shape.RANGE),
+            new Pin(SyntheticInputGate.Role.IOB,IOB_EVIDENCE,IOB,Shape.POINT)));
+    }
+    private static Unit preparedUnit(SyntheticInputGate.Role role) {
+        return switch(role) {
+            case MEAL -> Unit.CARBOHYDRATE_GRAMS;
+            case CGM -> Unit.GLUCOSE_MMOL_L;
+            case SETTINGS -> Unit.SETTINGS_VERSION;
+            default -> null;
+        };
+    }
     static String gate(Cut expected,boolean loop,List<TaggedInput> base,Signal cob,Signal iob,Instant now){
         if(!"FIXTURE".equals(expected.scope()))return "SCOPE";
         if(now.isBefore(expected.at())||!now.isBefore(expected.end()))return "STALE";
@@ -58,38 +92,37 @@ final class JoinedFixtureTest {
            !cob.parameters().equals(PARAM)||!iob.parameters().equals(PARAM))return "CONTRACT";
         if(!finite(cob.low())||!finite(cob.center())||!finite(cob.high())||cob.low()>cob.center()||cob.center()>cob.high()||
            !finite(iob.center())||iob.low()!=null||iob.high()!=null)return "SHAPE";
-        var required=EnumSet.of(SyntheticInputGate.Role.MEAL,SyntheticInputGate.Role.CGM,SyntheticInputGate.Role.SETTINGS);
-        var snap=inputCut(expected);
-        for(var input:base){
-            var i=input.input();
-            if(!required.remove(i.role())||!snap.equals(i.snapshot())||i.state()!=SyntheticInputGate.State.READY||
-               i.expires()==null||!now.isBefore(i.expires())||i.expires().isAfter(expected.end()))return "PREPARED";
+        var prepared=new ArrayList<Input>(5);
+        for(var item:base) {
+            if(item==null||item.input()==null||item.input().role()==null)return "PREPARED";
+            var unit=preparedUnit(item.input().role());
+            if(unit==null||unit!=item.unit())return "PREPARED";
+            prepared.add(item.input());
         }
-        if(!required.isEmpty())return "MISSING";
-        return "SYNTHETIC_INPUTS_MATCH_NO_CALCULATION";
+        prepared.add(modelInput(cob));
+        prepared.add(modelInput(iob));
+        return SyntheticInputGate.check(m06Expected(expected,loop,now),prepared)==SyntheticInputGate.Decision.READY_FOR_FIXTURE
+            ? "SYNTHETIC_INPUTS_MATCH_NO_CALCULATION" : "PREPARED";
     }
     private static boolean finite(Double d){return d!=null&&Double.isFinite(d)&&d>=0;}
     private static void expect(String outcome,String expected){
         if(!outcome.equals(expected))throw new AssertionError(outcome+" != "+expected);
     }
-    private static void checkM06UnitBoundary(Cut c,List<TaggedInput> base){
-        var snap=inputCut(c);
+    private static void checkM06UnitBoundary(Cut c,boolean loop,List<TaggedInput> base,Signal cob,Signal iob){
         var fixtureOnly=new ArrayList<>(base);
-        for(var role:List.of(SyntheticInputGate.Role.COB,SyntheticInputGate.Role.IOB)){
-            var shape=role==SyntheticInputGate.Role.COB?SyntheticInputGate.Shape.RANGE:SyntheticInputGate.Shape.POINT;
-            fixtureOnly.add(new TaggedInput(new SyntheticInputGate.Input(role,snap,shape,
-                SyntheticInputGate.State.READY,"fixture-numeric",c.end(),null),Unit.FIXTURE_UNITLESS));
-        }
-        var out=SyntheticCalcContract.assess(new SyntheticInputGate.Expected(snap,c.at(),c.end(),List.of()),fixtureOnly);
+        fixtureOnly.add(new TaggedInput(modelInput(cob),Unit.FIXTURE_UNITLESS));
+        fixtureOnly.add(new TaggedInput(modelInput(iob),Unit.FIXTURE_UNITLESS));
+        var out=SyntheticCalcContract.assess(m06Expected(c,loop,c.at()),fixtureOnly);
         if(out.status()!=SyntheticCalcContract.Status.REFUSED||out.reason()!=SyntheticCalcContract.Reason.UNIT)
             throw new AssertionError("Existing M06 port admitted test units");
     }
     public static void main(String[] a){
         for(int n=0;n<24;n++){
             var c=cut(n);boolean loop=n%2==0;var main=base(c);
-            expect(gate(c,loop,main,CobProducer.run(c,true,loop,c.at()),IobProducer.run(c,true,c.at()),c.at()),
+            var cob=CobProducer.run(c,true,loop,c.at());var iob=IobProducer.run(c,true,c.at());
+            expect(gate(c,loop,main,cob,iob,c.at()),
                 "SYNTHETIC_INPUTS_MATCH_NO_CALCULATION");
-            checkM06UnitBoundary(c,main);
+            checkM06UnitBoundary(c,loop,main,cob,iob);
         }
         var c=cut(0);var t=c.at();var base=base(c);var cob=CobProducer.run(c,true,true,t);var iob=IobProducer.run(c,true,t);
         expect(gate(c,true,base,CobProducer.run(c,false,true,t),iob,t),"MISSING");
@@ -101,6 +134,13 @@ final class JoinedFixtureTest {
         expect(gate(c,true,base,cob,IobProducer.run(settings,true,t),t),"CUT");
         expect(gate(c,true,base(cut(1)),cob,iob,t),"PREPARED");
         expect(gate(c,true,Arrays.asList(base.get(0),base.get(0),base.get(2)),cob,iob,t),"PREPARED");
+        var wrongUnit=List.of(new TaggedInput(base.get(0).input(),Unit.FIXTURE_UNITLESS),base.get(1),base.get(2));
+        expect(gate(c,true,wrongUnit,cob,iob,t),"PREPARED");
+        var first=base.get(0).input();
+        var wrongEvidence=new Input(first.role(),first.snapshot(),first.shape(),first.state(),
+            "other-evidence",first.expires(),null);
+        expect(gate(c,true,List.of(new TaggedInput(wrongEvidence,base.get(0).unit()),base.get(1),base.get(2)),cob,iob,t),
+            "PREPARED");
         expect(gate(c,true,base,cob,iob,c.end()),"STALE");
         expect(gate(c,false,base,cob,iob,t),"CONTRACT");
         expect(gate(c,true,base,cob,new Signal(iob.role(),c,IOB,PARAM,Units.FIXTURE_GRAMS,null,iob.center(),null),t),"CONTRACT");
@@ -109,6 +149,6 @@ final class JoinedFixtureTest {
         var work=new Cut("WORK",c.id(),c.epoch(),c.revision(),c.settings(),c.digest(),c.at(),c.end());
         if(CobProducer.run(work,true,true,t)!=null||IobProducer.run(work,true,t)!=null)throw new AssertionError("WORK produced a model");
         expect(gate(work,true,base,cob,iob,t),"SCOPE");
-        System.out.println("PASS 24 aligned five-input synthetic snapshots from real COB/IOB fixture producers; 12 rejections; 24 M06 public unit-boundary refusals; no calculator output");
+        System.out.println("PASS 24 aligned five-input synthetic snapshots through M06 metadata gate from real COB/IOB fixture producers; 14 rejections; 24 M06 public unit-boundary refusals; no calculator output");
     }
 }
