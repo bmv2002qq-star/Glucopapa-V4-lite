@@ -34,3 +34,18 @@
 `BoundFactClient` исключён из входов обычного APK, испытательные метаданные и доступ к испытательному провайдеру не добавляются. Сборка генерирует обычный `EntryAttemptPort.java`, `EntryCorePin.java` из открытого отпечатка сертификата CORE, метаданные версии, бинарный манифест и DEX. Это точный профиль М02 в WORK-192. Закрытые ключи и Android platform `android.jar` не включаются; JDK и Android SDK используются при сборке.
 
 В сборку самостоятельного М02 не входят сторонняя база продуктов, предзаполненная БД, архивные HTML, донорские файлы Q04/Q17 и исследовательские модули. Эта ведомость не разрешает их добавление. Для M02-03 отдельно нужно подтвердить атрибуцию и объём прав по перечисленным группам либо документировать допустимое независимое происхождение для точной сборки.
+
+## Дельта входов обычной сборки
+
+На снимке `e28897815894897ec528b9193fee2aa1954a6c46` отслеживаемых входов М02 по-прежнему **17**, изменено **6**. Git blob актуального `tools/build-work-entry.sh`: `f46557285b64a2044fce1ea149cfb0332cb36c78`. Ведомость ниже не является новой APK-сборкой и не подтверждает юридические права.
+
+| Изменённый вход | Текущий Git blob | Последнее изменение пути в V4 |
+| --- | --- | --- |
+| `modules/m02/working/app/org/glukopapa/v4/lite/working/ManualPlateDialog.java` | `f172ef1fac67894098e33dffa621bc067ced0fde` | [Ручной состав без повторного ввода](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/1b32b2b1474542aa4aefdc78e0d23024c7e5f3fb) |
+| `modules/m02/working/app/org/glukopapa/v4/lite/working/WorkMealEntryActivity.java` | `532318d1289d378fe44c0adaa5ff83c4048a8f51` | [Черновик и время при добавлении из каталога](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/73580265cbd4ebb1d27a9ce7d2a25a3a2d9c0f69) |
+| `modules/m02/working/AndroidManifest.xml` | `38ae7c419e976729afd8901fc983df93f9231ea4` | [Восстановление формы плана после поворота](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/4bf6274396c6b3de4f4edc74162fff09d3293b05) |
+| `contracts/working/android/org/glukopapa/v4/lite/working/PrivateFactDraftFile.java` | `586cc31ebe9c579deb3cd79d179aeeb57fcee8e4` | [Устаревшие подтверждения только для чтения](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/c0c015d8d96dea633e4de91c8f950acdf59be701) |
+| `contracts/working/android/org/glukopapa/v4/lite/working/WorkEntryActivity.java` | `b64d752e2a9decd612be9e16a2f1e21777be2e50` | [Сохранение границы режимов подтверждения](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/41ab630ccc92919d816f08e800d79897ac9a1a59) |
+| `contracts/working/android/org/glukopapa/v4/lite/working/WorkingFactProposalClient.java` | `e4c416c919f12575597ffc7641b41a451aaf9496` | [Без отката на старый порт подтверждений](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/41ab630ccc92919d816f08e800d79897ac9a1a59) |
+
+Среди изменённых файлов нет сторонних импортов вне SDK/JDK и внутренних пакетов V4; это не доказательство независимого происхождения. Для М02 остаются отдельные подтверждения права на код модуля и общий код учёта. Состав входов по-прежнему не включает внешнюю базу продуктов.

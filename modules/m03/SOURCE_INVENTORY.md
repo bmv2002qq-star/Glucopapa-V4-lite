@@ -20,3 +20,16 @@
 История V4: [добавление формы](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/2a9740ee53bc32cd392d86ab12b48604045fecd7), [выбор еды](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/851cda25b), [сохранение формы при повороте](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/d266778f6). [WORK-192, Android 16](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/48023271534) проверяет чистую техническую установку; общая проверка функций и выпуска этим не закрывается.
 
 Для M03-03 ещё нужно подтвердить атрибуцию и объём прав по двум группам: исходники М03 и общий код учёта. История появления в V4 не равна правовому разрешению. Ведомость не утверждает работу с конкретными физическими ручками и не относится к расчёту доз.
+
+## Дельта входов обычной сборки
+
+На снимке `e28897815894897ec528b9193fee2aa1954a6c46` отслеживаемых входов М03 по-прежнему **10**, изменено **4**. Git blob актуального `tools/build-work-entry.sh`: `f46557285b64a2044fce1ea149cfb0332cb36c78`. Ведомость ниже не является новой APK-сборкой и не подтверждает юридические права.
+
+| Изменённый вход | Текущий Git blob | Последнее изменение пути в V4 |
+| --- | --- | --- |
+| `contracts/working/android/org/glukopapa/v4/lite/working/PrivateFactDraftFile.java` | `586cc31ebe9c579deb3cd79d179aeeb57fcee8e4` | [Устаревшие подтверждения только для чтения](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/c0c015d8d96dea633e4de91c8f950acdf59be701) |
+| `contracts/working/android/org/glukopapa/v4/lite/working/WorkEntryActivity.java` | `b64d752e2a9decd612be9e16a2f1e21777be2e50` | [Сохранение границы режимов подтверждения](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/41ab630ccc92919d816f08e800d79897ac9a1a59) |
+| `contracts/working/android/org/glukopapa/v4/lite/working/WorkingFactProposalClient.java` | `e4c416c919f12575597ffc7641b41a451aaf9496` | [Без отката на старый порт подтверждений](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/41ab630ccc92919d816f08e800d79897ac9a1a59) |
+| `modules/m03/working/app/org/glukopapa/v4/lite/working/WorkInjectionEntryActivity.java` | `578d7c199cf2b4966aa04a52f9f4235c04ed1892` | [Причины отказа при выборе связи с едой](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/5f68267e7b3eb4f02ef11fde8e1eaed0a5d34172) |
+
+Среди изменённых файлов нет сторонних импортов вне SDK/JDK и внутренних пакетов V4; это не доказательство независимого происхождения. Для М03 остаются отдельные подтверждения права на код модуля и общий код учёта.
