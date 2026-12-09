@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 import importlib.util
 import pathlib
+import sys
+
+# Keep the owner builder's clean-check precondition intact.
+sys.dont_write_bytecode=True
 
 path=pathlib.Path(__file__).resolve().parents[2]/"tools/verify-work-set.py"
 spec=importlib.util.spec_from_file_location("work",path)
