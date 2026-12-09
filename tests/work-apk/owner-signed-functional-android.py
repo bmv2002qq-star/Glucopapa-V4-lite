@@ -68,6 +68,8 @@ def loopback_runtime(kits):
                 if adb("shell","getprop","persist.sys.timezone")!=target:
                     raise AssertionError("Could not set a non-UTC timezone on the disposable emulator")
                 u.click(u.CORE,"Состояние источника xDrip")
+                u.node(u.CORE,"Автозапуск просмотра xDrip: выкл.")
+                if paths: raise AssertionError("Default source screen read xDrip without owner opt-in")
                 u.click(u.CORE,"Проверить веб-службу xDrip (V1/V2)")
                 u.node(u.CORE,"Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.")
                 if paths!=["/sgv.json?count=1"]:
@@ -97,8 +99,24 @@ def loopback_runtime(kits):
                 if "Веб-служба: 126 mg/dL" in adb("shell","cat",u.DUMP,check=False):
                     raise AssertionError("Clock change left the old CGM display visible")
                 print("PASS unpinned V2 viewing clears the old reading when device timezone changes",flush=True)
+                u.click(u.CORE,"Автозапуск просмотра xDrip: выкл.")
+                u.node(u.CORE,"Автозапуск просмотра xDrip: вкл.")
+                adb("shell","am","force-stop",u.CORE)
+                u.launch(e["ACTS"]["core"])
+                before=len(paths)
+                u.click(u.CORE,"Состояние источника xDrip")
+                u.node(u.CORE,"Остановить просмотр V2")
+                deadline=time.monotonic()+5
+                while len(paths)==before and time.monotonic()<deadline: time.sleep(.1)
+                if paths[before:]!=["/sgv.json?count=1"]:
+                    raise AssertionError("Saved autostart did not read only after entering the source screen")
                 adb("shell","input","keyevent","KEYCODE_BACK")
                 u.node(u.CORE,"Проверить предложение")
+                after=len(paths)
+                time.sleep(16)
+                if len(paths)!=after:
+                    raise AssertionError("xDrip polling continued after leaving the source screen")
+                print("PASS explicit V2 autostart persists across process death, reads only on the source screen and stops on exit",flush=True)
                 e["journal"]("Нет записей за этот день.")
                 print("PASS exact owner APK read V1/V2 Web Service and kept journal empty",flush=True)
             finally:

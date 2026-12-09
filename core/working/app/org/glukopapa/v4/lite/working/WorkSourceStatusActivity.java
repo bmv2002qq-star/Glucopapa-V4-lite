@@ -87,6 +87,9 @@ public final class WorkSourceStatusActivity extends Activity {
     private record StagedHistory(long epoch,XdripSgvAdapter.HistoryReview review){}
     private StagedHistory stagedHistory;
     private boolean legacyPolling;
+    private Button autoOpen;
+    private AtomicFile autoOpenSettings;
+    private boolean startOnOpen,autoOpenPending;
     private record LegacySeen(Instant measured,java.math.BigDecimal mgDl){}
     private LegacySeen lastLegacy;
     private final Runnable legacyTick=new Runnable(){
@@ -154,24 +157,31 @@ public final class WorkSourceStatusActivity extends Activity {
         }
     }
 
-    private boolean loadDisplayMmol(){
-        try(var input=unitSettings.openRead()){
-            // A display preference only. Corrupted or missing values retain the labelled mg/dL default.
-            return input.read()=='M' && input.read()==-1;
-        }catch(IOException unreadable){return false;}
+    private static boolean loadToggle(AtomicFile settings,int enabled){
+        try(var input=settings.openRead()){return input.read()==enabled && input.read()==-1;}
+        catch(IOException|RuntimeException unreadable){return false;}
     }
-    private boolean saveDisplayMmol(boolean mmol){
+    private static boolean saveToggle(AtomicFile settings,boolean value,int enabled,int disabled){
         FileOutputStream out=null;
         try{
-            out=unitSettings.startWrite();out.write(mmol?'M':'G');out.getFD().sync();
-            unitSettings.finishWrite(out);out=null;
-            try(var input=unitSettings.openRead()){
-                return input.read()==(mmol?'M':'G') && input.read()==-1;
-            }
+            int token=value?enabled:disabled;
+            out=settings.startWrite();out.write(token);out.getFD().sync();
+            settings.finishWrite(out);out=null;
+            try(var input=settings.openRead()){return input.read()==token && input.read()==-1;}
         }catch(IOException|RuntimeException failure){
-            if(out!=null)unitSettings.failWrite(out);
+            if(out!=null)settings.failWrite(out);
             return false;
         }
+    }
+    private boolean loadDisplayMmol(){return loadToggle(unitSettings,'M');}
+    private boolean saveDisplayMmol(boolean mmol){return saveToggle(unitSettings,mmol,'M','G');}
+    private void showAutoOpen(){
+        autoOpen.setText("Автозапуск просмотра xDrip: "+(startOnOpen?"вкл.":"выкл."));
+    }
+    private void maybeStartOnOpen(){
+        if(!autoOpenPending || !visible || !hasWindowFocus() || isFinishing() || isDestroyed())return;
+        autoOpenPending=false;
+        if(legacyAuto!=null && !legacyPolling && current==null && new WorkingOwnerState(this).ready())toggleLegacy();
     }
     private void showDisplayUnits(){
         viewUnits.setText("Единицы просмотра: "+(displayMmol?"ммоль/л":"мг/дл"));
@@ -259,6 +269,18 @@ public final class WorkSourceStatusActivity extends Activity {
             webPlot.setVisibility(android.view.View.GONE);
             panel.addView(webPlot,new LinearLayout.LayoutParams(-1,Math.round(155*getResources().getDisplayMetrics().density)));
         }
+        if(legacyAuto!=null){
+            autoOpenSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-auto-open.v1"));
+            autoOpen=new Button(this);
+            autoOpen.setOnClickListener(v->{
+                if(!visible||!hasWindowFocus()||legacyPolling||current!=null||!new WorkingOwnerState(this).ready())return;
+                if(saveToggle(autoOpenSettings,!startOnOpen,'Y','N')){
+                    startOnOpen=!startOnOpen;showAutoOpen();
+                }else result.setText("Не удалось сохранить настройку автозапуска xDrip.");
+            });
+            startOnOpen=loadToggle(autoOpenSettings,'Y');showAutoOpen();
+            panel.addView(autoOpen);
+        }
         outer.addView(panel);setContentView(outer);panel.requestApplyInsets();
     }
     @Override protected void onStart(){super.onStart();visible=true;}
@@ -284,8 +306,14 @@ public final class WorkSourceStatusActivity extends Activity {
             registerReceiver(clockChange,clockFilter,Context.RECEIVER_NOT_EXPORTED);
             observingClock=true;
         }
+        if(autoOpen!=null){
+            startOnOpen=loadToggle(autoOpenSettings,'Y');showAutoOpen();
+            autoOpenPending=startOnOpen;
+            maybeStartOnOpen();
+        }
     }
     @Override protected void onPause(){
+        autoOpenPending=false;
         if(observingSource){
             observingSource=false;
             unregisterReceiver(sourcePackageChange);
@@ -300,6 +328,7 @@ public final class WorkSourceStatusActivity extends Activity {
     @Override protected void onStop(){clearVisibleResult();super.onStop();}
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
+        if(focused)maybeStartOnOpen();
         // The notification shade can cover the screen without pausing the Activity.
         if(!focused && result!=null){
             if(legacyPolling){stopLegacy();forgetResult();}
@@ -649,6 +678,7 @@ public final class WorkSourceStatusActivity extends Activity {
         if(saveWebHistory!=null)saveWebHistory.setEnabled(enabled&&!legacyPolling);
         if(openWebPlot!=null)openWebPlot.setEnabled(enabled&&!legacyPolling);
         if(plotPeriod!=null)plotPeriod.setEnabled(enabled&&!legacyPolling);
+        if(autoOpen!=null)autoOpen.setEnabled(enabled&&!legacyPolling);
         if(viewUnits!=null)viewUnits.setEnabled(enabled&&!legacyPolling);
         if(viewZone!=null)viewZone.setEnabled(enabled&&!legacyPolling&&timeView!=null);
         if(versionOnly!=null)versionOnly.setEnabled(enabled&&!legacyPolling);
