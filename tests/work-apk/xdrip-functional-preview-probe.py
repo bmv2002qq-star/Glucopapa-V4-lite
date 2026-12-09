@@ -481,6 +481,13 @@ def check_legacy_fallback(adb,unconfigured=False):
 
 
 def check_owner_notes(adb):
+    def choose(label):
+        row=u.node(u.CORE,label,True)
+        coords=list(map(int,re.findall(r"[0-9]+",row.get("bounds",""))))
+        if row.get("enabled")!="true" or len(coords)!=4 or coords[0]>=coords[2] or coords[1]>=coords[3]:
+            raise AssertionError("Expected enabled choice row")
+        x1,y1,x2,y2=coords
+        adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
     label="УК, г/ЕД"
     u.click(u.CORE,"Создать локальный профиль")
     u.click(u.CORE,"Ручные настройки")
@@ -490,17 +497,17 @@ def check_owner_notes(adb):
     u.node(u.CORE,"Отметки ещё не сохранялись.")
     u.node(u.CORE,"Только отметки. Расчёты и дозы не меняются.")
     u.click(u.CORE,"Болезнь: не указано")
-    u.click(u.CORE,"Болезнь: есть")
+    choose("Болезнь: есть")
     u.click(u.CORE,"Активность: не указана")
-    u.click(u.CORE,"Активность: повышенная")
+    choose("Активность: повышенная")
     u.click(u.CORE,"Отмена")
     u.click(u.CORE,"Болезнь и активность")
     u.node(u.CORE,"Болезнь: не указано")
     u.node(u.CORE,"Активность: не указана")
     u.click(u.CORE,"Болезнь: не указано")
-    u.click(u.CORE,"Болезнь: есть")
+    choose("Болезнь: есть")
     u.click(u.CORE,"Активность: не указана")
-    u.click(u.CORE,"Активность: повышенная")
+    choose("Активность: повышенная")
     u.click(u.CORE,"Готово")
     raw=u.node(u.CORE,label).get("text","")
     if raw not in ("",label):
