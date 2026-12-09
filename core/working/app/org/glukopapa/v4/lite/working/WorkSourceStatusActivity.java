@@ -576,8 +576,7 @@ public final class WorkSourceStatusActivity extends Activity {
         clearHistory();
         var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
             WorkXdripPin.SHA,WorkXdripPin.VERSION,WorkXdripPin.VERSION_NAME);
-        var utc=timeView!=null && timeView.utc();
-        var zone=utc?ZoneId.of("UTC"):ZoneId.systemDefault();
+        var zone=timeView!=null && timeView.utc()?ZoneId.of("UTC"):ZoneId.systemDefault();
         var signal=new CancellationSignal();current=signal;setButtons(false);
         result.setText("Проверяю соединение…");
         deadline=()->{if(current==signal){cancel(signal);result.setText("xDrip не ответил вовремя.");}};
@@ -594,7 +593,7 @@ public final class WorkSourceStatusActivity extends Activity {
                         if(snapshot.displayMgDl()!=null){
                             var time=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(zone);
                             display="xDrip: "+WorkWebHistoryPlot.display(snapshot.displayMgDl(),displayMmol)
-                                +" · "+time.format(snapshot.status().measuredAt())+(utc?" UTC":"")+"\nТолько просмотр. Не для расчёта доз.";
+                                +" · "+time.format(snapshot.status().measuredAt())+"\nТолько просмотр. Не для расчёта доз.";
                         }
                         status=snapshot.status();
                     }else{

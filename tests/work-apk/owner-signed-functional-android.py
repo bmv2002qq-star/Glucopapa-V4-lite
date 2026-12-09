@@ -30,6 +30,8 @@ def loopback_runtime(kits):
         raise AssertionError("Refusing to replace existing apps")
     paths=[]
     measured=int((time.time()-10)*1000)
+    original_zone=adb("shell","getprop","persist.sys.timezone") or "UTC"
+    target="Pacific/Kiritimati" if original_zone!="Pacific/Kiritimati" else "Pacific/Honolulu"
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self,*args): pass
@@ -62,6 +64,9 @@ def loopback_runtime(kits):
             try:
                 adb("reverse","tcp:17580","tcp:17580")
                 u.launch(e["ACTS"]["core"])
+                adb("shell","cmd","alarm","set-timezone",target)
+                if adb("shell","getprop","persist.sys.timezone")!=target:
+                    raise AssertionError("Could not set a non-UTC timezone on the disposable emulator")
                 u.click(u.CORE,"Состояние источника xDrip")
                 u.click(u.CORE,"Проверить веб-службу xDrip (V1/V2)")
                 u.node(u.CORE,"Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.")
@@ -87,6 +92,11 @@ def loopback_runtime(kits):
                 if any(path!="/sgv.json?count=1" for path in paths) or len(paths)<2:
                     raise AssertionError("V2 live polling did not use its original one-row endpoint")
                 print("PASS V2 live reading displayed the exact UTC timestamp after reopening CORE source screen",flush=True)
+                adb("shell","cmd","alarm","set-timezone",original_zone)
+                u.node(u.CORE,"Время устройства изменилось. Проверьте источник снова.")
+                if "Веб-служба: 126 mg/dL" in adb("shell","cat",u.DUMP,check=False):
+                    raise AssertionError("Clock change left the old CGM display visible")
+                print("PASS unpinned V2 viewing clears the old reading when device timezone changes",flush=True)
                 adb("shell","input","keyevent","KEYCODE_BACK")
                 u.node(u.CORE,"Проверить предложение")
                 e["journal"]("Нет записей за этот день.")
@@ -102,6 +112,7 @@ def loopback_runtime(kits):
         e["receipt"]("m02");e["receipt"]("m03")
         print("PASS owner functional CORE read one synthetic V1/V2 Web Service sample; no CGM journal fact; meal and injection receipts survive CORE restart",flush=True)
     finally:
+        adb("shell","cmd","alarm","set-timezone",original_zone,check=False)
         adb("shell","rm","-f",u.DUMP,check=False)
         for pkg in reversed(installed):
             adb("uninstall",pkg,check=False)
