@@ -16,9 +16,15 @@ apk_name=m04-fixture.apk
 if [[ "$profile" == numeric ]]; then
   src=modules/m04/research/numeric-android
   math="$tmp/commons.jar"
-  curl --proto '=https' --fail --silent --show-error --retry 2 \
-    https://repo.maven.apache.org/maven2/org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar -o "$math"
-  printf '1e56d7b058d28b65abd256b8458e3885b674c1d588fa43cd7d1cbb9c7ef2b308  %s\n' "$math" | sha256sum -c -
+  artifact=org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar
+  digest=1e56d7b058d28b65abd256b8458e3885b674c1d588fa43cd7d1cbb9c7ef2b308
+  for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+    if curl --proto '=https' -fsS --connect-timeout 10 --max-time 30 "$root/$artifact" -o "$math.tmp" &&
+       printf '%s  %s\n' "$digest" "$math.tmp" | sha256sum -c -; then
+      mv "$math.tmp" "$math"; break
+    fi
+  done
+  test -s "$math"
   "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api:$math" -d "$tmp/classes" \
     modules/m04/research/numeric/{FixtureCob,CobCurves}.java "$src/NumericCobActivity.java"
   mkdir -p "$tmp/assets"
