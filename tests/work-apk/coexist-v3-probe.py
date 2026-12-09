@@ -48,6 +48,20 @@ def apk_identity(tool,apk):
     return package[0],next(iter(launch),None)
 
 
+def launcher_state(output):
+    if "Permission Denial" in output or "SecurityException" in output:
+        return "permission denied"
+    if "unable to resolve" in output or "does not exist" in output:
+        return "activity not found"
+    if "Error:" in output:
+        return "Android rejected launch"
+    if re.search(r"^Status: ok\s*$",output,re.M):
+        return "started"
+    if re.search(r"^Status: timeout\s*$",output,re.M):
+        return "Android launch timed out"
+    return "launch not confirmed"
+
+
 def run(paths,identity,serial):
     if not re.fullmatch(r"emulator-[0-9]+",serial):
         raise ValueError("Only a named disposable Android emulator is allowed")
@@ -75,10 +89,28 @@ def run(paths,identity,serial):
     added=[]
 
     def install(role):
-        result=adb("install",str(paths[role]))
+        try:
+            result=adb("install",str(paths[role]))
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("APK installation timed out: "+role) from None
+        except subprocess.CalledProcessError:
+            raise RuntimeError("Android rejected APK installation: "+role) from None
         if "Success" not in result.splitlines():
             raise RuntimeError("Installation failed: "+role)
         added.append(identity[role][0])
+
+    def launch_role(role,component):
+        try:
+            result=subprocess.run(["adb","shell","am","start","-W","-n",component],
+                                  check=False,capture_output=True,text=True,timeout=90)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("ADB timed out during launch: "+role) from None
+        state=launcher_state(result.stdout+"\n"+result.stderr)
+        if result.returncode and state=="started":
+            state="ADB rejected launch"
+        if state!="started":
+            raise RuntimeError("Launch failed for "+role+": "+state)
+        print("PASS launch "+role,flush=True)
 
     def uid_subset(roles):
         current=installed()
@@ -91,7 +123,7 @@ def run(paths,identity,serial):
         install("core")
         if uid_subset(("v3",))!=v3_identity or set(PACKAGE.values())&set(installed())!={PACKAGE["core"]}:
             raise AssertionError("CORE did not start from an isolated install beside V3")
-        helper["launch"](helper["CORE_ACTIVITY"])
+        launch_role("core",helper["CORE_ACTIVITY"])
         helper["node"](PACKAGE["core"],"Локальный профиль не создан.")
         helper["click"](PACKAGE["core"],"Создать локальный профиль")
         helper["node"](PACKAGE["core"],"Доступ к журналу отключён.")
@@ -104,8 +136,8 @@ def run(paths,identity,serial):
             raise AssertionError("Android identities changed or were shared")
         for role in ("v3","m01","m02","m03"):
             pkg,activity=identity[role]
-            helper["launch"](pkg+"/"+activity)
-        helper["launch"](helper["CORE_ACTIVITY"])
+            launch_role(role,pkg+"/"+activity)
+        launch_role("core",helper["CORE_ACTIVITY"])
         helper["node"](PACKAGE["core"],"Доступ к журналу отключён.")
         print("PASS V3 and all V4 companions launched with separate UIDs; CORE profile was retained",flush=True)
     finally:
