@@ -26,8 +26,14 @@ final class WorkingJournalTimeline {
                 throw new IllegalArgumentException("Timeline row has mismatched provenance");
         }
     }
-    record Result(Status status,Optional<WorkingCgmProjection.Status> cgmStatus,List<Row> rows) {
-        Result { rows=List.copyOf(rows); }
+    record Result(Status status,Optional<WorkingCgmProjection.Result> cgmProjection,List<Row> rows) {
+        Result {
+            Objects.requireNonNull(status);Objects.requireNonNull(cgmProjection);
+            rows=List.copyOf(rows);
+            if((status==Status.OK)!=cgmProjection.isPresent() || status!=Status.OK&&!rows.isEmpty())
+                throw new IllegalArgumentException("Timeline scope was not validated");
+        }
+        Optional<WorkingCgmProjection.Status> cgmStatus(){return cgmProjection.map(WorkingCgmProjection.Result::status);}
     }
     private WorkingJournalTimeline(){}
     private static Result refused(Status status){return new Result(status,Optional.empty(),List.of());}
@@ -64,7 +70,8 @@ final class WorkingJournalTimeline {
             }
         }
         rows.sort(Comparator.comparing(Row::when).thenComparing(Row::lane).thenComparing(Row::id));
-        return new Result(Status.OK,Optional.of(cgm.status()),rows);
+        // Keep the graph's independent segments and quality/gap reasons intact for rendering.
+        return new Result(Status.OK,Optional.of(cgm),rows);
     }
     private static boolean inWindow(Instant time,WorkingJournalReader.Query query){
         return !time.isBefore(query.fromInclusive()) && time.isBefore(query.toExclusive());

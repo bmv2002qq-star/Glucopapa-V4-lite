@@ -25,7 +25,7 @@ public final class CgmProjectionInstrument extends Instrumentation {
      * Test-only timeline: compares read-only records on the same owner/window.
      * The chart remains a separate source; it never becomes a CORE fact or a model input.
      */
-    private static void verifyJournalJoin(android.content.Context context) {
+    private void verifyJournalJoin(android.content.Context context) {
         final String profile="timeline-probe";
         final Instant start=Instant.parse("2026-01-01T00:00:00Z");
         final Instant end=start.plusSeconds(90);
@@ -51,6 +51,11 @@ public final class CgmProjectionInstrument extends Instrumentation {
             var mg=WorkingCgmStore.Unit.MG_DL;
             store.remember(profile,source,row("cgm-start","108",mg,start.toEpochMilli()));
             store.remember(profile,source,row("cgm-mid","126",mg,start.plusSeconds(35).toEpochMilli()));
+            store.remember(profile,source,row("cgm-before-conflict","126",mg,start.plusSeconds(40).toEpochMilli()));
+            store.remember(profile,source,row("cgm-conflict-a","126",mg,start.plusSeconds(45).toEpochMilli()));
+            store.remember(profile,source,row("cgm-conflict-b","144",mg,start.plusSeconds(45).toEpochMilli()));
+            store.remember(profile,source,row("cgm-after-conflict","126",mg,start.plusSeconds(65).toEpochMilli()));
+            store.remember(profile,source,row("cgm-last","126",mg,start.plusSeconds(70).toEpochMilli()));
             store.remember(profile,source,row("cgm-right-bound","144",mg,end.toEpochMilli()));
             store.remember("foreign-fixture",source,row("foreign-cgm","117",mg,start.plusSeconds(30).toEpochMilli()));
 
@@ -72,17 +77,25 @@ public final class CgmProjectionInstrument extends Instrumentation {
             var graph=approved.graph().orElseThrow();
             check(!graph.historyProven(),"A visible chart is not proof of history completeness");
             var expected=java.util.List.of("LOCAL_CGM:cgm-start","CONFIRMED_MEAL:"+mealReceipt.factId(),
-                "LOCAL_CGM:cgm-mid","CONFIRMED_INJECTION:"+shotReceipt.factId());
+                "LOCAL_CGM:cgm-mid","LOCAL_CGM:cgm-before-conflict","CONFIRMED_INJECTION:"+shotReceipt.factId(),
+                "LOCAL_CGM:cgm-after-conflict","LOCAL_CGM:cgm-last");
             var joined=WorkingJournalTimeline.read(reader,scope,query,store,Optional.of(source),end,
-                Duration.ofMinutes(1),Duration.ofMinutes(2),10);
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10);
             check(joined.status()==WorkingJournalTimeline.Status.OK
                 && joined.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.LOCAL_ROWS))
                 && ids(joined).equals(expected),"Shared half-open timeline, explicit provenance, no foreign CGM");
+            var request=new WorkingCgmProjection.Request(profile,Optional.of(source),start,end);
+            final Throwable[] renderFailure={null};
+            runOnMainSync(()->{
+                try{verifyTimelineView(context,joined,request);}
+                catch(RuntimeException|AssertionError failure){renderFailure[0]=failure;}
+            });
+            if(renderFailure[0]!=null)throw new AssertionError("Native timeline did not render",renderFailure[0]);
             var denied=WorkingJournalTimeline.read(reader,scope,query,store,Optional.empty(),end,
                 Duration.ofMinutes(1),Duration.ofMinutes(2),10);
             check(denied.status()==WorkingJournalTimeline.Status.OK
                 && denied.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.SOURCE_NOT_APPROVED))
-                && ids(denied).equals(java.util.List.of(expected.get(1),expected.get(3))),
+                && ids(denied).equals(java.util.List.of(expected.get(1),expected.get(4))),
                 "Unapproved history adds nothing to the existing journal");
             var partial=WorkingJournalTimeline.read(reader,scope,new WorkingJournalReader.Query(start,end,1),
                 store,Optional.of(source),end,Duration.ofMinutes(1),Duration.ofMinutes(2),10);
@@ -98,6 +111,41 @@ public final class CgmProjectionInstrument extends Instrumentation {
         }
     }
 
+    private static void verifyTimelineView(android.content.Context context,WorkingJournalTimeline.Result joined,
+                                           WorkingCgmProjection.Request request) {
+        var preserved=joined.cgmProjection().orElseThrow().graph().orElseThrow();
+        check(preserved.segments().size()==3 && preserved.gaps().stream().map(g->g.reason()).toList()
+            .equals(java.util.List.of("MISSING_INTERVAL","TIMESTAMP_CONFLICT")),"Timeline keeps separate CGM gap reasons");
+        var view=new WorkingJournalTimelineView(context);
+        view.show(joined,request);
+        var gaps=(android.widget.TextView)view.getChildAt(2);
+        check(gaps.getText().toString().contains("пропуски 1; конфликт времени 1"),"Visible CGM gap reasons");
+        var facts=(android.widget.LinearLayout)view.getChildAt(3);
+        check(facts.getChildCount()==2
+                && ((android.widget.TextView)facts.getChildAt(0)).getText().toString().startsWith("Подтверждённая еда")
+                && ((android.widget.TextView)facts.getChildAt(1)).getText().toString().startsWith("Подтверждённая инъекция"),
+            "Renderer keeps the confirmed accounting rows separate from CGM");
+        var chart=view.getChildAt(1);
+        final int width=450,height=200,ink=android.graphics.Color.rgb(0,120,130);
+        chart.layout(0,0,width,height);
+        var bitmap=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            bitmap.eraseColor(android.graphics.Color.WHITE);
+            chart.draw(new android.graphics.Canvas(bitmap));
+            var middle=preserved.segments().get(1).get(0).mmolL().doubleValue();
+            int y=Math.round((float)(height*(.88-(.88-.06)*middle/10.0)));
+            check(hasInk(bitmap,chartX(width,37),y,ink),"Within a valid CGM segment draw a continuous line");
+            check(!hasInk(bitmap,chartX(width,52),y,ink),"Conflict gap has no bridge between valid CGM segments");
+        } finally {bitmap.recycle();}
+        view.show(joined,new WorkingCgmProjection.Request(request.profile(),request.source(),
+            request.start().plusSeconds(1),request.end()));
+        check(facts.getChildCount()==0 && gaps.getText().length()==0,"Changing period clears facts and chart state");
+    }
+    private static int chartX(int width,int seconds){return Math.round(width*(.12f+.84f*seconds/90f));}
+    private static boolean hasInk(android.graphics.Bitmap bitmap,int x,int y,int ink){
+        for(int d=-2;d<=2;d++)if(bitmap.getPixel(x,y+d)==ink)return true;
+        return false;
+    }
     private static java.util.List<String> ids(WorkingJournalTimeline.Result result) {
         return result.rows().stream().map(row->row.lane().name()+":"+row.id()).toList();
     }
@@ -153,7 +201,7 @@ public final class CgmProjectionInstrument extends Instrumentation {
             }
             verifyJournalJoin(context);
             result.putString("result","PASS");
-            result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval; same owner/window joins synthetic CGM with receipt-backed meal and linked injection without mutating CORE");
+            result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval; same owner/window joins synthetic CGM with receipt-backed meal and linked injection without mutating CORE; native timeline renders gap reasons and no bridge");
             finish(Activity.RESULT_OK,result);
         }catch(Exception|AssertionError e){
             result.putString("result","FAIL");result.putString("reason",android.util.Log.getStackTraceString(e));

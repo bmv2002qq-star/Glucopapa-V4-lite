@@ -1,0 +1,66 @@
+package org.glukopapa.v4.lite.working;
+
+import android.content.Context;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.Objects;
+
+/** Native read-only timeline, compiled into isolated TEST history builds only. */
+final class WorkingJournalTimelineView extends LinearLayout {
+    private static final DateTimeFormatter UTC=DateTimeFormatter.ofPattern("HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC);
+    private final TextView status,gapSummary;
+    private final WorkingCgmHistoryView chart;
+    private final LinearLayout events;
+
+    WorkingJournalTimelineView(Context context){
+        super(context);setOrientation(VERTICAL);
+        status=new TextView(context);
+        chart=new WorkingCgmHistoryView(context);
+        gapSummary=new TextView(context);
+        events=new LinearLayout(context);events.setOrientation(VERTICAL);
+        addView(status);
+        addView(chart,new LayoutParams(LayoutParams.MATCH_PARENT,Math.round(168*getResources().getDisplayMetrics().density)));
+        addView(gapSummary);addView(events);
+        reset();
+    }
+
+    void show(WorkingJournalTimeline.Result timeline,WorkingCgmProjection.Request expected){
+        reset();Objects.requireNonNull(timeline);Objects.requireNonNull(expected);
+        var projected=timeline.cgmProjection();
+        if(timeline.status()!=WorkingJournalTimeline.Status.OK || projected.isEmpty()
+                || !expected.equals(projected.get().request())){
+            status.setText("Испытательная шкала: период или профиль недоступен.");
+            return;
+        }
+        status.setText("Испытательная шкала: локальный CGM, еда и инъекции. Не для лечения.");
+        chart.showHistory(projected.get(),expected);
+        var graph=projected.get().graph();
+        if(graph.isPresent()){
+            int missing=0,conflicting=0,other=0;
+            for(var gap:graph.orElseThrow().gaps())switch(gap.reason()){
+                case "MISSING_INTERVAL" -> missing++;
+                case "TIMESTAMP_CONFLICT" -> conflicting++;
+                default -> other++;
+            }
+            gapSummary.setText("Разрывы CGM: пропуски "+missing+"; конфликт времени "+conflicting
+                +"; непригодные точки "+other+".");
+        }else{
+            gapSummary.setText(chart.getContentDescription());
+        }
+        for(var row:timeline.rows()){
+            if(row.lane()==WorkingJournalTimeline.Lane.LOCAL_CGM)continue;
+            var label=new TextView(getContext());
+            var kind=row.lane()==WorkingJournalTimeline.Lane.CONFIRMED_MEAL
+                ?"Подтверждённая еда":"Подтверждённая инъекция";
+            label.setText(kind+" · "+UTC.format(row.when()));
+            events.addView(label);
+        }
+    }
+
+    private void reset(){
+        chart.clearHistory();events.removeAllViews();
+        status.setText("Испытательная шкала: нет данных.");gapSummary.setText("");
+    }
+}
