@@ -196,10 +196,17 @@ def main(loopback=False,protected=False,update_role=None):
                 updated_config=work/"updated.json"
                 updated_config.write_text(json.dumps(new_meta),encoding="utf-8")
                 if update_role=="core":
-                    core_candidate=work/"candidate-v6"
-                    new_code,_=interactive(["--expected",updated_config,"--out",core_candidate,"--keys-dir",keys,*mode],password)
-                    if new_code!=0:raise AssertionError("Protected CORE v6 did not build")
-                    (updated/"core.apk").hardlink_to(core_candidate/"core.apk")
+                    core_env=dict(os.environ,WORK_CORE_KEYSTORE=str(keys/"core.p12"),WORK_CORE_ALIAS="glucopapa",
+                                  WORK_CORE_PASS=password["core"],WORK_CORE_VERSION_CODE="6",
+                                  WORK_PEER_SIGNER_SHA256=components["m01"]["certificateSha256"],
+                                  WORK_M02_SIGNER_SHA256=components["m02"]["certificateSha256"],
+                                  WORK_M03_SIGNER_SHA256=components["m03"]["certificateSha256"],
+                                  WORK_LEDGER_V2_FUNCTIONAL="true",WORK_FUNCTIONAL_BOUND_QA="true",
+                                  WORK_FUNCTIONAL_BOUND_RESTORE_QA="true",WORK_FUNCTIONAL_FIRST_RESTORE_QA="true")
+                    core_build=work/"candidate-v6"
+                    subprocess.run(["bash",root/"tools/build-work-pair.sh",core_build,"core"],cwd=root,env=core_env,
+                                   check=True,timeout=150,capture_output=True,text=True)
+                    (updated/"core.apk").hardlink_to(core_build/"core.apk")
                 else:
                     entry_env=dict(os.environ,WORK_ENTRY_KEYSTORE=str(keys/(update_role+".p12")),WORK_ENTRY_ALIAS="glucopapa",
                                    WORK_ENTRY_PASS=password[update_role],WORK_ENTRY_VERSION_CODE="6",
