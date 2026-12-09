@@ -136,7 +136,7 @@ def loopback_runtime(kits):
             adb("uninstall",pkg,check=False)
 
 
-def main(loopback=False,protected=False):
+def main(loopback=False,protected=False,update=False):
     expected_source=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
     with tempfile.TemporaryDirectory(prefix="gp4-disposable-owner-proof-") as td:
         work=pathlib.Path(td)
@@ -183,8 +183,36 @@ def main(loopback=False,protected=False):
             subprocess.run(["bash",root/"tests/work-apk/input-driver/build.sh",kits],
                            cwd=root,env=env,check=True,timeout=90,capture_output=True,text=True)
             test=runpy.run_path(str(pathlib.Path(__file__).with_name("functional-bound-attempt-probe.py")))
-            test["main"](kits,first=True,expected_apks=expected_apks)
+            upgrade=None
+            verify_updated=None
+            if update:
+                updated=work/"updated"
+                updated.mkdir()
+                for role in ("core","m01","m03"):
+                    (updated/(role+".apk")).hardlink_to(out/(role+".apk"))
+                entry_env=dict(os.environ,WORK_ENTRY_KEYSTORE=str(keys/"m02.p12"),WORK_ENTRY_ALIAS="glucopapa",
+                               WORK_ENTRY_PASS=password["m02"],WORK_ENTRY_VERSION_CODE="6",
+                               WORK_CORE_SIGNER_SHA256=components["core"]["certificateSha256"],WORK_ENTRY_BOUND_TRIAL="true")
+                subprocess.run(["bash",root/"tools/build-work-entry.sh","m02",updated],cwd=root,env=entry_env,
+                               check=True,timeout=120,capture_output=True,text=True)
+                new_meta=json.loads(json.dumps(metadata))
+                new_meta["components"]["m02"]["versionCode"]=6
+                updated_config=work/"updated.json"
+                updated_config.write_text(json.dumps(new_meta),encoding="utf-8")
+                updated_inventory=updated/"apk-inventory.json"
+                updated_args=["--expected",updated_config,"--apks",updated,"--build-tools",sdk/"build-tools/34.0.0",
+                              "--inventory",updated_inventory,*mode]
+                verifier=[sys.executable,root/"tools/verify-work-set.py"]
+                subprocess.run([*verifier,"record",*updated_args],
+                               check=True,timeout=100,capture_output=True,text=True)
+                later=json.loads(updated_inventory.read_text())
+                if later["scope"]!="protected-recovery-emulator-only":
+                    raise AssertionError("Updated set escaped the protected emulator profile")
+                upgrade=(updated/"m02.apk",{row["packageName"]:row["sha256"] for row in later["apk"]})
+                verify_updated=[*verifier,"verify",*updated_args]
+            test["main"](kits,first=True,expected_apks=expected_apks,upgrade=upgrade)
             subprocess.run(verify,check=True,timeout=100,capture_output=True,text=True)
+            if verify_updated is not None:subprocess.run(verify_updated,check=True,timeout=100,capture_output=True,text=True)
             print("PASS exact four APKs from the protected owner CLI passed Android 16 first-profile recovery; no publication",flush=True)
             return
         (kits/"functional").mkdir()
@@ -199,6 +227,8 @@ def main(loopback=False,protected=False):
 
 
 if __name__=="__main__":
-    if sys.argv[1:] not in (["--functional-android"],["--functional-android","--loopback"],["--protected-android"]):
-        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android [--loopback] | --protected-android")
-    main(loopback="--loopback" in sys.argv[1:],protected="--protected-android" in sys.argv[1:])
+    if sys.argv[1:] not in (["--functional-android"],["--functional-android","--loopback"],
+                            ["--protected-android"],["--protected-update-android"]):
+        raise SystemExit("Usage: owner-signed-functional-android.py --functional-android [--loopback] | --protected-android | --protected-update-android")
+    update="--protected-update-android" in sys.argv[1:]
+    main(loopback="--loopback" in sys.argv[1:],protected=update or "--protected-android" in sys.argv[1:],update=update)

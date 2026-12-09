@@ -174,7 +174,27 @@ def verify_installed(adb,expected_apks):
         if not result or result[0]!=digest:
             raise AssertionError("Installed APK differs from the verified build: "+pkg)
 
-def main(out,restore=False,first=False,expected_apks=None):
+def verify_protected_update(adb,initial,upgrade_path,updated):
+    meal_pkg=e.PKGS["m02"]
+    if initial.keys()!=updated.keys() or {pkg for pkg in initial if initial[pkg]!=updated[pkg]}!={meal_pkg}:
+        raise AssertionError("The upgrade test must replace only M02")
+    e.journal("Показано записей: 3")
+    adb("shell","am","force-stop",meal_pkg)
+    e.receipt("m02")
+    if "Success" not in adb("install","-r",str(upgrade_path)).splitlines():
+        raise AssertionError("Protected M02 did not update in place")
+    verify_installed(adb,updated)
+    adb("shell","am","force-stop",meal_pkg)
+    e.receipt("m02")
+    e.journal("Показано записей: 3")
+    u.launch(e.ACTS["m02"]);e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
+    e.expect("m02","Локальная попытка закрыта.")
+    meal.stage_meal();e.approve();e.receipt("m02")
+    e.journal("Показано записей: 4")
+    verify_installed(adb,updated)
+    print("PASS protected M02 in-place update preserved its receipt and all three recovering rows, accepted one fresh meal, and kept CORE/M01/M03 bytes unchanged",flush=True)
+
+def main(out,restore=False,first=False,expected_apks=None,upgrade=None):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 only")
@@ -210,6 +230,9 @@ def main(out,restore=False,first=False,expected_apks=None):
             if expected_apks is not None:
                 verify_installed(adb,expected_apks)
                 print("PASS installed bytes of all four owner-verified protected APKs matched before and after recovery",flush=True)
+            if upgrade is not None:
+                if expected_apks is None:raise AssertionError("An update requires a verified starting set")
+                verify_protected_update(adb,expected_apks,*upgrade)
             return
         for role,stage,n in (("m02",meal.stage_meal,1),("m03",shot.stage_entry,2)):
             u.launch(e.ACTS[role])
