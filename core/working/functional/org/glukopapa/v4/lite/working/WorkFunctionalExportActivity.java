@@ -179,8 +179,13 @@ public final class WorkFunctionalExportActivity extends Activity {
                 var stat=Os.fstat(descriptor.getFileDescriptor());
                 if(!OsConstants.S_ISREG(stat.st_mode)||stat.st_size<1||stat.st_size>WorkingBackupEnvelope.MAX_PACKED)
                     throw new IOException("Unsupported review file");
-                packed=in.readNBytes(WorkingBackupEnvelope.MAX_PACKED+1);
-                if(packed.length!=stat.st_size)throw new IOException("Archive changed during review");
+                packed=in.readNBytes(Math.toIntExact(stat.st_size)+1);
+                var after=Os.fstat(descriptor.getFileDescriptor());
+                if(packed.length!=stat.st_size || !OsConstants.S_ISREG(after.st_mode)
+                    || after.st_dev!=stat.st_dev || after.st_ino!=stat.st_ino || after.st_size!=stat.st_size
+                    || after.st_mtim.tv_sec!=stat.st_mtim.tv_sec || after.st_mtim.tv_nsec!=stat.st_mtim.tv_nsec
+                    || after.st_ctim.tv_sec!=stat.st_ctim.tv_sec || after.st_ctim.tv_nsec!=stat.st_ctim.tv_nsec)
+                    throw new IOException("Archive changed during review");
             }
             if(!stepActive(ticket))throw new IOException("Review owner changed");
             new WorkingCorrectionExport(this).verifyCopy(db,packed,original.profile(),secret);
