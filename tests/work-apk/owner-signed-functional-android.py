@@ -65,7 +65,10 @@ def loopback_runtime(kits):
                 u.node(u.CORE,"Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.")
                 if paths!=["/sgv.json?count=1"]:
                     raise AssertionError("Expected exactly one V1/V2 Web Service request")
+                adb("shell","input","keyevent","KEYCODE_BACK")
+                u.node(u.CORE,"Проверить предложение")
                 e["journal"]("Нет записей за этот день.")
+                print("PASS exact owner APK read V1/V2 Web Service and kept journal empty",flush=True)
             finally:
                 adb("reverse","--remove","tcp:17580",check=False)
                 server.shutdown()
