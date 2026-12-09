@@ -35,6 +35,17 @@ final class WorkingJournalTimeline {
         }
         Optional<WorkingCgmProjection.Status> cgmStatus(){return cgmProjection.map(WorkingCgmProjection.Result::status);}
     }
+    static final int MAX_FACT_PAGES=32;
+    private static final int MAX_VISIBLE_FACTS=500;
+    private static final Comparator<WorkingJournalReader.Fact> FACT_ORDER=
+        Comparator.comparing(WorkingJournalReader.Fact::occurred).thenComparing(WorkingJournalReader.Fact::id);
+
+    @FunctionalInterface
+    interface FactPages {
+        WorkingJournalReader.Page page(WorkingJournalReader.ReadScope scope,WorkingJournalReader.Query query,
+                                       WorkingJournalReader.Continuation after);
+    }
+
     private WorkingJournalTimeline(){}
     private static Result refused(Status status){return new Result(status,Optional.empty(),List.of());}
 
@@ -42,26 +53,65 @@ final class WorkingJournalTimeline {
                        WorkingJournalReader.Query query,WorkingCgmStore store,
                        Optional<WorkingCgmStore.Source> approvedHistory,Instant observedAt,
                        Duration chartGap,Duration maximumAge,int cgmLimit){
+        Objects.requireNonNull(journal);
+        return read(journal,scope,query,store,approvedHistory,observedAt,chartGap,maximumAge,cgmLimit,journal::page);
+    }
+
+    // Package-local test seam; the normal route uses the scoped reader's opaque SQL continuation.
+    static Result read(WorkingJournalReader journal,WorkingJournalReader.ReadScope scope,
+                       WorkingJournalReader.Query query,WorkingCgmStore store,
+                       Optional<WorkingCgmStore.Source> approvedHistory,Instant observedAt,
+                       Duration chartGap,Duration maximumAge,int cgmLimit,FactPages pages){
         Objects.requireNonNull(journal);Objects.requireNonNull(scope);Objects.requireNonNull(query);
-        var facts=journal.page(scope,query,null);
-        if(facts.status()!=WorkingJournalReader.Status.OK)return refused(Status.FACTS_UNAVAILABLE);
-        // A chart must never make the first page of a truncated fact window look complete.
-        if(facts.next()!=null)return refused(Status.FACT_WINDOW_INCOMPLETE);
+        Objects.requireNonNull(pages);
+        var rows=new ArrayList<Row>();
+        var factIds=new HashSet<String>();
+        var cursors=new HashSet<WorkingJournalReader.Continuation>();
+        WorkingJournalReader.Continuation cursor=null;
+        WorkingJournalReader.Fact previous=null;
+        long revision=-1, correctionSequence=-1;
+        int pageCount=0;
+        do{
+            if(++pageCount>MAX_FACT_PAGES)return refused(Status.FACT_WINDOW_INCOMPLETE);
+            var page=pages.page(scope,query,cursor);
+            if(page==null)return refused(Status.INVALID_PROJECTION);
+            if(page.status()!=WorkingJournalReader.Status.OK){
+                return refused(switch(page.status()){
+                    case WRONG_CONTINUATION -> Status.INVALID_PROJECTION;
+                    case STALE_SNAPSHOT -> Status.FACTS_CHANGED;
+                    case STALE_EPOCH, ABSENT -> cursor==null?Status.FACTS_UNAVAILABLE:Status.FACTS_CHANGED;
+                    default -> Status.FACTS_UNAVAILABLE;
+                });
+            }
+            if(page.facts().size()>query.limit() || page.revision()<0 || page.correctionSequence()<0)
+                return refused(Status.INVALID_PROJECTION);
+            if(pageCount==1){
+                revision=page.revision();
+                correctionSequence=page.correctionSequence();
+            }else if(page.revision()!=revision || page.correctionSequence()!=correctionSequence){
+                return refused(Status.FACTS_CHANGED);
+            }
+            for(var fact:page.facts()){
+                var lane=fact.payload() instanceof WorkingFactPayload.MealFact ? Lane.CONFIRMED_MEAL
+                    :fact.payload() instanceof WorkingFactPayload.InjectionFact ? Lane.CONFIRMED_INJECTION : null;
+                if(lane==null || fact.revision()<1 || fact.revision()>revision || !inWindow(fact.occurred(),query)
+                    || (previous!=null && FACT_ORDER.compare(previous,fact)>=0) || !factIds.add(fact.id()))
+                    return refused(Status.INVALID_PROJECTION);
+                if(rows.size()==MAX_VISIBLE_FACTS)return refused(Status.FACT_WINDOW_INCOMPLETE);
+                rows.add(new Row(fact.occurred(),lane,fact.id(),Optional.of(fact),Optional.empty()));
+                previous=fact;
+            }
+            cursor=page.next();
+            if(cursor!=null && !cursors.add(cursor))return refused(Status.INVALID_PROJECTION);
+            // Corrected/voided journal pages may be empty with a valid advancing raw SQL cursor.
+        }while(cursor!=null);
+
         var cgm=WorkingCgmProjection.read(store,scope.profile(),approvedHistory,query.fromInclusive(),
             query.toExclusive(),observedAt,chartGap,maximumAge,cgmLimit);
         var head=journal.changeHead(scope);
-        if(head==null || head.revision()!=facts.revision() || head.correctionSequence()!=facts.correctionSequence())
+        if(head==null || head.revision()!=revision || head.correctionSequence()!=correctionSequence)
             return refused(Status.FACTS_CHANGED);
-        var rows=new ArrayList<Row>();
-        var factIds=new HashSet<String>();
         var cgmIds=new HashSet<String>();
-        for(var fact:facts.facts()){
-            var lane=fact.payload() instanceof WorkingFactPayload.MealFact ? Lane.CONFIRMED_MEAL
-                :fact.payload() instanceof WorkingFactPayload.InjectionFact ? Lane.CONFIRMED_INJECTION : null;
-            if(lane==null || !inWindow(fact.occurred(),query) || !factIds.add(fact.id()))
-                return refused(Status.INVALID_PROJECTION);
-            rows.add(new Row(fact.occurred(),lane,fact.id(),Optional.of(fact),Optional.empty()));
-        }
         if(cgm.graph().isPresent()){
             for(var segment:cgm.graph().orElseThrow().segments())for(var point:segment){
                 if(!inWindow(point.measured(),query) || !cgmIds.add(point.eventId()))

@@ -97,10 +97,21 @@ public final class CgmProjectionInstrument extends Instrumentation {
                 && denied.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.SOURCE_NOT_APPROVED))
                 && ids(denied).equals(java.util.List.of(expected.get(1),expected.get(4))),
                 "Unapproved history adds nothing to the existing journal");
-            var partial=WorkingJournalTimeline.read(reader,scope,new WorkingJournalReader.Query(start,end,1),
-                store,Optional.of(source),end,Duration.ofMinutes(1),Duration.ofMinutes(2),10);
-            check(partial.status()==WorkingJournalTimeline.Status.FACT_WINDOW_INCOMPLETE && partial.rows().isEmpty(),
-                "A partial page does not publish a mixed timeline");
+            var singleRowPages=new WorkingJournalReader.Query(start,end,1);
+            var paged=WorkingJournalTimeline.read(reader,scope,singleRowPages,
+                store,Optional.of(source),end,Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            check(paged.equals(joined),"Two real SQLite fact pages produce exactly the same timeline as one");
+            var first=reader.page(scope,singleRowPages,null);
+            check(first.next()!=null && first.facts().size()==1,"Positive replay fixture has a real cursor");
+            var stalled=WorkingJournalTimeline.read(reader,scope,singleRowPages,
+                store,Optional.of(source),end,Duration.ofSeconds(15),Duration.ofMinutes(2),10,
+                (s,q,c)->new WorkingJournalReader.Page(first.status(),first.revision(),first.correctionSequence(),
+                    java.util.List.of(),first.next()));
+            checkRefused(stalled,WorkingJournalTimeline.Status.INVALID_PROJECTION,"Replayed empty-page cursor");
+            var wrongScope=WorkingJournalTimeline.read(reader,scope,singleRowPages,
+                store,Optional.of(source),end,Duration.ofSeconds(15),Duration.ofMinutes(2),10,
+                (s,q,c)->reader.page(c==null?s:new WorkingJournalReader.ReadScope("foreign-fixture",0),q,c));
+            checkRefused(wrongScope,WorkingJournalTimeline.Status.INVALID_PROJECTION,"Cross-profile continuation");
             var stale=WorkingJournalTimeline.read(reader,new WorkingJournalReader.ReadScope(profile,1),query,
                 store,Optional.of(source),end,Duration.ofMinutes(1),Duration.ofMinutes(2),10);
             check(stale.status()==WorkingJournalTimeline.Status.FACTS_UNAVAILABLE && stale.rows().isEmpty(),
@@ -108,7 +119,84 @@ public final class CgmProjectionInstrument extends Instrumentation {
             var after=reader.page(scope,query,null);
             check(after.revision()==facts.revision() && after.correctionSequence()==facts.correctionSequence()
                 && after.facts().equals(facts.facts()),"Joined display did not change the facts or the journal head");
+
+            var correctionSequence=new java.util.concurrent.atomic.AtomicLong();
+            var corrected=new WorkingJournalReader(ledger,(db,s,revision)->new WorkingJournalReader.ProjectedSnapshot(){
+                private final long sequence=correctionSequence.get();
+                @Override public long correctionSequence(){return sequence;}
+                @Override public WorkingJournalReader.Effective apply(WorkingJournalReader.Fact fact){
+                    return new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VISIBLE,fact.payload());
+                }
+            });
+            var correctionChanged=WorkingJournalTimeline.read(corrected,scope,singleRowPages,store,
+                Optional.of(source),end,Duration.ofSeconds(15),Duration.ofMinutes(2),10,(s,q,c)->{
+                    var page=corrected.page(s,q,c);
+                    correctionSequence.incrementAndGet();
+                    return page;
+                });
+            checkRefused(correctionChanged,WorkingJournalTimeline.Status.FACTS_CHANGED,"Correction changed between real reads");
+            var revisionChanged=WorkingJournalTimeline.read(reader,scope,singleRowPages,store,
+                Optional.of(source),end,Duration.ofSeconds(15),Duration.ofMinutes(2),10,(s,q,c)->{
+                    if(c!=null)writer.confirmMeal(m02,"mutating-test",end,end,meal);
+                    return reader.page(s,q,c);
+                });
+            checkRefused(revisionChanged,WorkingJournalTimeline.Status.FACTS_CHANGED,"Ledger revision changed between pages");
+            var postReadChanged=WorkingJournalTimeline.read(reader,scope,singleRowPages,store,
+                Optional.of(source),end,Duration.ofSeconds(15),Duration.ofMinutes(2),10,(s,q,c)->{
+                    var page=reader.page(s,q,c);
+                    if(c!=null)writer.confirmMeal(m02,"post-read-test",end,end,meal);
+                    return page;
+                });
+            checkRefused(postReadChanged,WorkingJournalTimeline.Status.FACTS_CHANGED,"Ledger changed after final page");
+
+            var cappedScope=new WorkingJournalReader.ReadScope("timeline-cap",0);
+            check(ledger.initializeProfile(cappedScope.profile()),"Cap fixture owner initialized");
+            var cappedWriter=new ConfirmedFactWriter.VerifiedScope(cappedScope.profile(),0,ConfirmedFactWriter.Role.M02);
+            for(int k=0;k<WorkingJournalTimeline.MAX_FACT_PAGES;k++)
+                writer.confirmMeal(cappedWriter,"cap-"+k,start,start,meal);
+            var exact=WorkingJournalTimeline.read(reader,cappedScope,singleRowPages,store,Optional.of(source),end,
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            check(exact.status()==WorkingJournalTimeline.Status.OK
+                && exact.rows().size()==WorkingJournalTimeline.MAX_FACT_PAGES,"Exactly 32 real tied-time pages succeed");
+            writer.confirmMeal(cappedWriter,"over-page-cap",start,start,meal);
+            var over=WorkingJournalTimeline.read(reader,cappedScope,singleRowPages,store,Optional.of(source),end,
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            checkRefused(over,WorkingJournalTimeline.Status.FACT_WINDOW_INCOMPLETE,"33rd page refuses whole timeline");
+            verifySparsePages(ledger,writer,meal,store,source,start,end);
+
         }
+    }
+
+    private static void checkRefused(WorkingJournalTimeline.Result result,WorkingJournalTimeline.Status expected,
+                                     String label){
+        check(result.status()==expected && result.rows().isEmpty() && result.cgmProjection().isEmpty(),label);
+    }
+
+    private static void verifySparsePages(CoreFactLedger ledger,ConfirmedFactWriter writer,FactCodec.Meal meal,
+                                          WorkingCgmStore store,WorkingCgmStore.Source source,Instant start,Instant end) {
+        var scope=new WorkingJournalReader.ReadScope("timeline-sparse",0);
+        check(ledger.initializeProfile(scope.profile()),"Sparse fixture owner initialized");
+        var owner=new ConfirmedFactWriter.VerifiedScope(scope.profile(),0,ConfirmedFactWriter.Role.M02);
+        for(int k=0;k<100;k++)writer.confirmMeal(owner,"voided-"+k,start,start,meal);
+        var remainingAt=start.plusSeconds(1);
+        var remaining=writer.confirmMeal(owner,"not-voided",remainingAt,remainingAt,meal);
+        var reader=new WorkingJournalReader(ledger,(db,s,revision)->new WorkingJournalReader.ProjectedSnapshot(){
+            @Override public long correctionSequence(){return 1;}
+            @Override public WorkingJournalReader.Effective apply(WorkingJournalReader.Fact fact){
+                return fact.occurred().equals(start)
+                    ?new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VOIDED,null)
+                    :new WorkingJournalReader.Effective(WorkingJournalReader.EffectiveStatus.VISIBLE,fact.payload());
+            }
+        });
+        var query=new WorkingJournalReader.Query(start,end,1);
+        var first=reader.page(scope,query,null);
+        check(first.status()==WorkingJournalReader.Status.OK && first.facts().isEmpty() && first.next()!=null,
+            "Real SQLite empty visibility page still advances its raw cursor");
+        var mixed=WorkingJournalTimeline.read(reader,scope,query,store,Optional.of(source),end,
+            Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+        check(mixed.status()==WorkingJournalTimeline.Status.OK
+            && ids(mixed).equals(java.util.List.of("CONFIRMED_MEAL:"+remaining.factId())),
+            "Sparse owner journal follows cursor to the surviving meal without reviving voided rows");
     }
 
     private static void verifyTimelineView(android.content.Context context,WorkingJournalTimeline.Result joined,
@@ -241,6 +329,7 @@ public final class CgmProjectionInstrument extends Instrumentation {
                     "257th row including a cut timestamp suppresses the entire graph");
             }
             verifyJournalJoin(context);
+            result.putString("pagination","PASS: pinned real SQLite pages, sparse cursor, replay/scope/revision/correction rejection, exact cap");
             verifyTimelineLauncher(context);
             result.putString("launcher","PASS: no permissions; actual TEST launcher ignored extras; synthetic CGM toggle preserved exactly two accounting rows");
             result.putString("result","PASS");
