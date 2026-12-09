@@ -16,7 +16,6 @@ files = load("backup-file-probe")
 e = load("entry-probe")
 u = e.ui
 DEST = "/sdcard/Download/Glucopapa-journal.gp4w"
-DAMAGED = "/sdcard/Download/Glucopapa-damaged-fixture.gp4w"
 PHRASE = "FixtureFunctionalExportOnly2026"
 ROLES = ("core", "m01", "m02")
 
@@ -36,11 +35,10 @@ def run(folder):
         raise RuntimeError("Disposable Android 16 emulator required")
     if any(adb("shell", "pm", "list", "packages", e.PKGS[r]) for r in ROLES):
         raise RuntimeError("Refusing existing test app")
-    if any(adb("shell","ls","-d",p,check=False)==p for p in (DEST,DAMAGED)):
+    if adb("shell","ls","-d",DEST,check=False)==DEST:
         raise RuntimeError("Refusing an existing export")
     installed = []
     save_attempted = False
-    damaged_owned = False
     previous_ime = adb("shell", "settings", "get", "secure", "show_ime_with_hard_keyboard")
     try:
         adb("shell", "input", "keyevent", "82")
@@ -93,18 +91,23 @@ def run(folder):
         verify("WrongFixtureArchive2026","Копия не подтверждена. Проверьте фразу или файл. Журнал не изменён.")
         verify(PHRASE,"Копия проверена. Журнал не изменён.")
         with tempfile.TemporaryDirectory(prefix="gp4w-auth-") as td:
-            transport=pathlib.Path(td)/"copy.gp4w"
-            adb("pull",DEST,str(transport))
-            fake=bytearray(transport.read_bytes())
+            original=pathlib.Path(td)/"original.gp4w"
+            damaged=pathlib.Path(td)/"damaged.gp4w"
+            adb("pull",DEST,str(original))
+            fake=bytearray(original.read_bytes())
             if len(fake)<64:raise AssertionError("Expected a real encrypted test backup")
-            fake[-1]^=1 # Change the authentication tag, not the GP4W header or length.
-            transport.write_bytes(fake)
-            if adb("shell","ls","-d",DAMAGED,check=False)==DAMAGED:
-                raise RuntimeError("Refusing a test destination created out of band")
-            damaged_owned=True
-            adb("push",str(transport),DAMAGED)
-        verify(PHRASE,"Копия не подтверждена. Проверьте фразу или файл. Журнал не изменён.",
-               "Glucopapa-damaged-fixture.gp4w")
+            fake[-1]^=1 # Change only the authentication tag of the emulator's own fixture file.
+            damaged.write_bytes(fake)
+            try:
+                # Keep the existing DocumentsProvider entry; native Downloads does not list adb-only new files.
+                adb("push",str(damaged),DEST)
+                changed_hash=adb("shell","sha256sum",DEST).split()[0]
+                if changed_hash==original_hash:raise AssertionError("Test file was not altered")
+                verify(PHRASE,"Копия не подтверждена. Проверьте фразу или файл. Журнал не изменён.")
+                if adb("shell","sha256sum",DEST).split()[0]!=changed_hash:
+                    raise AssertionError("CORE changed the examined test file")
+            finally:
+                adb("push",str(original),DEST)
         if adb("shell","sha256sum",DEST).split()[0]!=original_hash:
             raise AssertionError("Review wrote to the original encrypted file")
         adb("shell", "am", "force-stop", e.PKGS["m02"])
@@ -113,8 +116,6 @@ def run(folder):
         print("PASS functional CORE verifies GP4W via SAF, rejects wrong phrase and altered authentication tag, and preserves the original file, receipt and live row", flush=True)
     finally:
         adb("shell", "rm", "-f", u.DUMP, check=False)
-        if damaged_owned:
-            adb("shell","rm","-f",DAMAGED,check=False)
         if save_attempted:
             adb("shell", "rm", "-f", DEST, check=False)
         for pkg in reversed(installed):
