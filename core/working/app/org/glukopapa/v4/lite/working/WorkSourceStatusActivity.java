@@ -50,21 +50,23 @@ public final class WorkSourceStatusActivity extends Activity {
     private static final String SOURCE_CHANGED="Пакет xDrip изменился. Проверьте источник снова.";
     private boolean visible;
     private boolean observingSource;
+    private boolean observingClock;
     private final BroadcastReceiver sourcePackageChange=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             if(!visible || !observingSource || isFinishing() || isDestroyed() || intent.getData()==null
                 || !XdripDisplayContract.DEFAULT_PACKAGE.equals(intent.getData().getSchemeSpecificPart()))return;
-            main.removeCallbacks(expireRecent);
-            if(current!=null)cancel(current);
+            stopLegacy();
+            forgetResult();
             result.setText(versionOnly!=null ? "Пакет xDrip изменился. Уточните код версии снова." : SOURCE_CHANGED);
         }
     };
     private final BroadcastReceiver clockChange=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             String action=intent.getAction();
-            if(!visible || !observingSource || isFinishing() || isDestroyed()
+            if(!visible || !observingClock || isFinishing() || isDestroyed()
                 || (!Intent.ACTION_TIME_CHANGED.equals(action) && !Intent.ACTION_TIMEZONE_CHANGED.equals(action))
-                || (current==null && !main.hasCallbacks(expireRecent)))return;
+                || (!legacyPolling && current==null && !main.hasCallbacks(expireRecent)))return;
+            stopLegacy();
             forgetResult();
             result.setText("Время устройства изменилось. Проверьте источник снова.");
         }
@@ -134,7 +136,7 @@ public final class WorkSourceStatusActivity extends Activity {
             :"Время: "+(timeView.utc()?"UTC":"местное")+" · ревизия "+timeView.revision());
     }
     private void switchTimeView(){
-        if(!visible || !hasWindowFocus() || !(new WorkingOwnerState(this)).ready())return;
+        if(!visible || !hasWindowFocus() || legacyPolling || current!=null || !new WorkingOwnerState(this).ready())return;
         synchronized(VIEW_ZONE_LOCK){
             var stored=loadTimeView();
             if(stored!=null && stored.equals(timeView) && stored.revision()<Long.MAX_VALUE){
@@ -202,12 +204,6 @@ public final class WorkSourceStatusActivity extends Activity {
             versionOnly.setOnClickListener(v->readInstalledVersion());panel.addView(versionOnly);
         }
         if(canPreview){
-            if(new WorkingOwnerState(this).ready()){
-                viewSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-view-zone.v1"));
-                timeView=loadTimeView();
-                viewZone=new Button(this);viewZone.setOnClickListener(v->switchTimeView());panel.addView(viewZone);
-                showTimeView();
-            }
             preview=new Button(this);preview.setText("Показать одно показание xDrip");
             preview.setOnClickListener(v->begin(true));panel.addView(preview);
         }
@@ -216,6 +212,10 @@ public final class WorkSourceStatusActivity extends Activity {
             legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
             legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
             legacyAuto.setOnClickListener(v->toggleLegacy());panel.addView(legacyAuto);
+            viewSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-view-zone.v1"));
+            timeView=loadTimeView();
+            viewZone=new Button(this);viewZone.setOnClickListener(v->switchTimeView());panel.addView(viewZone);
+            showTimeView();
             unitSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-view-units.v1"));
             displayMmol=loadDisplayMmol();
             viewUnits=new Button(this);showDisplayUnits();
@@ -264,19 +264,23 @@ public final class WorkSourceStatusActivity extends Activity {
             filter.addDataScheme("package");
             filter.addDataSchemeSpecificPart(XdripDisplayContract.DEFAULT_PACKAGE,PatternMatcher.PATTERN_LITERAL);
             registerReceiver(sourcePackageChange,filter,Context.RECEIVER_NOT_EXPORTED);
-            if(hidesWhenCovered()){
-                var clockFilter=new IntentFilter(Intent.ACTION_TIME_CHANGED);
-                clockFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
-                registerReceiver(clockChange,clockFilter,Context.RECEIVER_NOT_EXPORTED);
-            }
             observingSource=true;
+        }
+        if((legacy!=null || hidesWhenCovered()) && !observingClock){
+            var clockFilter=new IntentFilter(Intent.ACTION_TIME_CHANGED);
+            clockFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+            registerReceiver(clockChange,clockFilter,Context.RECEIVER_NOT_EXPORTED);
+            observingClock=true;
         }
     }
     @Override protected void onPause(){
         if(observingSource){
             observingSource=false;
             unregisterReceiver(sourcePackageChange);
-            if(hidesWhenCovered())unregisterReceiver(clockChange);
+        }
+        if(observingClock){
+            observingClock=false;
+            unregisterReceiver(clockChange);
         }
         if(WorkLedgerMode.functional())clearVisibleResult();
         super.onPause();
@@ -330,6 +334,7 @@ public final class WorkSourceStatusActivity extends Activity {
         if(legacyPolling){stopLegacy();forgetResult();setButtons(true);return;}
         if(!visible || !hasWindowFocus() || current!=null || !new WorkingOwnerState(this).ready())return;
         clearHistory();legacyPolling=true;lastLegacy=null;legacyAuto.setText("Остановить просмотр V2");
+        setButtons(false);
         legacyTick.run();
     }
 
@@ -347,6 +352,9 @@ public final class WorkSourceStatusActivity extends Activity {
         clearHistory();
         var sign=new CancellationSignal();current=sign;setButtons(false);
         result.setText("Проверяю локальную веб-службу…");
+        var utc=timeView!=null && timeView.utc();
+        var timestamp=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(utc?ZoneId.of("UTC"):ZoneId.systemDefault());
+        var zoneLabel=utc?" UTC":"";
         deadline=()->{if(current==sign){cancel(sign);result.setText("Веб-служба не ответила вовремя.");}};
         main.postDelayed(deadline,auto?9_000:5_000);
         try{
@@ -371,8 +379,7 @@ public final class WorkSourceStatusActivity extends Activity {
                             measuredAt=measured;
                             originalMgDl=reading.raw().value();
                             if(auto){
-                                var timestamp=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
-                                status="Веб-служба: "+WorkWebHistoryPlot.display(reading.raw().value(),displayMmol)+" · "+timestamp.format(measured)
+                                status="Веб-служба: "+WorkWebHistoryPlot.display(reading.raw().value(),displayMmol)+" · "+timestamp.format(measured)+zoneLabel
                                     +"\nИсточник не подтверждён. Только просмотр, без записи или расчёта доз.";
                             }else status="Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.";
                         }
@@ -389,8 +396,7 @@ public final class WorkSourceStatusActivity extends Activity {
                         status+="\nЗапасной ContentProvider: "+message(fb.status().state());
                         if(fb.displayMgDl()!=null){
                             alternateTime=fb.status().measuredAt();
-                            var stamp=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
-                            status+="\n"+WorkWebHistoryPlot.display(fb.displayMgDl(),displayMmol)+" · "+stamp.format(alternateTime)
+                            status+="\n"+WorkWebHistoryPlot.display(fb.displayMgDl(),displayMmol)+" · "+timestamp.format(alternateTime)+zoneLabel
                                 +"\nТолько просмотр, без записи или расчёта доз.";
                         }
                     }catch(RuntimeException denied){status+="\nЗапасной ContentProvider недоступен.";}
@@ -570,7 +576,8 @@ public final class WorkSourceStatusActivity extends Activity {
         clearHistory();
         var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
             WorkXdripPin.SHA,WorkXdripPin.VERSION,WorkXdripPin.VERSION_NAME);
-        var zone=timeView!=null && timeView.utc()?ZoneId.of("UTC"):ZoneId.systemDefault();
+        var utc=timeView!=null && timeView.utc();
+        var zone=utc?ZoneId.of("UTC"):ZoneId.systemDefault();
         var signal=new CancellationSignal();current=signal;setButtons(false);
         result.setText("Проверяю соединение…");
         deadline=()->{if(current==signal){cancel(signal);result.setText("xDrip не ответил вовремя.");}};
@@ -587,7 +594,7 @@ public final class WorkSourceStatusActivity extends Activity {
                         if(snapshot.displayMgDl()!=null){
                             var time=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(zone);
                             display="xDrip: "+WorkWebHistoryPlot.display(snapshot.displayMgDl(),displayMmol)
-                                +" · "+time.format(snapshot.status().measuredAt())+"\nТолько просмотр. Не для расчёта доз.";
+                                +" · "+time.format(snapshot.status().measuredAt())+(utc?" UTC":"")+"\nТолько просмотр. Не для расчёта доз.";
                         }
                         status=snapshot.status();
                     }else{
@@ -631,6 +638,7 @@ public final class WorkSourceStatusActivity extends Activity {
         if(saveWebHistory!=null)saveWebHistory.setEnabled(enabled&&!legacyPolling);
         if(openWebPlot!=null)openWebPlot.setEnabled(enabled&&!legacyPolling);
         if(viewUnits!=null)viewUnits.setEnabled(enabled&&!legacyPolling);
+        if(viewZone!=null)viewZone.setEnabled(enabled&&!legacyPolling&&timeView!=null);
         if(versionOnly!=null)versionOnly.setEnabled(enabled&&!legacyPolling);
     }
     private void cancel(CancellationSignal signal){

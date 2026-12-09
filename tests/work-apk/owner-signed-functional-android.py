@@ -1,4 +1,5 @@
 """Build the owner functional profile and exercise only those APK bytes, with disposable keys."""
+import datetime
 import hashlib
 import http.server
 import json
@@ -28,6 +29,7 @@ def loopback_runtime(kits):
     if any(adb("shell","pm","list","packages",pkg) for pkg in packages.values()):
         raise AssertionError("Refusing to replace existing apps")
     paths=[]
+    measured=int((time.time()-10)*1000)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self,*args): pass
@@ -35,7 +37,7 @@ def loopback_runtime(kits):
             paths.append(self.path)
             if self.path!="/sgv.json?count=1":
                 self.send_error(404);return
-            data=json.dumps([{"date":int((time.time()-10)*1000),"sgv":126}]).encode("ascii")
+            data=json.dumps([{"date":measured,"sgv":126}]).encode("ascii")
             self.send_response(200)
             self.send_header("Content-Type","application/json")
             self.send_header("Content-Length",str(len(data)))
@@ -65,6 +67,26 @@ def loopback_runtime(kits):
                 u.node(u.CORE,"Локальная веб-служба вернула свежую запись. Источник не подтверждён, в журнал не записано.")
                 if paths!=["/sgv.json?count=1"]:
                     raise AssertionError("Expected exactly one V1/V2 Web Service request")
+                u.click(u.CORE,"Время: местное · ревизия 0")
+                u.node(u.CORE,"Время: UTC · ревизия 1")
+                adb("shell","input","keyevent","KEYCODE_BACK")
+                u.click(u.CORE,"Состояние источника xDrip")
+                u.node(u.CORE,"Время: UTC · ревизия 1")
+                u.click(u.CORE,"Включить просмотр как в V2")
+                expected=datetime.datetime.fromtimestamp(measured/1000,datetime.timezone.utc).strftime("%H:%M:%S")
+                sizes=re.findall(r"(\d+)x(\d+)",adb("shell","wm","size"))
+                width,height=map(int,sizes[-1])
+                deadline=time.monotonic()+16
+                while time.monotonic()<deadline:
+                    adb("shell","uiautomator","dump",u.DUMP,check=False)
+                    if "Веб-служба: 126 mg/dL · "+expected+" UTC" in adb("shell","cat",u.DUMP,check=False):
+                        break
+                    adb("shell","input","swipe",str(width//2),str(height*3//4),str(width//2),str(height//2),"320")
+                else:
+                    raise AssertionError("Live Web Service did not render the sample in saved UTC")
+                if any(path!="/sgv.json?count=1" for path in paths) or len(paths)<2:
+                    raise AssertionError("V2 live polling did not use its original one-row endpoint")
+                print("PASS V2 live reading displayed the exact UTC timestamp after reopening CORE source screen",flush=True)
                 adb("shell","input","keyevent","KEYCODE_BACK")
                 u.node(u.CORE,"Проверить предложение")
                 e["journal"]("Нет записей за этот день.")
