@@ -1,6 +1,7 @@
 """Disposable Android 16: export one confirmed journal fact through native SAF."""
 import importlib.util
 import pathlib
+import re
 import sys
 import time
 
@@ -62,6 +63,8 @@ def run(folder):
         e.approve()
         e.receipt("m02")
         u.launch(u.CORE_ACTIVITY)
+        width,height=map(int,re.findall(r"(\d+)x(\d+)",adb("shell","wm","size"))[-1])
+        adb("shell","input","swipe",str(width//2),str(height*8//10),str(width//2),str(height*4//10),"350")
         e.tap("core", "Зашифрованная копия журнала")
         e.tap("core", "Сохранить зашифрованную копию")
         for label in ("Фраза копии", "Повторите фразу копии"):

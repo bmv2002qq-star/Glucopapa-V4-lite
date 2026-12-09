@@ -4,6 +4,8 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'tests/work-apk/functional-export-probe.py'
+      - 'core/working/functional/**/WorkFunctionalExportActivity.java'
+      - 'core/working/correction/**/WorkingCorrectionExport.java'
       - '.github/workflows/v4-work-backup-files.yml'
 
 permissions:
@@ -39,7 +41,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 verified local export after removing legacy conversion
+      - name: Android 16 local export and read-only copy review
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
