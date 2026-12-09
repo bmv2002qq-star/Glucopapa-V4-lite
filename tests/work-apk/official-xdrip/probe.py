@@ -139,7 +139,14 @@ def main(folder,wrong_digest=False,mock=False):
             base=pathlib.Path(tmp)/"base.apk"
             adb("pull",m.group(1),str(base))
             if digest(base)!=DIGEST:raise AssertionError("Installed bytes differ from the publisher's APK")
-        if mock:publisher_mock(adb)
+        if mock:
+            publisher_mock(adb)
+            # Fixture setup needs root; UI and CORE verification must run as the ordinary shell.
+            adb("unroot")
+            adb("wait-for-device")
+            if adb("shell","id","-u")!="2000":raise AssertionError("Expected ordinary Android shell after fixture setup")
+            adb("shell","input","keyevent","82")
+            adb("shell","input","keyevent","KEYCODE_HOME")
         u.launch(u.CORE_ACTIVITY)
         u.click(u.CORE,"Создать локальный профиль")
         u.click(u.CORE,"Разрешить журнал")
@@ -178,6 +185,11 @@ def main(folder,wrong_digest=False,mock=False):
     except Exception:
         trace=adb("logcat","-d","-s","GP4SourceProof:W","*:S",check=False)
         print(trace,flush=True)
+        if mock:
+            windows=adb("shell","dumpsys","window",check=False)
+            print("\n".join(line for line in windows.splitlines() if "mCurrentFocus" in line or "mFocusedApp" in line),flush=True)
+            print(adb("logcat","-d","-b","crash","-t","60",check=False),flush=True)
+            print(adb("shell","uiautomator","dump",u.DUMP,check=False),flush=True)
         raise
     finally:
         adb("shell","rm","-f",u.DUMP,check=False)
