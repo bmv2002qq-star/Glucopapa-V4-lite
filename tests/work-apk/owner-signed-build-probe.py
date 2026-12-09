@@ -1,4 +1,5 @@
 """Exercise the real owner CLI with disposable keys. Do not upload the resulting APKs or keys."""
+import errno
 import hashlib
 import json
 import os
@@ -25,14 +26,18 @@ def interactive(args,passwords):
         os.chdir(root)
         clean={k:os.environ[k] for k in ("PATH","HOME","LANG","LC_ALL","JAVA_HOME","ANDROID_SDK_ROOT") if k in os.environ}
         os.execve(sys.executable,[sys.executable,str(owner),*map(str,args)],clean)
-    data=b"";sent=0;exited=False
+    data=b"";sent=0;exited=False;closed=False
     deadline=time.monotonic()+240
     try:
         while time.monotonic()<deadline:
-            if select.select([fd],[],[],0.5)[0]:
+            if closed:
+                time.sleep(0.02)
+            elif select.select([fd],[],[],0.5)[0]:
                 try:chunk=os.read(fd,16384)
-                except OSError:break
-                if not chunk:break
+                except OSError as exc:
+                    if exc.errno!=errno.EIO:raise
+                    chunk=b""
+                closed=not chunk
                 data+=chunk
                 if len(data)>160_000:raise RuntimeError("Unexpected output size")
                 if sent<len(roles) and ("Пароль хранилища "+roles[sent].upper()+": ").encode() in data:
