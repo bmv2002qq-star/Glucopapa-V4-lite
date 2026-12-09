@@ -13,6 +13,7 @@ android {
     sourceSets {
         debug.java.srcDir '../shared/research/android'
         androidTest.java.srcDir '../shared/research/androidTest'
+        androidTest.java.srcDirs += ['research/java', 'research/numeric']
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

@@ -6,6 +6,12 @@ on:
       - 'tests/g0-model-cut-pair.sh'
       - 'modules/shared/research/androidTest/**/ModelCutProof.java'
       - 'core/domain/android/**/ModelInput*.java'
+      - 'modules/m04/research/numeric/**'
+      - 'modules/m05/research/numeric/**'
+      - 'modules/m04/src/androidTest/**'
+      - 'modules/m05/src/androidTest/**'
+      - 'modules/m04/build.gradle'
+      - 'modules/m05/build.gradle'
       - '.github/workflows/v4-core-model-cut-pair.yml'
 permissions:
   contents: read
@@ -49,13 +55,34 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          gradle --no-daemon :core:assembleDebug :core:assembleDebugAndroidTest :modules:m04:assembleDebug :modules:m04:assembleDebugAndroidTest :modules:m05:assembleDebug :modules:m05:assembleDebugAndroidTest
+          jar_path="$RUNNER_TEMP/commons-math3-3.6.1.jar"
+          artifact=org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar
+          digest=1e56d7b058d28b65abd256b8458e3885b674c1d588fa43cd7d1cbb9c7ef2b308
+          for root in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if curl --proto '=https' -fsS --connect-timeout 10 --max-time 30 "$root/$artifact" -o "$jar_path.tmp" &&
+               printf '%s  %s\n' "$digest" "$jar_path.tmp" | sha256sum -c -; then
+              mv "$jar_path.tmp" "$jar_path";break
+            fi
+          done
+          test -s "$jar_path"
+          gradle --no-daemon -PtestCommonsJar="$jar_path" :core:assembleDebug :core:assembleDebugAndroidTest :modules:m04:assembleDebug :modules:m04:assembleDebugAndroidTest :modules:m05:assembleDebug :modules:m05:assembleDebugAndroidTest
           cp core/build/outputs/apk/debug/core-debug.apk artifacts/core.apk
           cp core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk artifacts/core-test.apk
           for m in m04 m05; do
             cp "modules/$m/build/outputs/apk/debug/$m-debug.apk" "artifacts/$m.apk"
             cp "modules/$m/build/outputs/apk/androidTest/debug/$m-debug-androidTest.apk" "artifacts/$m-test.apk"
           done
+      - name: Verify numerical implementations stay in instrumentation APKs
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          for app in ('core','m04','m05'):
+              with zipfile.ZipFile(f'artifacts/{app}.apk') as archive:
+                  for entry in archive.namelist():
+                      if entry.startswith('classes') and entry.endswith('.dex'):
+                          assert not any(term in archive.read(entry) for term in (b'cobnumeric',b'iobnumeric',b'org/apache/commons/math3',b'GoldenModelInput')), (app,entry)
+          print('PASS numeric engines and golden authority absent from target APKs')
+          PY
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
