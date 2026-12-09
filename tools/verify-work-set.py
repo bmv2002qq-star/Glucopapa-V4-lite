@@ -79,7 +79,7 @@ FUNCTIONAL_PRIVATE=tuple(WORK_ROOT+"working."+name for name in (
     "WorkCoreV2DetailsActivity","WorkFunctionalExportActivity","WorkReadOnlyModuleCheck"))
 READ_ONLY_MODULE_CHECK=WORK_ROOT+"working.WorkReadOnlyModuleCheck"
 FORBIDDEN_FUNCTIONAL_CLASSES=("BoundFactClient","WorkBoundAttemptProvider","WorkCoreV2FilesActivity",
-    "WorkingV2FilesActivity","WorkingCorrectionRestore","WorkBackupActivity","WorkingLedgerRestore",
+    "WorkingV2FilesActivity","WorkingCorrectionRestore","WorkFunctionalBoundRestoreHost","WorkBackupActivity","WorkingLedgerRestore",
     "WorkingLedgerBackup","ProtectedOriginalFile","WorkModuleInspectionActivity","WorkModuleInstallResult",
     "WorkModuleArchive")
 FORBIDDEN_FUNCTIONAL_DEX=tuple(b"/"+name.encode()+sep

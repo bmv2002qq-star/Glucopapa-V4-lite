@@ -31,7 +31,7 @@ def enter(role,label,value):
         ui.adb("shell","input","keyevent","4")
 
 
-def write_form(role,title,amount,selector):
+def write_form(role,title,amount,selector,expected="Предложение отправлено. Откройте CORE и подтвердите факт."):
     ui.launch(ACTS[role])
     expect(role,"Подтверждение проходит в CORE.")
     enter(role,"Поле названия",title)
@@ -42,7 +42,7 @@ def write_form(role,title,amount,selector):
     ui.adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
     tap(role,"Сейчас")
     tap(role,"Отправить на подтверждение")
-    expect(role,"Предложение отправлено. Откройте CORE и подтвердите факт.")
+    expect(role,expected)
 
 
 def approve():

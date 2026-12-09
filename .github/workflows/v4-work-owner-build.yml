@@ -1,7 +1,7 @@
 name: V4 Lite local owner signing preflight
 on:
   push:
-    branches: [work/dot-v4-work-owner-build]
+    branches: [work/dot-v4-work-owner-build, integration/v4-lite]
     paths:
       - 'tools/build-owner-work-set.py'
       - 'tests/work-apk/owner-build-preflight.py'

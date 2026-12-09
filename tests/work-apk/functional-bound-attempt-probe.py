@@ -64,7 +64,7 @@ def v2_epoch_path(adb):
         adb("shell","rm","-f",path,check=False)
 
 
-def first_restore_path(adb):
+def first_restore_path(adb,out):
     files=load("backup-file-probe")
     name="Glucopapa-journal.gp4w"
     dest="/sdcard/Download/"+name
@@ -140,6 +140,17 @@ def first_restore_path(adb):
         u.launch(e.ACTS["m03"]);shot.stage_entry();e.approve();e.receipt("m03")
         e.journal("Показано записей: 3")
         print("PASS first-profile restore fenced the old protected draft across restart and gave new M02/M03 receipts in the recovered journal",flush=True)
+        # Same validation signer and matching package, but deliberately no epoch-bound IPC.
+        if "Success" not in adb("install","-r",str(out/"functional-unbound-control/m02.apk")).splitlines():
+            raise AssertionError("Unbound compatibility control did not install")
+        if "Success" not in adb("shell","pm","clear",e.PKGS["m02"]).splitlines():
+            raise AssertionError("Could not clear the disposable companion's saved attempt")
+        e.write_form("m02","RestoreCompatibilityFixture","5","Граммы",
+                     expected="Нет разрешения в CORE или подпись не совпадает.")
+        u.launch(e.ACTS["core"]);e.tap("core","Проверить предложение")
+        e.expect("core","Нет предложения для подтверждения.")
+        e.journal("Показано записей: 3")
+        print("PASS same-signer ordinary unbound M02 cannot add a fact to the restored epoch; recovered journal stays readable",flush=True)
     finally:
         if made:adb("shell","rm","-f",dest,check=False)
 
@@ -171,7 +182,7 @@ def main(out,restore=False,first=False):
             v2_epoch_path(adb)
             return
         if first:
-            first_restore_path(adb)
+            first_restore_path(adb,out)
             return
         for role,stage,n in (("m02",meal.stage_meal,1),("m03",shot.stage_entry,2)):
             u.launch(e.ACTS[role])
