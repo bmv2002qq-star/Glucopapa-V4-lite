@@ -48,6 +48,22 @@ final class WorkingCorrectionExport {
         }
     }
 
+    /** Authenticate the selected bytes and validate the V2 snapshot in private staging only. */
+    CheckedSnapshot verifyCopy(SQLiteDatabase v2,byte[] packed,String owner,char[] phrase)throws IOException{
+        if(v2.getVersion()!=2||v2.inTransaction())throw new IOException("Owned V2 journal required");
+        synchronized(WorkingBackupStage.LOCK){
+            WorkingBackupStage.discardAbandoned(dir);
+            byte[] plain=WorkingBackupEnvelope.unpack(packed,phrase);
+            Path staged=null;
+            try{
+                staged=Files.createTempFile(dir,"preview-",".sqlite");Files.write(staged,plain);
+                return inspect(staged,schema(v2),2,owner);
+            }finally{
+                Arrays.fill(plain,(byte)0);if(staged!=null)clear(staged);
+            }
+        }
+    }
+
     static CheckedSnapshot inspect(Path file,List<String> expected,int version,String profile)throws IOException{
         if(Files.size(file)>WorkingBackupEnvelope.MAX_PLAIN)throw new IOException("Snapshot size");
         try(var db=SQLiteDatabase.openDatabase(file.toString(),null,SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)){

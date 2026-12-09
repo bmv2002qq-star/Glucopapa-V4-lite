@@ -36,16 +36,16 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.concurrent.Executors;
 
-/** Owner-local V2 export only. Never imports or changes the live journal. */
+/** Owner-local V2 export and authenticated review. Never imports or changes the live journal. */
 public final class WorkFunctionalExportActivity extends Activity {
     static final String TITLE="Зашифрованная копия журнала";
     private static final String FILE_NAME="Glucopapa-journal.gp4w";
-    private static final int CREATE=94;
+    private static final int CREATE=94, OPEN_REVIEW=95;
     private static final String EXTERNAL_DOCUMENTS="com.android.externalstorage.documents";
     private static final String DOWNLOAD_DOCUMENTS="com.android.providers.downloads.documents";
     private static final long PICKER_TTL_MILLIS=120_000;
     private static final int GRANTS=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-    private enum Phase { IDLE, PREPARING, CHOOSING, WRITING }
+    private enum Phase { IDLE, PREPARING, CHOOSING, WRITING, PICK_REVIEW, READING }
     private record Prepared(long ticket,long pickedFrom,WorkingCorrectionProjection.Scope scope,byte[] bytes) {
         boolean expired(){
             long now=SystemClock.elapsedRealtime();
@@ -58,7 +58,15 @@ public final class WorkFunctionalExportActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private WorkingOwnerState owner;
     private TextView status;
-    private Button export;
+    private Button export,review;
+    private Uri reviewFile;
+    private long reviewStarted;
+    private final Runnable expireReview=()->{
+        if(phase==Phase.PICK_REVIEW){
+            if(dialog!=null)dialog.dismiss();
+            finishStep("Срок проверки истёк. Журнал не изменён.");
+        }
+    };
     private AlertDialog dialog;
     private Prepared prepared;
     private Uri chosen;
@@ -90,6 +98,8 @@ public final class WorkFunctionalExportActivity extends Activity {
         panel.addView(note);
         export=new Button(this);export.setText("Сохранить зашифрованную копию");
         export.setFilterTouchesWhenObscured(true);export.setOnClickListener(v->askPassphrase());panel.addView(export);
+        review=new Button(this);review.setText("Проверить существующую копию");
+        review.setFilterTouchesWhenObscured(true);review.setOnClickListener(v->pickReview());panel.addView(review);
         status=new TextView(this);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(status);
         var scroll=new ScrollView(this);scroll.addView(panel);setContentView(scroll);panel.requestApplyInsets();
         finishStep("Выберите фразу и место для копии.");
@@ -104,7 +114,87 @@ public final class WorkFunctionalExportActivity extends Activity {
     private boolean stepActive(long expected){return generation==expected && ownerReady();}
     private boolean visible(){return resumed && hasWindowFocus() && !isFinishing() && !isDestroyed();}
     private void show(String value){if(alive && status!=null)status.setText(value);}
-    private void finishStep(String value){phase=Phase.IDLE;show(value);if(export!=null)export.setEnabled(ownerReady());}
+    private void finishStep(String value){
+        phase=Phase.IDLE;reviewFile=null;main.removeCallbacks(expireReview);show(value);
+        var allowed=ownerReady();if(export!=null)export.setEnabled(allowed);if(review!=null)review.setEnabled(allowed);
+    }
+    private boolean reviewFresh(){
+        var now=SystemClock.elapsedRealtime();
+        return now>=reviewStarted && now-reviewStarted<PICKER_TTL_MILLIS;
+    }
+    private void pickReview(){
+        if(!visible()||!ownerReady()||phase!=Phase.IDLE||dialog!=null)return;
+        ++generation;reviewStarted=SystemClock.elapsedRealtime();phase=Phase.PICK_REVIEW;
+        export.setEnabled(false);review.setEnabled(false);main.postDelayed(expireReview,PICKER_TTL_MILLIS);
+        show("Выберите сохранённую копию в локальной памяти.");
+        try{
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),OPEN_REVIEW);
+        }catch(android.content.ActivityNotFoundException|SecurityException unavailable){
+            finishStep("Системный выбор файла недоступен. Журнал не изменён.");
+        }
+    }
+    private void maybeAskReview(){
+        if(phase!=Phase.PICK_REVIEW||reviewFile==null||dialog!=null||!visible())return;
+        var uri=reviewFile;var ticket=generation;reviewFile=null;
+        int read=Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        if(!stepActive(ticket)||!reviewFresh()||!validLocalDocument(uri,read)){
+            finishStep("Копия недоступна. Журнал не изменён.");return;
+        }
+        var panel=column();var phrase=password("Фраза копии");panel.addView(phrase);
+        var d=new AlertDialog.Builder(this).setTitle("Проверить копию без восстановления").setView(panel)
+            .setNegativeButton("Отмена",null).setPositiveButton("Проверить",null).create();
+        dialog=d;
+        d.setOnDismissListener(unused->{
+            phrase.getText().clear();if(dialog==d)dialog=null;
+            if(phase==Phase.PICK_REVIEW&&generation==ticket)finishStep("Проверка отменена. Журнал не изменён.");
+        });
+        if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        d.show();
+        var go=d.getButton(AlertDialog.BUTTON_POSITIVE);go.setFilterTouchesWhenObscured(true);
+        go.setOnTouchListener((v,event)->(event.getFlags()
+            &(MotionEvent.FLAG_WINDOW_IS_OBSCURED|MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0);
+        go.setOnClickListener(v->{
+            if(dialog!=d||d.getWindow()==null||!d.getWindow().getDecorView().hasWindowFocus()
+                ||!resumed||!stepActive(ticket)||!reviewFresh()||phase!=Phase.PICK_REVIEW)return;
+            var input=phrase.getText();
+            if(input.length()<12||input.length()>256){phrase.setError("Введите от 12 до 256 символов.");return;}
+            var secret=new char[input.length()];input.getChars(0,secret.length,secret,0);
+            phase=Phase.READING;main.removeCallbacks(expireReview);d.dismiss();show("Проверяю копию, не меняя журнал…");
+            try{io.execute(()->checkArchive(ticket,uri,secret));}
+            catch(java.util.concurrent.RejectedExecutionException unavailable){
+                Arrays.fill(secret,'\u0000');finishStep("Не удалось проверить копию. Журнал не изменён.");
+            }
+        });
+    }
+    private void checkArchive(long ticket,Uri uri,char[] secret){
+        int read=Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        String message;byte[] packed=null;
+        try(var db=openExisting(requireExisting(ticket),SQLiteDatabase.OPEN_READONLY,null)){
+            if(!reviewFresh()||!validLocalDocument(uri,read))throw new IOException("Review access unavailable");
+            var original=scope(db,ticket);
+            var descriptor=getContentResolver().openFileDescriptor(uri,"r");
+            if(descriptor==null)throw new IOException("Review file missing");
+            try(var in=new ParcelFileDescriptor.AutoCloseInputStream(descriptor)){
+                var stat=Os.fstat(descriptor.getFileDescriptor());
+                if(!OsConstants.S_ISREG(stat.st_mode)||stat.st_size<1||stat.st_size>WorkingBackupEnvelope.MAX_PACKED)
+                    throw new IOException("Unsupported review file");
+                packed=in.readNBytes(WorkingBackupEnvelope.MAX_PACKED+1);
+                if(packed.length!=stat.st_size)throw new IOException("Archive changed during review");
+            }
+            if(!stepActive(ticket))throw new IOException("Review owner changed");
+            new WorkingCorrectionExport(this).verifyCopy(db,packed,original.profile(),secret);
+            if(!original.equals(scope(db,ticket)))throw new IOException("Journal changed during review");
+            message="Копия проверена. Журнал не изменён.";
+        }catch(IOException|android.system.ErrnoException|RuntimeException rejected){
+            message="Копия не подтверждена. Проверьте фразу или файл. Журнал не изменён.";
+        }finally{
+            Arrays.fill(secret,'\u0000');if(packed!=null)Arrays.fill(packed,(byte)0);
+        }
+        final var result=message;
+        runOnUiThread(()->{if(stepActive(ticket)&&phase==Phase.READING&&visible())finishStep(result);
+            else if(stepActive(ticket)&&phase==Phase.READING)finishStep("Проверка не подтверждена. Журнал не изменён.");});
+    }
     private void clearChooser(){
         main.removeCallbacks(expire);
         if(prepared!=null){prepared.wipe();prepared=null;}
@@ -207,7 +297,7 @@ public final class WorkFunctionalExportActivity extends Activity {
 
     private void prepare(char[] phrase){
         long ticket=++generation;
-        phase=Phase.PREPARING;export.setEnabled(false);show("Подготавливаю зашифрованную копию…");
+        phase=Phase.PREPARING;export.setEnabled(false);review.setEnabled(false);show("Подготавливаю зашифрованную копию…");
         try{io.execute(()->{
             byte[] bytes=null;
             try(var db=snapshotSource(ticket)){
@@ -247,6 +337,13 @@ public final class WorkFunctionalExportActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==OPEN_REVIEW&&phase==Phase.PICK_REVIEW){
+            var uri=data==null?null:data.getData();
+            if(result!=RESULT_OK||!reviewFresh()||!validLocalDocument(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)){
+                finishStep("Копия не выбрана. Журнал не изменён.");return;
+            }
+            reviewFile=uri;maybeAskReview();return;
+        }
         if(request!=CREATE || phase!=Phase.CHOOSING || prepared==null)return;
         Uri uri=data==null?null:data.getData();
         if(result!=RESULT_OK){clearChooser();finishStep("Экспорт отменён. Журнал не изменён.");return;}
@@ -256,7 +353,8 @@ public final class WorkFunctionalExportActivity extends Activity {
         chosen=uri;maybeWrite();
     }
 
-    private boolean validDestination(Uri uri){
+    private boolean validDestination(Uri uri){return validLocalDocument(uri,GRANTS);}
+    private boolean validLocalDocument(Uri uri,int grants){
         if(uri==null || !"content".equals(uri.getScheme()))return false;
         String authority=uri.getAuthority();
         final String expected;
@@ -270,7 +368,7 @@ public final class WorkFunctionalExportActivity extends Activity {
                 && app!=null && app.enabled && expected.equals(app.packageName)
                 && (app.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0
                 && DocumentsContract.isDocumentUri(this,uri)
-                && checkUriPermission(uri,Process.myPid(),Process.myUid(),GRANTS)==PackageManager.PERMISSION_GRANTED;
+                && checkUriPermission(uri,Process.myPid(),Process.myUid(),grants)==PackageManager.PERMISSION_GRANTED;
         }catch(RuntimeException unavailable){return false;}
     }
 
@@ -320,12 +418,13 @@ public final class WorkFunctionalExportActivity extends Activity {
         runOnUiThread(()->{if(alive && generation==value.ticket())finishStep(message);});
     }
 
-    @Override protected void onResume(){super.onResume();resumed=true;maybeWrite();}
+    @Override protected void onResume(){super.onResume();resumed=true;maybeWrite();maybeAskReview();}
     @Override protected void onPause(){resumed=false;super.onPause();}
-    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)maybeWrite();}
+    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus){maybeWrite();maybeAskReview();}}
     @Override protected void onStop(){
         if(dialog!=null)dialog.dismiss();
         if(phase==Phase.PREPARING){++generation;finishStep("Экспорт отменён. Журнал не изменён.");}
+        if(phase==Phase.READING){++generation;finishStep("Проверка отменена. Журнал не изменён.");}
         // The system document picker is expected to move this activity offscreen.
         // During an actual write, suppress success if the owner leaves.
         if(phase==Phase.WRITING){
@@ -337,6 +436,6 @@ public final class WorkFunctionalExportActivity extends Activity {
     @Override protected void onDestroy(){
         alive=false;++generation;
         if(dialog!=null)dialog.dismiss();
-        clearChooser();io.shutdown();super.onDestroy();
+        clearChooser();reviewFile=null;main.removeCallbacks(expireReview);io.shutdown();super.onDestroy();
     }
 }

@@ -76,10 +76,19 @@ def run(folder):
         e.expect("core", "Зашифрованная копия сохранена и проверена.")
         if adb("shell", "od", "-An", "-tx1", "-N", "6", DEST).split() != ["47", "50", "34", "57", "01", "01"]:
             raise AssertionError("Local export lacks the expected GP4W version/purpose framing")
+        def verify(phrase, expected):
+            e.tap("core","Проверить существующую копию")
+            files.downloads()
+            files.tap(files.doc_find({"Glucopapa-journal.gp4w"}))
+            field("core","Фраза копии",phrase)
+            e.tap("core","Проверить")
+            e.expect("core",expected)
+        verify("WrongFixtureArchive2026","Копия не подтверждена. Проверьте фразу или файл. Журнал не изменён.")
+        verify(PHRASE,"Копия проверена. Журнал не изменён.")
         adb("shell", "am", "force-stop", e.PKGS["m02"])
         e.receipt("m02")
         e.journal("Показано записей: 1")
-        print("PASS verified GP4W journal export to Downloads; original receipt and one live row remain", flush=True)
+        print("PASS functional CORE verifies GP4W via SAF, rejects the wrong phrase, and preserves original receipt and one live row", flush=True)
     finally:
         adb("shell", "rm", "-f", u.DUMP, check=False)
         if save_attempted:
