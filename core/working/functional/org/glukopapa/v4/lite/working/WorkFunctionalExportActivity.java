@@ -61,12 +61,6 @@ public final class WorkFunctionalExportActivity extends Activity {
     private Button export,review;
     private Uri reviewFile;
     private long reviewStarted;
-    private final Runnable expireReview=()->{
-        if(phase==Phase.PICK_REVIEW){
-            if(dialog!=null)dialog.dismiss();
-            finishStep("Срок проверки истёк. Журнал не изменён.");
-        }
-    };
     private AlertDialog dialog;
     private Prepared prepared;
     private Uri chosen;
@@ -74,6 +68,12 @@ public final class WorkFunctionalExportActivity extends Activity {
     private boolean resumed;
     private volatile boolean alive=true;
     private volatile long generation;
+    private final Runnable expireReview=()->{
+        if(phase==Phase.PICK_REVIEW){
+            if(dialog!=null)dialog.dismiss();
+            finishStep("Срок проверки истёк. Журнал не изменён.");
+        }
+    };
     private final Runnable expire=()->{
         if(phase==Phase.CHOOSING && prepared!=null){
             clearChooser();
