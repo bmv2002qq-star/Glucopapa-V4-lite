@@ -6,6 +6,12 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.os.ParcelFileDescriptor;
+import android.os.Process;
+import android.provider.DocumentsContract;
+import android.system.Os;
+import android.system.OsConstants;
+import android.content.pm.ApplicationInfo;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.MotionEvent;
@@ -46,18 +52,20 @@ public class WorkingV2FilesActivity extends Activity {
             var bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             v.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return i;
         });
-        save=new Button(this);save.setText("Сохранить копию V2");save.setOnClickListener(v->phrase("Защитить копию V2","Подготовить файл",null,this::prepareExport));box.addView(save);
+        save=new Button(this);save.setText("Сохранить копию V2");save.setOnClickListener(v->phrase("Защитить копию V2","Подготовить файл",null,this::prepareExport));if(!firstRestoreOnly())box.addView(save);
         pick=new Button(this);pick.setText("Выбрать копию V2");pick.setOnClickListener(v->picker(OPEN));box.addView(pick);
         if(legacyImportAllowed()){
             pickLegacy=new Button(this);pickLegacy.setText("Выбрать старую копию V1");
             pickLegacy.setFilterTouchesWhenObscured(true);pickLegacy.setOnClickListener(v->picker(OPEN_V1));box.addView(pickLegacy);
         }
         status=new TextView(this);box.addView(status);setContentView(box);box.requestApplyInsets();
-        show("Копия журнала V2",false);
+        show(firstRestoreOnly()?"Восстановление только в новый пустой профиль.":"Копия журнала V2",false);
     }
 
     protected boolean allowedPackage(){return WorkingV2DetailActivity.TRIAL.equals(getPackageName());}
     protected boolean legacyImportAllowed(){return true;}
+    protected boolean firstRestoreOnly(){return false;}
+    protected WorkingOwnerState firstRestoreOwner(){return null;}
     protected boolean activeOwner(){return true;} // isolated fixture only; integrated trial verifies actual local owner state
     private String profile(){
         if(!alive||!activeOwner())return null;
@@ -71,10 +79,14 @@ public class WorkingV2FilesActivity extends Activity {
         busy=pending;status.setText(text);save.setEnabled(!busy);pick.setEnabled(!busy);if(pickLegacy!=null)pickLegacy.setEnabled(!busy);
     }
     private void picker(int request){
+        if(firstRestoreOnly()&&(request!=OPEN||!activeOwner())){
+            show("Нужен новый профиль без выданных разрешений. Журнал не изменён.",false);return;
+        }
         boolean write=request==CREATE;
         var mode=write?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT;
         var i=new Intent(mode).addCategory(Intent.CATEGORY_OPENABLE).setType(write?"application/octet-stream":"*/*");
         if(write)i.putExtra(Intent.EXTRA_TITLE,NAME);
+        if(firstRestoreOnly())i.putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try{show("Выберите файл Android.",true);startActivityForResult(i,request);}
         catch(android.content.ActivityNotFoundException | SecurityException e){clearPrepared();show("Системный выбор файла недоступен.",false);}
     }
@@ -82,11 +94,17 @@ public class WorkingV2FilesActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
         if(request!=CREATE && request!=OPEN && request!=OPEN_V1)return;
+        if(firstRestoreOnly()&&request!=OPEN)return;
         Uri uri=intent==null?null:intent.getData();
         if(result!=RESULT_OK || uri==null || !"content".equals(uri.getScheme())){
             clearPrepared();show("Выбор отменён.",false);return;
         }
-        if(request==OPEN){phrase("Предпросмотр копии V2","Проверить файл",null,key->prepareRestore(uri,key));return;}
+        if(request==OPEN){
+            if(firstRestoreOnly()&&(!activeOwner()||!trustedFreshDocument(uri))){
+                show("Копия недоступна для нового профиля. Журнал не изменён.",false);return;
+            }
+            phrase("Предпросмотр копии V2","Проверить файл",null,key->prepareRestore(uri,key));return;
+        }
         if(request==OPEN_V1){
             if(!legacyImportAllowed()){show("В этой сборке доступна только копия V2.",false);return;}
             phrase("Предпросмотр старой копии V1","Проверить файл V1",null,true,key->prepareLegacyRestore(uri,key));
@@ -110,7 +128,45 @@ public class WorkingV2FilesActivity extends Activity {
             String verified=outcome;runOnUiThread(()->show(verified,false));
         });
     }
+    private boolean trustedFreshDocument(Uri uri){
+        if(uri==null||!"content".equals(uri.getScheme()))return false;
+        var authority=uri.getAuthority();
+        String expected;
+        if("com.android.externalstorage.documents".equals(authority))expected="com.android.externalstorage";
+        else if("com.android.providers.downloads.documents".equals(authority))expected="com.android.providers.downloads";
+        else return false;
+        try{
+            var provider=getPackageManager().resolveContentProvider(authority,0);
+            var app=provider==null?null:provider.applicationInfo;
+            return provider!=null&&provider.enabled&&expected.equals(provider.packageName)
+                && app!=null&&app.enabled&&expected.equals(app.packageName)
+                && (app.flags&(ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0
+                && DocumentsContract.isDocumentUri(this,uri)
+                && checkUriPermission(uri,Process.myPid(),Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    ==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }catch(RuntimeException damaged){return false;}
+    }
+    private byte[] readFresh(Uri uri)throws IOException {
+        if(!trustedFreshDocument(uri))throw new IOException("Trusted local document required");
+        var file=getContentResolver().openFileDescriptor(uri,"r");
+        if(file==null)throw new IOException("Archive missing");
+        byte[] exact=null;
+        try(var in=new ParcelFileDescriptor.AutoCloseInputStream(file)){
+            var stat=Os.fstat(file.getFileDescriptor());
+            if(!OsConstants.S_ISREG(stat.st_mode)||stat.st_size<1||stat.st_size>WorkingBackupEnvelope.MAX_PACKED)
+                throw new IOException("Archive size");
+            exact=in.readNBytes(Math.toIntExact(stat.st_size)+1);
+            var after=Os.fstat(file.getFileDescriptor());
+            if(exact.length!=stat.st_size||after.st_size!=stat.st_size||after.st_dev!=stat.st_dev||after.st_ino!=stat.st_ino
+                ||after.st_mtim.tv_sec!=stat.st_mtim.tv_sec||after.st_mtim.tv_nsec!=stat.st_mtim.tv_nsec
+                ||after.st_ctim.tv_sec!=stat.st_ctim.tv_sec||after.st_ctim.tv_nsec!=stat.st_ctim.tv_nsec)
+                throw new IOException("Archive changed during read");
+            var bytes=exact;exact=null;return bytes;
+        }catch(android.system.ErrnoException error){throw new IOException("Archive descriptor invalid",error);}
+        finally{if(exact!=null)Arrays.fill(exact,(byte)0);}
+    }
     private byte[] read(Uri uri)throws IOException{
+        if(firstRestoreOnly())return readFresh(uri);
         try(var in=getContentResolver().openInputStream(uri)){
             if(in==null)throw new IOException("Missing document");
             var b=in.readNBytes(WorkingBackupEnvelope.MAX_PACKED+1);
@@ -144,11 +200,11 @@ public class WorkingV2FilesActivity extends Activity {
                 String owner=profile();if(owner==null)throw new IOException("No active owner");
                 exact=read(uri);
                 var restore=new WorkingCorrectionRestore(this,db.getWritableDatabase(),this::profile,SystemClock::elapsedRealtime);
-                var review=restore.prepare(exact,owner,key);
+                var review=firstRestoreOnly()?restore.prepareForFirstOwner(exact,firstRestoreOwner(),key):restore.prepare(exact,owner,key);
                 runOnUiThread(()->{
                     if(!alive || token!=visibleGeneration){review.close();show("Предпросмотр закрыт.",false);return;}
                     show("Копия V2 проверена. Журнал не изменён.",true);
-                    phrase("Подтверждение замены V2","Восстановить V2",review,
+                    phrase(firstRestoreOnly()?"Восстановление в пустой профиль":"Подтверждение замены V2","Восстановить V2",review,
                         confirmation->apply(restore,review,confirmation));
                 });
             }catch(IOException|RuntimeException e){runOnUiThread(()->show("Копия V2 не подтверждена.",false));}
@@ -220,7 +276,8 @@ public class WorkingV2FilesActivity extends Activity {
     private void phrase(String title,String positive,WorkingCorrectionRestore.Review ticket,boolean legacy,Consumer<char[]> next){
         if(!alive){if(ticket!=null)ticket.close();return;}
         var root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-        if(ticket!=null){var warning=new TextView(this);warning.setText("Текущих записей: "+ticket.currentFacts()+". В копии записей: "+ticket.incomingFacts()+", поправок: "+ticket.incomingCorrections()+". Текущий журнал заменится. Сначала будет сохранён зашифрованный оригинал.");root.addView(warning);}
+        if(ticket!=null){var warning=new TextView(this);warning.setText("Текущих записей: "+ticket.currentFacts()+". В копии записей: "+ticket.incomingFacts()+", поправок: "+ticket.incomingCorrections()+
+            (firstRestoreOnly()?". Копия добавится только в новый пустой профиль.":". Текущий журнал заменится. Сначала будет сохранён зашифрованный оригинал."));root.addView(warning);}
         var key=new EditText(this);key.setHint("Фраза копии");key.setContentDescription("Фраза копии");
         key.setSingleLine();key.setSaveEnabled(false);
         key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -243,7 +300,8 @@ public class WorkingV2FilesActivity extends Activity {
         var go=d.getButton(AlertDialog.BUTTON_POSITIVE);go.setFilterTouchesWhenObscured(true);
         go.setOnTouchListener((v,e)->(e.getFlags()&(MotionEvent.FLAG_WINDOW_IS_OBSCURED|MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0);
         go.setOnClickListener(v->{
-            if(!alive || used[0] || !d.isShowing())return;
+            if(!alive || used[0] || !d.isShowing() || (firstRestoreOnly()&&
+                (isFinishing()||d.getWindow()==null||!d.getWindow().getDecorView().hasWindowFocus()||!activeOwner())))return;
             var text=key.getText();if(text.length()<12 || (legacy && text.length()>256)){
                 key.setError(legacy?"Введите от 12 до 256 символов.":"Введите не менее 12 символов.");return;
             }

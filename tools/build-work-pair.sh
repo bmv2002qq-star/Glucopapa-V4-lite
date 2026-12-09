@@ -19,6 +19,9 @@ functional_bound_qa="${WORK_FUNCTIONAL_BOUND_QA:-false}"
 [[ "$functional_bound_qa" == false || "$functional_bound_qa" == true ]]
 functional_restore_qa="${WORK_FUNCTIONAL_BOUND_RESTORE_QA:-false}"
 [[ "$functional_restore_qa" == false || "$functional_restore_qa" == true ]]
+first_restore_qa="${WORK_FUNCTIONAL_FIRST_RESTORE_QA:-false}"
+[[ "$first_restore_qa" == false || "$first_restore_qa" == true ]]
+if [[ "$first_restore_qa" == true ]]; then [[ "$functional_restore_qa" == true ]]; fi
 if [[ "$functional_restore_qa" == true ]]; then
   [[ "$functional_bound_qa" == true ]]
 fi
@@ -84,8 +87,8 @@ m03_pin="${WORK_M03_SIGNER_SHA256:-}"
 [[ -z "$m03_pin" || "$m03_pin" =~ ^[0-9a-f]{64}$ ]]
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
   "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
-printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; static final boolean BOUND_ATTEMPTS = %s; }\n' \
-  "$restore_ui_expression" "$update_probe" "$install_probe" "$bound_attempts" > "$t/WorkBuildFeatures.java"
+printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; static final boolean BOUND_ATTEMPTS = %s; static final boolean FIRST_RESTORE = %s; }\n' \
+  "$restore_ui_expression" "$update_probe" "$install_probe" "$bound_attempts" "$first_restore_qa" > "$t/WorkBuildFeatures.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 

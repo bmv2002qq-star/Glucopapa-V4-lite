@@ -1,6 +1,7 @@
 """Functional V2 CORE, real protected write attempts from both modules; no restore."""
 import importlib.util
 import pathlib
+import re
 import sys
 
 
@@ -63,7 +64,66 @@ def v2_epoch_path(adb):
         adb("shell","rm","-f",path,check=False)
 
 
-def main(out,restore=False):
+def first_restore_path(adb):
+    files=load("backup-file-probe")
+    name="Glucopapa-journal.gp4w"
+    dest="/sdcard/Download/"+name
+    secret="FixtureOnlyFreshArchive2026"
+    if adb("shell","ls",dest,check=False)==dest:
+        raise RuntimeError("Refusing an existing archive")
+    made=False
+
+    def swipe_core():
+        width,height=map(int,re.findall(r"(\d+)x(\d+)",adb("shell","wm","size"))[-1])
+        adb("shell","input","swipe",str(width//2),str(height*8//10),str(width//2),str(height*4//10),"350")
+
+    def select_copy():
+        e.tap("core","Выбрать копию V2")
+        item=files.doc_find({name},seconds=7,optional=True)
+        if item is None:
+            files.downloads();item=files.doc_find({name})
+        files.tap(item)
+        e.expect("core","Предпросмотр копии V2")
+        files.secret("Фраза копии",secret);e.tap("core","Проверить файл")
+
+    try:
+        u.launch(e.ACTS["m02"]);meal.stage_meal();e.approve();e.receipt("m02")
+        e.journal("Показано записей: 1")
+        u.launch(e.ACTS["core"])
+        swipe_core()
+        e.tap("core","Зашифрованная копия журнала")
+        e.tap("core","Сохранить зашифрованную копию")
+        files.secret("Фраза копии",secret)
+        files.secret("Повторите фразу копии",secret)
+        e.tap("core","Подготовить копию")
+        files.downloads()
+        save=files.doc_find({"Save","Сохранить"})
+        made=True;files.tap(save)
+        e.expect("core","Зашифрованная копия сохранена и проверена.")
+        saved=adb("shell","sha256sum",dest).split()[0]
+        # Only the app installed in main() on this disposable emulator is cleared.
+        if "Success" not in adb("shell","pm","clear",u.CORE).splitlines():
+            raise AssertionError("Could not initialise new disposable CORE")
+        u.launch(e.ACTS["core"])
+        e.tap("core","Создать локальный профиль")
+        e.tap("core","Проверка восстановления V2")
+        e.expect("core","Восстановление только в новый пустой профиль.")
+        select_copy()
+        e.expect("core","Восстановление в пустой профиль")
+        files.secret("Фраза копии",secret);e.tap("core","Восстановить V2")
+        e.expect("core","Журнал V2 восстановлен. Поправок: 0. Оригинал зашифрован.")
+        select_copy()
+        e.expect("core","Копия V2 не подтверждена.")
+        if saved!=adb("shell","sha256sum",dest).split()[0]:
+            raise AssertionError("Restore changed the encrypted source")
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        e.tap("core","Разрешить журнал")
+        e.journal("Показано записей: 1")
+        print("PASS owner-facing first restore UI: local encrypted archive, native confirmation, fresh profile only, repeated import denied, exactly one recovered journal row",flush=True)
+    finally:
+        if made:adb("shell","rm","-f",dest,check=False)
+
+def main(out,restore=False,first=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 only")
@@ -90,6 +150,9 @@ def main(out,restore=False):
         if restore:
             v2_epoch_path(adb)
             return
+        if first:
+            first_restore_path(adb)
+            return
         for role,stage,n in (("m02",meal.stage_meal,1),("m03",shot.stage_entry,2)):
             u.launch(e.ACTS[role])
             e.expect(role,"Подтверждение проходит в CORE.")
@@ -114,6 +177,6 @@ def main(out,restore=False):
 
 
 if __name__=="__main__":
-    if sys.argv[2:] not in ([],["--restore-v2"]):
+    if sys.argv[2:] not in ([],["--restore-v2"],["--first-restore"]):
         raise SystemExit("Unknown test mode")
-    main(pathlib.Path(sys.argv[1]),restore="--restore-v2" in sys.argv[2:])
+    main(pathlib.Path(sys.argv[1]),restore="--restore-v2" in sys.argv[2:],first="--first-restore" in sys.argv[2:])
