@@ -9,31 +9,60 @@ tools="$ANDROID_SDK_ROOT/build-tools/34.0.0"
 src=modules/m04/research/android
 tmp="$(mktemp -d)";trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/classes" "$tmp/dex"
-"$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
-  modules/m04/research/java/{SyntheticResidual,SyntheticSnapshotResidual,SyntheticCobContract}.java \
-  "$src/FixtureCobActivity.java"
+profile="${2:-contract}"
+dex_deps=()
+link_assets=()
+apk_name=m04-fixture.apk
+if [[ "$profile" == numeric ]]; then
+  src=modules/m04/research/numeric-android
+  math="$tmp/commons.jar"
+  curl --proto '=https' --fail --silent --show-error --retry 2 \
+    https://repo.maven.apache.org/maven2/org/apache/commons/commons-math3/3.6.1/commons-math3-3.6.1.jar -o "$math"
+  printf '1e56d7b058d28b65abd256b8458e3885b674c1d588fa43cd7d1cbb9c7ef2b308  %s\n' "$math" | sha256sum -c -
+  "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api:$math" -d "$tmp/classes" \
+    modules/m04/research/numeric/{FixtureCob,CobCurves}.java "$src/NumericCobActivity.java"
+  mkdir -p "$tmp/assets"
+  unzip -p "$math" META-INF/LICENSE.txt > "$tmp/assets/Apache-Commons-Math-LICENSE.txt"
+  unzip -p "$math" META-INF/NOTICE.txt > "$tmp/assets/Apache-Commons-Math-NOTICE.txt"
+  cp modules/m04/research/numeric/LICENSE-LoopKit.txt "$tmp/assets/"
+  link_assets=(-A "$tmp/assets")
+  dex_deps=("$math")
+  apk_name=m04-numeric-fixture.apk
+elif [[ "$profile" == contract ]]; then
+  "$JAVA_HOME/bin/javac" --release 17 -encoding UTF-8 -cp "$api" -d "$tmp/classes" \
+    modules/m04/research/java/{SyntheticResidual,SyntheticSnapshotResidual,SyntheticCobContract}.java \
+    "$src/FixtureCobActivity.java"
+else
+  echo 'Unsupported M04 fixture profile' >&2; exit 1
+fi
 "$JAVA_HOME/bin/jar" cf "$tmp/classes.jar" -C "$tmp/classes" .
-"$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/classes.jar"
-"$tools/aapt2" link -I "$api" --manifest "$src/AndroidManifest.xml" --version-code 1 --version-name 0.1-fixture -o "$tmp/unsigned.apk"
+"$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/classes.jar" "${dex_deps[@]}"
+"$tools/aapt2" link -I "$api" "${link_assets[@]}" --manifest "$src/AndroidManifest.xml" --version-code 1 --version-name 0.1-fixture -o "$tmp/unsigned.apk"
 (cd "$tmp/dex" && zip -q "$tmp/unsigned.apk" classes*.dex)
 "$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
 export M04_DISPOSABLE_PASS=temporary-emulator-fixture
 "$JAVA_HOME/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -keystore "$tmp/fixture.p12" \
   -storetype PKCS12 -storepass:env M04_DISPOSABLE_PASS -alias fixture -dname "CN=Disposable M04 test" -validity 2 >/dev/null
 "$tools/apksigner" sign --ks "$tmp/fixture.p12" --ks-key-alias fixture --ks-pass env:M04_DISPOSABLE_PASS \
-  --out "$out/m04-fixture.apk" "$tmp/aligned.apk"
-"$tools/apksigner" verify "$out/m04-fixture.apk"
-permissions="$("$tools/aapt" dump permissions "$out/m04-fixture.apk")"
+  --out "$out/$apk_name" "$tmp/aligned.apk"
+"$tools/apksigner" verify "$out/$apk_name"
+permissions="$("$tools/aapt" dump permissions "$out/$apk_name")"
 if grep -Eq 'uses-permission|uses-permission-sdk' <<<"$permissions"; then echo 'Unexpected permission' >&2; exit 1; fi
-manifest="$("$tools/aapt" dump xmltree "$out/m04-fixture.apk" AndroidManifest.xml)"
+manifest="$("$tools/aapt" dump xmltree "$out/$apk_name" AndroidManifest.xml)"
 grep -q 'android:testOnly.*0xffffffff' <<<"$manifest"
 if grep -Eq 'E: (provider|receiver|service|queries|uses-permission)' <<<"$manifest"; then echo 'Unexpected external surface' >&2; exit 1; fi
-python3 - "$out/m04-fixture.apk" <<'PY'
+python3 - "$out/$apk_name" "$profile" <<'PY'
 import sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
     assert [n for n in apk.namelist() if n.startswith("classes")]==["classes.dex"]
     dex=apk.read("classes.dex")
-    assert b"SyntheticCobContract" in dex
+    if sys.argv[2]=="numeric":
+        assert b"NumericCobActivity" in dex and b"FixtureCob" in dex
+        assert set(n for n in apk.namelist() if n.startswith("assets/"))=={
+            "assets/Apache-Commons-Math-LICENSE.txt","assets/Apache-Commons-Math-NOTICE.txt","assets/LICENSE-LoopKit.txt"}
+        assert b"Lorg/apache/commons/math3/special/Gamma;" in dex
+    else:
+        assert b"SyntheticCobContract" in dex
     for s in (b"Landroid/content/ContentResolver;",b"Landroid/database/sqlite/",b"Ljava/net/",
               b"Lorg/glukopapa/v4/lite/working/",b"Lorg/glukopapa/v4/lite/g0/core/",b"Lorg/glukopapa/v4/lite/research/calc/"):
         assert s not in dex, s
