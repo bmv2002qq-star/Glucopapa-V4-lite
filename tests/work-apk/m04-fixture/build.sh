@@ -36,7 +36,22 @@ else
   echo 'Unsupported M04 fixture profile' >&2; exit 1
 fi
 "$JAVA_HOME/bin/jar" cf "$tmp/classes.jar" -C "$tmp/classes" .
-"$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/classes.jar" "${dex_deps[@]}"
+if [[ "$profile" == numeric ]]; then
+  # Retain only classes reachable from the launcher. The full third-party JAR contains unrelated
+  # java.net references and must not ship, even in this emulator-only fixture.
+  cat > "$tmp/reachable.pro" <<'RULES'
+-dontobfuscate
+-dontoptimize
+-keep class org.glukopapa.v4.lite.research.cobnumeric.NumericCobActivity {
+    public <init>();
+    protected void onCreate(android.os.Bundle);
+}
+RULES
+  "$JAVA_HOME/bin/java" -cp "$tools/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 34 \
+    --lib "$api" --pg-conf "$tmp/reachable.pro" --output "$tmp/dex" "$tmp/classes.jar" "${dex_deps[@]}"
+else
+  "$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/classes.jar"
+fi
 "$tools/aapt2" link -I "$api" "${link_assets[@]}" --manifest "$src/AndroidManifest.xml" --version-code 1 --version-name 0.1-fixture -o "$tmp/unsigned.apk"
 (cd "$tmp/dex" && zip -q "$tmp/unsigned.apk" classes*.dex)
 "$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"

@@ -5,6 +5,7 @@ on:
     paths:
       - 'modules/m04/research/numeric-android/**'
       - 'tests/work-apk/m04-fixture/numeric-probe.py'
+      - 'tests/work-apk/m04-fixture/build.sh'
       - '.github/workflows/v4-m04-numeric-android.yml'
 
 permissions:
