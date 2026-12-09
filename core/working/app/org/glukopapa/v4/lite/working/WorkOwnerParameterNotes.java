@@ -137,6 +137,12 @@ final class WorkOwnerParameterNotes {
         result.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
         result.setFilterTouchesWhenObscured(true);panel.addView(result);return result;
     }
+    private static void showProtected(AlertDialog.Builder setup){
+        var dialog=setup.create();
+        var window=dialog.getWindow();
+        if(window!=null)window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
     private static void editContext(Activity activity,Snapshot snapshot,OwnerContext prior,
                                     java.util.function.Consumer<OwnerContext> apply){
         var selected=new OwnerContext[]{prior};
@@ -153,23 +159,23 @@ final class WorkOwnerParameterNotes {
         illness.setOnClickListener(v->{
             var options=Illness.values();
             var labels=java.util.Arrays.stream(options).map(x->x.label).toArray(String[]::new);
-            new AlertDialog.Builder(activity).setTitle("Отметка о болезни")
+            showProtected(new AlertDialog.Builder(activity).setTitle("Отметка о болезни")
                 .setSingleChoiceItems(labels,selected[0].illness().ordinal(),(menu,which)->{
                     selected[0]=new OwnerContext(options[which],selected[0].activity());
                     illness.setText(options[which].label);menu.dismiss();
-                }).setNegativeButton("Отмена",null).show();
+                }).setNegativeButton("Отмена",null));
         });
         level.setOnClickListener(v->{
             var options=ActivityLevel.values();
             var labels=java.util.Arrays.stream(options).map(x->x.label).toArray(String[]::new);
-            new AlertDialog.Builder(activity).setTitle("Уровень активности")
+            showProtected(new AlertDialog.Builder(activity).setTitle("Уровень активности")
                 .setSingleChoiceItems(labels,selected[0].activity().ordinal(),(menu,which)->{
                     selected[0]=new OwnerContext(selected[0].illness(),options[which]);
                     level.setText(options[which].label);menu.dismiss();
-                }).setNegativeButton("Отмена",null).show();
+                }).setNegativeButton("Отмена",null));
         });
-        new AlertDialog.Builder(activity).setTitle("Болезнь и активность").setView(panel)
-            .setNegativeButton("Отмена",null).setPositiveButton("Готово",(dialog,which)->apply.accept(selected[0])).show();
+        showProtected(new AlertDialog.Builder(activity).setTitle("Болезнь и активность").setView(panel)
+            .setNegativeButton("Отмена",null).setPositiveButton("Готово",(dialog,which)->apply.accept(selected[0])));
     }
     static void open(Activity activity){
         if(!activity.hasWindowFocus())return;
