@@ -48,6 +48,22 @@ public class CorrectionRestoreInstrument extends Instrumentation {
             }
             db.execSQL("INSERT INTO core_profile(profile_id,epoch,revision) VALUES(?,0,0)",new Object[]{profile});
             var restore=new WorkingCorrectionRestore(c,db,()->profile,()->50);
+            var prefs=c.getSharedPreferences("working-owner",Context.MODE_PRIVATE);
+            var owner=new WorkingOwnerState(c);
+            reject(()->restore.prepareForFirstOwner(archive,owner,phrase),"Owner has granted module access");
+            check(prefs.edit().putBoolean("ownerConfigured",true).commit(),"Fixture owner acknowledgement");
+            try(var ticket=restore.prepareForFirstOwner(archive,owner,phrase)){
+                check(owner.toggleRecord(ConfirmedFactWriter.Role.M02),"Issue access after preview");
+                reject(()->restore.confirmed(ticket,phrase),"Owner has granted module access");
+                check("0".equals(value(db,"SELECT count(*) FROM core_fact")),"Permission change must not import facts");
+            }
+            check(owner.toggleRecord(ConfirmedFactWriter.Role.M02),"Revoke access without removing its history");
+            check(owner.recordGrant(ConfirmedFactWriter.Role.M02)==0,"Access no longer enabled");
+            reject(()->restore.prepareForFirstOwner(archive,owner,phrase),"Owner has granted module access");
+            check(prefs.edit().putString("journalGrant","damaged").commit(),"Fixture malformed grant");
+            reject(()->restore.prepareForFirstOwner(archive,owner,phrase),"Owner has granted module access");
+            // Fixture-only clean slate between independent cases, not an app operation.
+            check(prefs.edit().clear().putBoolean("ownerConfigured",true).commit(),"Reset isolated owner fixture");
             try(var ticket=restore.prepareEmpty(archive,profile,phrase)){
                 check(ticket.currentFacts()==0&&ticket.incomingFacts()==2,"Expected a preview into an empty profile");
                 db.execSQL("UPDATE core_profile SET epoch=1 WHERE profile_id=?",new Object[]{profile});
@@ -55,7 +71,7 @@ public class CorrectionRestoreInstrument extends Instrumentation {
                 check("0".equals(value(db,"SELECT count(*) FROM core_fact")),"Stale empty review must write nothing");
             }
             db.execSQL("UPDATE core_profile SET epoch=0 WHERE profile_id=?",new Object[]{profile});
-            try(var ticket=restore.prepareEmpty(archive,profile,phrase)){
+            try(var ticket=restore.prepareForFirstOwner(archive,owner,phrase)){
                 var result=restore.confirmed(ticket,phrase);
                 fixtureOriginal=c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2")
                     .resolve(result.protectedOriginal());
@@ -63,7 +79,8 @@ public class CorrectionRestoreInstrument extends Instrumentation {
             }
             check(digest.equals(value(db,"SELECT request_digest FROM core_fact WHERE fact_id=?",originalId)),"Base receipt changed");
             check(originalId.equals(value(db,"SELECT meal_fact_id FROM core_fact WHERE kind='INJECTION'")),"Meal link changed");
-            reject(()->restore.prepareEmpty(archive,profile,phrase),"fresh empty journal");
+            reject(()->restore.prepareForFirstOwner(archive,owner,phrase),"fresh empty journal");
+            System.out.println("PASS first-owner restore rejects changed, revoked or malformed module grants and imports nothing");
             System.out.println("PASS empty-only V2 recovery validates a fresh profile twice, keeps the exact receipt and meal link, and cannot run twice");
         }finally{
             if(fixtureOriginal!=null)Files.deleteIfExists(fixtureOriginal);
@@ -76,7 +93,7 @@ public class CorrectionRestoreInstrument extends Instrumentation {
         var pass="Protected archive V2 exact restore fixture".toCharArray();
         try{
             check("org.glukopapa.v4.lite.core.ledgerprobe".equals(c.getPackageName()),"Isolated probe only");
-            String profile="restore2";
+            String profile=WorkingOwnerState.PROFILE;
             var local=new AtomicReference<>(profile);
             Instant tm=Instant.parse("2026-01-02T12:00:00Z");
             CoreFactLedger.Receipt meal,shot;

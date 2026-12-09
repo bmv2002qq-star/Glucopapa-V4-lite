@@ -39,12 +39,13 @@ final class WorkingCorrectionRestore {
         private final long start;
         private final Stamp current;
         private final boolean emptyOnly;
+        private final WorkingOwnerState firstOwner;
         private final WorkingCorrectionArchive.Review saved;
         private byte[] exact;
         private Review(WorkingCorrectionRestore origin,String profile,long start,Stamp current,WorkingCorrectionArchive.Review saved,
-                       byte[] exact,boolean emptyOnly){
+                       byte[] exact,boolean emptyOnly,WorkingOwnerState firstOwner){
             this.origin=origin;this.profile=profile;this.start=start;this.current=current;this.saved=saved;this.exact=exact;
-            this.emptyOnly=emptyOnly;
+            this.emptyOnly=emptyOnly;this.firstOwner=firstOwner;
         }
         private void requireActive(WorkingCorrectionRestore claimant,long now)throws IOException {
             if(origin!=claimant || now<start || now-start>=120_000)throw new IOException("Closed or expired review");
@@ -67,15 +68,21 @@ final class WorkingCorrectionRestore {
     }
 
     Review prepare(byte[] packed,String profile,char[] phrase)throws IOException {
-        return prepare(packed,profile,phrase,false);
+        return prepare(packed,profile,phrase,false,null);
     }
 
     /** Trial only. This ticket cannot replace a journal or be reused after a prior restore. */
     Review prepareEmpty(byte[] packed,String profile,char[] phrase)throws IOException {
-        return prepare(packed,profile,phrase,true);
+        return prepare(packed,profile,phrase,true,null);
     }
 
-    private Review prepare(byte[] packed,String profile,char[] phrase,boolean emptyOnly)throws IOException {
+    /** Prerequisite for an owner-facing flow. The ticket can never fall back to replacement. */
+    Review prepareForFirstOwner(byte[] packed,WorkingOwnerState owner,char[] phrase)throws IOException {
+        if(owner==null||!owner.firstRestoreAccessUnused())throw new IOException("Owner has granted module access");
+        return prepare(packed,WorkingOwnerState.PROFILE,phrase,true,owner);
+    }
+
+    private Review prepare(byte[] packed,String profile,char[] phrase,boolean emptyOnly,WorkingOwnerState firstOwner)throws IOException {
         if(packed==null || packed.length>WorkingBackupEnvelope.MAX_PACKED || !owned(profile))throw new IOException("Unowned archive");
         var exact=packed.clone();boolean keep=false;
         try{
@@ -83,7 +90,8 @@ final class WorkingCorrectionRestore {
             var saved=archive.review(db,exact,profile,phrase);
             if(emptyOnly&&saved.facts()==0)throw new IOException("No archived facts to recover");
             if(!owned(profile) || !stamp.equals(stableStamp(profile,emptyOnly)))throw new IOException("Stale review");
-            keep=true;return new Review(this,profile,elapsed.getAsLong(),stamp,saved,exact,emptyOnly);
+            if(firstOwner!=null&&!firstOwner.firstRestoreAccessUnused())throw new IOException("Owner has granted module access");
+            keep=true;return new Review(this,profile,elapsed.getAsLong(),stamp,saved,exact,emptyOnly,firstOwner);
         }finally{if(!keep)Arrays.fill(exact,(byte)0);}
     }
 
@@ -93,6 +101,8 @@ final class WorkingCorrectionRestore {
         byte[] bytes=review.take(this,elapsed.getAsLong());
         try{
             synchronized(REPLACE_LOCK) {
+                var firstOwner=review.firstOwner;
+                if(firstOwner!=null&&!firstOwner.firstRestoreAccessUnused())throw new IOException("Owner has granted module access");
                 if(!owned(review.profile)||!review.current.equals(stableStamp(review.profile,review.emptyOnly)))throw new IOException("Stale review");
                 // Check password and source digest/schema before any side effect, again after persisting the original.
                 if(!review.saved.equals(archive.review(db,bytes,review.profile,phrase)))throw new IOException("Source changed");
@@ -104,7 +114,8 @@ final class WorkingCorrectionRestore {
                 return archive.withVerified(db,bytes,review.profile,phrase,(source,verified)->{
                     if(!review.saved.equals(verified))throw new IOException("Source changed");
                     review.requireActive(this,elapsed.getAsLong());
-                    replace(source,review,newEpoch);
+                    if(firstOwner==null)replace(source,review,newEpoch);
+                    else firstOwner.withFirstRestoreWrite(()->replace(source,review,newEpoch));
                     return new Applied(newEpoch,verified.facts(),verified.corrections(),original.getFileName().toString());
                 });
             }

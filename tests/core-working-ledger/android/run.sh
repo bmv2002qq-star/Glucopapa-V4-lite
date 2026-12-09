@@ -37,6 +37,7 @@ if [[ "$mode" == build ]]; then
     modules/m02/working/catalog/org/glukopapa/v4/lite/plate/PrivateManualCatalog.java \
     core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java \
     core/working/correction/org/glukopapa/v4/lite/working/*.java \
+    core/working/app/org/glukopapa/v4/lite/working/WorkingOwnerState.java \
     core/working/java/org/glukopapa/v4/lite/working/*.java "$testdir"/*Instrument.java "$testdir"/FactReviewActivity.java "${qa_args[@]}"
   "$JAVA_HOME/bin/jar" cf "$tmp/test.jar" -C "$tmp/classes" .
   "$tools/d8" --release --min-api 34 --lib "$api" --output "$tmp/dex" "$tmp/test.jar"

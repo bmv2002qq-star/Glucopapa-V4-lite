@@ -17,10 +17,27 @@ final class WorkingOwnerState {
         return prefs.edit().putBoolean("ownerConfigured",true).commit();
     }
     boolean toggle() {
-        if (!ready()) return false;
-        long current=prefs.getLong("journalGrant",0);
-        if (current<0 || current==Long.MAX_VALUE) return false;
-        return prefs.edit().putLong("journalGrant",current+1).commit();
+        synchronized(RECORD_GRANTS_LOCK) {
+            if (!ready()) return false;
+            long current=prefs.getLong("journalGrant",0);
+            if (current<0 || current==Long.MAX_VALUE) return false;
+            return prefs.edit().putLong("journalGrant",current+1).commit();
+        }
+    }
+    boolean firstRestoreAccessUnused() {
+        synchronized(RECORD_GRANTS_LOCK) {
+            try {
+                return ready() && prefs.getLong("journalGrant",0)==0
+                    && prefs.getLong("mealRecordGrant",0)==0 && prefs.getLong("injectionRecordGrant",0)==0;
+            } catch(RuntimeException unavailable) {return false;}
+        }
+    }
+    interface RestoreWrite {void apply() throws java.io.IOException;}
+    void withFirstRestoreWrite(RestoreWrite write) throws java.io.IOException {
+        synchronized(RECORD_GRANTS_LOCK) {
+            if(!firstRestoreAccessUnused())throw new java.io.IOException("Owner has granted module access");
+            write.apply();
+        }
     }
     boolean enabled() { return (grant() & 1)!=0; }
     private static String recordKey(ConfirmedFactWriter.Role r) {
