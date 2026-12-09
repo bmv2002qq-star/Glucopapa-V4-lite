@@ -96,6 +96,25 @@ public final class SyntheticInputGateTest {
                 START.toString(), beyond.toString(), "cob");
         want(EXPECTED, replace(3, new Input(Role.COB, FIX, Shape.RANGE, State.READY, "cob",
                 beyond, newer)), Decision.REFUSE_STALE);
-        System.out.println("PASS " + checked + " synthetic M06 cases (no numerical output)");
+        var mutablePins = new ArrayList<>(PINS);
+        var pinnedBeforeRead = new Expected(FIX, NOW, END, mutablePins);
+        mutablePins.set(1, new Pin(Role.CGM, "later-sensor", null, Shape.PREPARED));
+        want(pinnedBeforeRead, FULL, Decision.READY_FOR_FIXTURE);
+        want(pinnedBeforeRead, replace(1, new Input(Role.CGM, FIX, Shape.PREPARED, State.READY,
+                "later-sensor", END, null)), Decision.REFUSE_EVIDENCE);
+        try {
+            pinnedBeforeRead.pins().set(1, mutablePins.get(1));
+            throw new AssertionError("Reference pins must not be mutable");
+        } catch (UnsupportedOperationException expected) { /* report remains a closed snapshot */ }
+
+        var duplicateEvidence = new ArrayList<>(PINS);
+        duplicateEvidence.set(1, new Pin(Role.CGM, "plate", null, Shape.PREPARED));
+        want(new Expected(FIX, NOW, END, duplicateEvidence),
+            replace(1, new Input(Role.CGM, FIX, Shape.PREPARED, State.READY, "plate", END, null)),
+            Decision.REFUSE_EVIDENCE);
+        duplicateEvidence.set(1, null);
+        want(new Expected(FIX, NOW, END, duplicateEvidence), FULL, Decision.REFUSE_EVIDENCE);
+        want(new Expected(FIX, NOW, END, PINS.subList(0, 4)), FULL, Decision.REFUSE_EVIDENCE);
+        System.out.println("PASS " + checked + " synthetic M06 cases, including frozen reference and duplicate-evidence refusal (no numerical output)");
     }
 }

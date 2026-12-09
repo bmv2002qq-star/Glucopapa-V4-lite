@@ -1,7 +1,10 @@
 package org.glukopapa.v4.lite.research.calc;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import org.glukopapa.v4.lite.contract.ResultStamp;
 
@@ -18,7 +21,14 @@ public final class SyntheticInputGate {
                            String inputDigest, Instant captured) {}
     public record Input(Role role, Snapshot snapshot, Shape shape, State state, String evidence,
                         Instant expires, ResultStamp.Metadata model) {}
-    public record Expected(Snapshot snapshot, Instant now, Instant fixtureDeadline, List<Pin> pins) {}
+    public record Expected(Snapshot snapshot, Instant now, Instant fixtureDeadline, List<Pin> pins) {
+        public Expected {
+            // Keep the independently provisioned reference stable through input preparation.
+            // Preserve null entries so the gate can report an evidence failure, rather than throw.
+            pins = pins == null || pins.size() != Role.values().length ? null
+                : Collections.unmodifiableList(new ArrayList<>(pins));
+        }
+    }
     public record Pin(Role role, String evidence, String modelVersion, Shape shape) {}
 
     private static boolean token(String s) { return s != null && s.matches("[A-Za-z0-9._-]{1,80}"); }
@@ -55,9 +65,10 @@ public final class SyntheticInputGate {
             return Decision.REFUSE_EVIDENCE;
 
         var pins = new EnumMap<Role, Pin>(Role.class);
+        var evidenceByRole = new HashSet<String>();
         for (Pin p : expected.pins()) {
             if (p == null || p.role() == null || !token(p.evidence())
-                    || !correctShape(p.role(), p.shape())
+                    || !evidenceByRole.add(p.evidence()) || !correctShape(p.role(), p.shape())
                     || (model(p.role()) == null ? p.modelVersion() != null : !token(p.modelVersion()))
                     || pins.putIfAbsent(p.role(), p) != null) return Decision.REFUSE_EVIDENCE;
         }
