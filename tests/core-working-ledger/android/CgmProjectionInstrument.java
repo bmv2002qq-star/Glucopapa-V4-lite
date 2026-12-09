@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import org.glukopapa.v4.lite.cgm.CgmIntake;
+import org.glukopapa.v4.lite.contract.FactCodec;
 
 public final class CgmProjectionInstrument extends Instrumentation {
     @Override public void onCreate(Bundle args){super.onCreate(args);start();}
@@ -19,6 +20,84 @@ public final class CgmProjectionInstrument extends Instrumentation {
             Optional<WorkingCgmStore.Source> source,int limit) {
         return WorkingCgmProjection.read(store,profile,source,Instant.ofEpochMilli(1000),
             Instant.ofEpochMilli(8000),Instant.ofEpochMilli(9000),Duration.ofMillis(1600),Duration.ofMillis(1500),limit);
+    }
+    /**
+     * Test-only timeline: compares read-only records on the same owner/window.
+     * The chart remains a separate source; it never becomes a CORE fact or a model input.
+     */
+    private static void verifyJournalJoin(android.content.Context context) {
+        final String profile="timeline-probe";
+        final Instant start=Instant.parse("2026-01-01T00:00:00Z");
+        final Instant end=start.plusSeconds(90);
+        final var scope=new WorkingJournalReader.ReadScope(profile,0);
+        final var query=new WorkingJournalReader.Query(start,end,10);
+        final var source=new WorkingCgmStore.Source("fixture.source","fixture.data","a".repeat(64),10,
+            "fixture-release-10","1".repeat(64));
+        final var mealTime=start.plusSeconds(25);
+        final var shotTime=start.plusSeconds(40);
+        final var item=new FactCodec.MealLine("row","fixture-meal","owner","v1",
+            FactCodec.Unit.G,BigDecimal.ONE,new FactCodec.Nutrients(null,null,null,null));
+        final var meal=new FactCodec.Meal(java.util.List.of(item),null);
+        final var m02=new ConfirmedFactWriter.VerifiedScope(profile,0,ConfirmedFactWriter.Role.M02);
+        final var m03=new ConfirmedFactWriter.VerifiedScope(profile,0,ConfirmedFactWriter.Role.M03);
+
+        try(var ledger=new CoreFactLedger(context); var store=new WorkingCgmStore(context)) {
+            check(ledger.initializeProfile(profile),"Fixture owner initialized");
+            var writer=new ConfirmedFactWriter(ledger);
+            var mealReceipt=writer.confirmMeal(m02,"fixture-meal",mealTime,mealTime,meal);
+            var shot=new FactCodec.Injection("fixture-injection",FactCodec.InsulinClass.RAPID,
+                BigDecimal.ONE,mealReceipt.factId());
+            var shotReceipt=writer.confirmInjection(m03,"fixture-shot",shotTime,shotTime,shot);
+            var mg=WorkingCgmStore.Unit.MG_DL;
+            store.remember(profile,source,row("cgm-start","108",mg,start.toEpochMilli()));
+            store.remember(profile,source,row("cgm-mid","126",mg,start.plusSeconds(35).toEpochMilli()));
+            store.remember(profile,source,row("cgm-right-bound","144",mg,end.toEpochMilli()));
+            store.remember("foreign-fixture",source,row("foreign-cgm","117",mg,start.plusSeconds(30).toEpochMilli()));
+
+            var reader=new WorkingJournalReader(ledger);
+            var facts=reader.page(scope,query,null);
+            check(facts.status()==WorkingJournalReader.Status.OK && facts.revision()==2 && facts.next()==null,
+                "Both owner-confirmed facts from the same bounded journal snapshot");
+            check(facts.facts().stream().map(WorkingJournalReader.Fact::id).toList()
+                .equals(java.util.List.of(mealReceipt.factId(),shotReceipt.factId())),"Only receipt-backed fact IDs");
+            var savedMeal=(WorkingFactPayload.MealFact)facts.facts().get(0).payload();
+            check(savedMeal.meal().items().get(0).nutrients().carbsG()==null,"Unknown carbohydrates remain unknown");
+            var savedShot=(WorkingFactPayload.InjectionFact)facts.facts().get(1).payload();
+            check(mealReceipt.factId().equals(savedShot.injection().mealFactId()),"Explicit shot-to-meal link preserved");
+
+            var approved=WorkingCgmProjection.read(store,profile,Optional.of(source),start,end,end,
+                Duration.ofMinutes(1),Duration.ofMinutes(2),10);
+            check(approved.status()==WorkingCgmProjection.Status.LOCAL_ROWS
+                && approved.request().source().equals(Optional.of(source)),"Exact TEST fixture identity in chart provenance");
+            var graph=approved.graph().orElseThrow();
+            check(!graph.historyProven(),"A visible chart is not proof of history completeness");
+            var expected=java.util.List.of(new TimelineRow(start,"CGM_FIXTURE","cgm-start"),
+                new TimelineRow(mealTime,"CORE_MEAL",mealReceipt.factId()),
+                new TimelineRow(start.plusSeconds(35),"CGM_FIXTURE","cgm-mid"),
+                new TimelineRow(shotTime,"CORE_INJECTION",shotReceipt.factId()));
+            check(timeline(facts,approved).equals(expected),"Shared half-open timeline, explicit provenance, no foreign CGM");
+            var denied=WorkingCgmProjection.read(store,profile,Optional.empty(),start,end,end,
+                Duration.ofMinutes(1),Duration.ofMinutes(2),10);
+            check(denied.status()==WorkingCgmProjection.Status.SOURCE_NOT_APPROVED
+                && timeline(facts,denied).equals(java.util.List.of(expected.get(1),expected.get(3))),
+                "Unapproved history adds nothing to the existing journal");
+            var after=reader.page(scope,query,null);
+            check(after.revision()==facts.revision() && after.correctionSequence()==facts.correctionSequence()
+                && after.facts().equals(facts.facts()),"Joined display did not change the facts or the journal head");
+        }
+    }
+
+    private record TimelineRow(Instant when,String provenance,String id) {}
+    private static java.util.List<TimelineRow> timeline(WorkingJournalReader.Page facts,
+            WorkingCgmProjection.Result chart) {
+        var rows=new java.util.ArrayList<TimelineRow>();
+        for(var fact:facts.facts())rows.add(new TimelineRow(fact.occurred(),
+            fact.payload() instanceof WorkingFactPayload.MealFact ? "CORE_MEAL" : "CORE_INJECTION",fact.id()));
+        chart.graph().ifPresent(g->g.segments().forEach(segment->segment.forEach(point->
+            rows.add(new TimelineRow(point.measured(),"CGM_FIXTURE",point.eventId())))));
+        rows.sort(java.util.Comparator.comparing(TimelineRow::when).thenComparing(TimelineRow::provenance)
+            .thenComparing(TimelineRow::id));
+        return java.util.List.copyOf(rows);
     }
     @Override public void onStart(){
         var context=getTargetContext();var result=new Bundle();
@@ -70,8 +149,9 @@ public final class CgmProjectionInstrument extends Instrumentation {
                 check(overCap.status()==WorkingCgmProjection.Status.WINDOW_TOO_DENSE && overCap.graph().isEmpty(),
                     "257th row including a cut timestamp suppresses the entire graph");
             }
+            verifyJournalJoin(context);
             result.putString("result","PASS");
-            result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval");
+            result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval; same owner/window joins synthetic CGM with receipt-backed meal and linked injection without mutating CORE");
             finish(Activity.RESULT_OK,result);
         }catch(Exception|AssertionError e){
             result.putString("result","FAIL");result.putString("reason",android.util.Log.getStackTraceString(e));
