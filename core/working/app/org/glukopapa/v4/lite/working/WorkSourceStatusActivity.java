@@ -80,7 +80,16 @@ public final class WorkSourceStatusActivity extends Activity {
     private Button preview;
     private Button versionOnly;
     private Button legacy;
-    private Button legacyAuto;
+    private Button legacyAuto,sourceModeButton;
+    private AtomicFile sourceModeSettings;
+    private enum SourceMode {
+        AUTO('A',"авто (веб-служба → ContentProvider)"),
+        WEB('W',"только веб-служба"), PROVIDER('P',"только ContentProvider");
+        final int token;final String label;
+        SourceMode(int token,String label){this.token=token;this.label=label;}
+        SourceMode next(){return switch(this){case AUTO -> WEB;case WEB -> PROVIDER;case PROVIDER -> AUTO;};}
+    }
+    private SourceMode sourceMode;
     private Button legacyHistory,saveWebHistory,openWebPlot,plotPeriod;
     private WorkWebHistoryArchive.Period webPeriod=WorkWebHistoryArchive.Period.DAY;
     private WorkWebHistoryPlot webPlot;
@@ -162,9 +171,11 @@ public final class WorkSourceStatusActivity extends Activity {
         catch(IOException|RuntimeException unreadable){return false;}
     }
     private static boolean saveToggle(AtomicFile settings,boolean value,int enabled,int disabled){
+        return saveToken(settings,value?enabled:disabled);
+    }
+    private static boolean saveToken(AtomicFile settings,int token){
         FileOutputStream out=null;
         try{
-            int token=value?enabled:disabled;
             out=settings.startWrite();out.write(token);out.getFD().sync();
             settings.finishWrite(out);out=null;
             try(var input=settings.openRead()){return input.read()==token && input.read()==-1;}
@@ -175,6 +186,28 @@ public final class WorkSourceStatusActivity extends Activity {
     }
     private boolean loadDisplayMmol(){return loadToggle(unitSettings,'M');}
     private boolean saveDisplayMmol(boolean mmol){return saveToggle(unitSettings,mmol,'M','G');}
+    private SourceMode loadSourceMode(){
+        try(var input=sourceModeSettings.openRead()){
+            int token=input.read();
+            if(input.read()!=-1)return null;
+            for(var mode:SourceMode.values())if(mode.token==token)return mode;
+            return null;
+        }catch(FileNotFoundException absent){
+            return sourceModeSettings.getBaseFile().exists()?null:SourceMode.AUTO;
+        }catch(IOException|RuntimeException unavailable){return null;}
+    }
+    private void showSourceMode(){
+        sourceModeButton.setText("Канал автопросмотра: "+(sourceMode==null?"выберите заново":sourceMode.label));
+    }
+    private void changeSourceMode(){
+        if(!visible || !hasWindowFocus() || legacyPolling || current!=null || !new WorkingOwnerState(this).ready())return;
+        var selected=sourceMode==null?SourceMode.AUTO:sourceMode.next();
+        forgetResult();
+        if(!saveToken(sourceModeSettings,selected.token)){
+            sourceMode=null;showSourceMode();result.setText("Не удалось сохранить канал автопросмотра.");return;
+        }
+        sourceMode=selected;showSourceMode();
+    }
     private void showAutoOpen(){
         autoOpen.setText("Автозапуск просмотра xDrip: "+(startOnOpen?"вкл.":"выкл."));
     }
@@ -224,6 +257,10 @@ public final class WorkSourceStatusActivity extends Activity {
             legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
             legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
             legacyAuto.setOnClickListener(v->toggleLegacy());panel.addView(legacyAuto);
+            sourceModeSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-auto-source.v1"));
+            sourceMode=loadSourceMode();
+            sourceModeButton=new Button(this);showSourceMode();
+            sourceModeButton.setOnClickListener(v->changeSourceMode());panel.addView(sourceModeButton);
             viewSettings=new AtomicFile(new File(getNoBackupFilesDir(),"cgm-view-zone.v1"));
             timeView=loadTimeView();
             viewZone=new Button(this);viewZone.setOnClickListener(v->switchTimeView());panel.addView(viewZone);
@@ -384,6 +421,10 @@ public final class WorkSourceStatusActivity extends Activity {
     private void toggleLegacy(){
         if(legacyPolling){stopLegacy();forgetResult();setButtons(true);return;}
         if(!visible || !hasWindowFocus() || current!=null || !new WorkingOwnerState(this).ready())return;
+        if(sourceMode==null){result.setText("Выберите канал автопросмотра заново.");return;}
+        if(sourceMode==SourceMode.PROVIDER && WorkXdripPin.APK_SHA.isEmpty()){
+            result.setText("ContentProvider не настроен в этой сборке. Веб-служба не запрашивалась.");return;
+        }
         clearHistory();legacyPolling=true;lastLegacy=null;legacyAuto.setText("Остановить просмотр V2");
         setButtons(false);
         legacyTick.run();
@@ -402,19 +443,21 @@ public final class WorkSourceStatusActivity extends Activity {
         main.removeCallbacks(expireRecent);
         clearHistory();
         var sign=new CancellationSignal();current=sign;setButtons(false);
-        result.setText("Проверяю локальную веб-службу…");
+        var route=auto?sourceMode:SourceMode.WEB;
+        result.setText(route==SourceMode.PROVIDER?"Проверяю ContentProvider…":"Проверяю локальную веб-службу…");
         var utc=timeView!=null && timeView.utc();
         var timestamp=DateTimeFormatter.ofPattern("HH:mm:ss").withZone(utc?ZoneId.of("UTC"):ZoneId.systemDefault());
         var zoneLabel=utc?" UTC":"";
-        deadline=()->{if(current==sign){cancel(sign);result.setText("Веб-служба не ответила вовремя.");}};
+        deadline=()->{if(current==sign){cancel(sign);result.setText(route==SourceMode.PROVIDER
+            ?"ContentProvider не ответил вовремя.":"Веб-служба не ответила вовремя.");}};
         main.postDelayed(deadline,auto?9_000:5_000);
         try{
             worker.execute(()->{
-                String status;
+                String status="";
                 Instant measuredAt=null;
                 java.math.BigDecimal originalMgDl=null;
                 LegacySeen fallback=null;
-                try{
+                if(route!=SourceMode.PROVIDER) try{
                     var batch=XdripHttpReader.readLatestV2("local-owner",Clock.systemUTC(),new CgmIntake(Duration.ZERO));
                     if(batch.readings().isEmpty()){
                         status="Локальная веб-служба ответила, но записей нет.";
@@ -438,19 +481,20 @@ public final class WorkSourceStatusActivity extends Activity {
                 }catch(IOException|RuntimeException failed){status="Локальная веб-служба недоступна или ответ отклонён.";}
                 // V2 tried its normal provider if the web feed was absent, unusable or stale.
                 // V4 keeps the existing stricter APK-identity requirement for the fallback.
-                if(auto && measuredAt==null && !WorkXdripPin.APK_SHA.isEmpty() && !sign.isCanceled()){
+                if(auto && route!=SourceMode.WEB && measuredAt==null && !WorkXdripPin.APK_SHA.isEmpty() && !sign.isCanceled()){
+                    var providerLabel=route==SourceMode.PROVIDER?"ContentProvider":"\nЗапасной ContentProvider";
                     try{
                         var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
                             WorkXdripPin.SHA,WorkXdripPin.VERSION,WorkXdripPin.VERSION_NAME);
                         var fb=AndroidDisplayStatus.preview(getApplicationContext(),sign,"local-owner",pin,
                             WorkXdripPin.APK_SHA,Clock.systemUTC(),SOURCE_MAX_AGE,new CgmIntake(Duration.ZERO));
-                        status+="\nЗапасной ContentProvider: "+message(fb.status().state());
+                        status+=providerLabel+": "+message(fb.status().state());
                         if(fb.displayMgDl()!=null){
                             fallback=new LegacySeen(fb.status().measuredAt(),fb.displayMgDl());
                             status+="\n"+WorkWebHistoryPlot.display(fallback.mgDl(),displayMmol)+" · "+timestamp.format(fallback.measured())+zoneLabel
                                 +"\nТолько просмотр, без записи или расчёта доз.";
                         }
-                    }catch(RuntimeException denied){status+="\nЗапасной ContentProvider недоступен.";}
+                    }catch(RuntimeException denied){status+=providerLabel+" недоступен.";}
                 }
                 String shown=status;
                 var incoming=measuredAt==null?fallback:new LegacySeen(measuredAt,originalMgDl);
@@ -685,6 +729,7 @@ public final class WorkSourceStatusActivity extends Activity {
         if(preview!=null)preview.setEnabled(enabled&&!legacyPolling);
         if(legacy!=null)legacy.setEnabled(enabled&&!legacyPolling);
         if(legacyHistory!=null)legacyHistory.setEnabled(enabled&&!legacyPolling);
+        if(sourceModeButton!=null)sourceModeButton.setEnabled(enabled&&!legacyPolling);
         if(saveWebHistory!=null)saveWebHistory.setEnabled(enabled&&!legacyPolling);
         if(openWebPlot!=null)openWebPlot.setEnabled(enabled&&!legacyPolling);
         if(plotPeriod!=null)plotPeriod.setEnabled(enabled&&!legacyPolling);

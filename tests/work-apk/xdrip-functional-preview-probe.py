@@ -514,6 +514,26 @@ def check_legacy_fallback(adb,out,unconfigured=False):
             u.node(u.CORE,"Проверка ещё не выполнена.")
             if p.traces()!=before+1 or paths!=["/sgv.json?count=1"]*4:
                 raise AssertionError("V2 source-selection count differs")
+            u.click(u.CORE,"Канал автопросмотра: авто (веб-служба → ContentProvider)")
+            u.node(u.CORE,"Канал автопросмотра: только веб-служба")
+            mode["stale"]=True
+            u.click(u.CORE,"Включить просмотр как в V2")
+            wait_text("Локальная веб-служба вернула старую запись")
+            u.click(u.CORE,"Остановить просмотр V2")
+            if p.traces()!=before+1 or paths!=["/sgv.json?count=1"]*5:
+                raise AssertionError("Web-only mode fell back to the signed provider")
+            u.click(u.CORE,"Канал автопросмотра: только веб-служба")
+            u.node(u.CORE,"Канал автопросмотра: только ContentProvider")
+            adb("shell","am","force-stop",u.CORE)
+            u.launch(u.CORE_ACTIVITY)
+            u.click(u.CORE,"Состояние источника xDrip")
+            u.node(u.CORE,"Канал автопросмотра: только ContentProvider")
+            u.click(u.CORE,"Включить просмотр как в V2")
+            wait_text("ContentProvider: xDrip вернул недавнее показание","123.5 mg/dL")
+            u.click(u.CORE,"Остановить просмотр V2")
+            if p.traces()!=before+2 or paths!=["/sgv.json?count=1"]*5:
+                raise AssertionError("Provider-only mode contacted the Web Service")
+            print("PASS persisted V2 source choice bypasses the non-selected route",flush=True)
             print("PASS V2 source order and continuity: newer pinned fallback, older web rejected, then newer web accepted",flush=True)
         finally:
             adb("reverse","--remove","tcp:17580",check=False);server.shutdown();thread.join(timeout=5)
