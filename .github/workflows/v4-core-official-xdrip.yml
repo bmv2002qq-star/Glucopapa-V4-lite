@@ -4,6 +4,8 @@ on:
     branches: [integration/v4-lite]
     paths:
       - 'tests/work-apk/official-xdrip/**'
+      - 'core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/XdripSgvAdapter.java'
+      - 'core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/XdripHttpReader.java'
       - 'core/source/android/org/glukopapa/v4/lite/source/AndroidXdripPort.java'
       - 'core/source/src/main/java/org/glukopapa/v4/lite/source/XdripDisplayContract.java'
       - '.github/workflows/v4-core-official-xdrip.yml'
@@ -16,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 23
     env:
-      XDRIP_MOCK_TEST: "${{ startsWith(github.event.head_commit.message, 'test(core): verify official xDrip history') && '--publisher-mock-history' || startsWith(github.event.head_commit.message, 'test(core): exercise the official xDrip mock') && '--publisher-mock' || '' }}"
+      XDRIP_MOCK_TEST: "${{ startsWith(github.event.head_commit.message, 'test(core): verify official xDrip history') && '--publisher-mock-history' || startsWith(github.event.head_commit.message, 'test(core): exercise the official xDrip mock') && '--publisher-mock' || (contains(toJSON(github.event.head_commit.modified), 'org/glukopapa/v4/lite/cgm/XdripSgvAdapter.java') || contains(toJSON(github.event.head_commit.modified), 'org/glukopapa/v4/lite/cgm/XdripHttpReader.java')) && '--publisher-mock-history' || '' }}"
       XDRIP_DIGEST_TEST: "${{ startsWith(github.event.head_commit.message, 'test(core): reject xDrip APK byte mismatch') && '--wrong-digest' || '' }}"
     steps:
       - uses: actions/checkout@v4
