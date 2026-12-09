@@ -50,7 +50,7 @@ print("PASS CORE network constraint: exact numeric loopback resource, other perm
 from xml.etree import ElementTree
 from copy import deepcopy
 ns="{http://schemas.android.com/apk/res/android}"
-manifest=ElementTree.parse(path.parents[1]/"core/working/AndroidManifest.xml").getroot()
+manifest=ElementTree.parse(pathlib.Path(__file__).resolve().parents[2]/"core/working/AndroidManifest.xml").getroot()
 core=[]
 removed={"WorkBackupActivity","WorkModuleInspectionActivity","WorkModuleInstallResult"}
 for item in manifest.find("application"):
