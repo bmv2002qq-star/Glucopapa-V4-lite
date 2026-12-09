@@ -3,13 +3,14 @@ import json
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator
+from test_schema import CHECKER
 
 ROOT=Path(__file__).resolve().parents[2]
 schema=json.loads((ROOT/"docs/work-m01.schema.json").read_text())
 Draft202012Validator.check_schema(schema)
 def validator(name):
-    return Draft202012Validator(dict(schema, **{"$ref":"#/$defs/"+name}), format_checker=FormatChecker())
+    return Draft202012Validator(dict(schema, **{"$ref":"#/$defs/"+name}), format_checker=CHECKER)
 
 core="core/working/"
 package="org/glukopapa/v4/lite/working/"
