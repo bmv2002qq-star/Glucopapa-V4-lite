@@ -45,3 +45,33 @@ reject(lambda:work.verify_local_network_resource("0x7f010000",r,xml.replace("127
 reject(lambda:work.verify_local_network_resource("0x7f010000",r,xml.replace("cleartextTrafficPermitted=false","cleartextTrafficPermitted=true")))
 reject(lambda:work.verify_local_network_resource("0x7f010000",r+"\n (night) (file) res/xml/network.xml type=XML",xml))
 print("PASS CORE network constraint: exact numeric loopback resource, other permissions/domains rejected")
+
+# The functional manifest generator includes the non-exported inspection screen.
+from xml.etree import ElementTree
+from copy import deepcopy
+ns="{http://schemas.android.com/apk/res/android}"
+manifest=ElementTree.parse(path.parents[1]/"core/working/AndroidManifest.xml").getroot()
+core=[]
+removed={"WorkBackupActivity","WorkModuleInspectionActivity","WorkModuleInstallResult"}
+for item in manifest.find("application"):
+    if item.tag not in work.COMPONENTS:
+        continue
+    attrs={key.removeprefix(ns):value for key,value in item.attrib.items()}
+    if attrs.get("name","").rsplit(".",1)[-1] not in removed:
+        core.append((item.tag,attrs,[]))
+core.append(("meta-data",{"name":work.FUNCTIONAL_MARKER,"value":"true"},[]))
+for name in ("WorkCoreV2DetailsActivity","WorkFunctionalExportActivity","WorkReadOnlyModuleCheck",
+             "WorkMealLinkPickerActivity","WorkJournalLinkActivity"):
+    name=work.WORK_ROOT+"working."+name
+    core.append(("activity",{"name":name,"exported":"true" if name in work.FUNCTIONAL_EXPLICIT else "false"},[]))
+work.verify_functional_manifest([],core,"core")
+for mutation in ("missing","duplicate","exported","extra-attr","routing"):
+    candidate=deepcopy(core)
+    i=next(i for i,(_,attrs,_) in enumerate(candidate) if attrs.get("name")==work.READ_ONLY_MODULE_CHECK)
+    if mutation=="missing": candidate.pop(i)
+    elif mutation=="duplicate": candidate.append(deepcopy(candidate[i]))
+    elif mutation=="exported": candidate[i][1]["exported"]="true"
+    elif mutation=="extra-attr": candidate[i][1]["taskAffinity"]="unexpected"
+    elif mutation=="routing": candidate[i][2].append(("intent-filter",{},[]))
+    reject(lambda:work.verify_functional_manifest([],candidate,"core"))
+print("PASS functional module inspection is present, private, and has no extra route")

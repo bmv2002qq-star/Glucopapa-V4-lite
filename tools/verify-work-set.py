@@ -76,7 +76,8 @@ EXPLICIT_JOURNAL_DETAIL=WORK_ROOT+"working.WorkJournalLinkActivity"
 FUNCTIONAL_EXPLICIT=(EXPLICIT_MEAL_PICKER,EXPLICIT_JOURNAL_DETAIL)
 FUNCTIONAL_PRIVATE=tuple(WORK_ROOT+"working."+name for name in (
     "WorkModuleStatusActivity","WorkSourceStatusActivity","WorkJournalDetailsActivity",
-    "WorkCoreV2DetailsActivity","WorkFunctionalExportActivity"))
+    "WorkCoreV2DetailsActivity","WorkFunctionalExportActivity","WorkReadOnlyModuleCheck"))
+READ_ONLY_MODULE_CHECK=WORK_ROOT+"working.WorkReadOnlyModuleCheck"
 FORBIDDEN_FUNCTIONAL_CLASSES=("BoundFactClient","WorkBoundAttemptProvider","WorkCoreV2FilesActivity",
     "WorkingV2FilesActivity","WorkingCorrectionRestore","WorkBackupActivity","WorkingLedgerRestore",
     "WorkingLedgerBackup","ProtectedOriginalFile","WorkModuleInspectionActivity","WorkModuleInstallResult",
@@ -85,7 +86,7 @@ FORBIDDEN_FUNCTIONAL_DEX=tuple(b"/"+name.encode()+sep
     for name in FORBIDDEN_FUNCTIONAL_CLASSES for sep in (b";",b"$"))
 REQUIRED_FUNCTIONAL_CORE_DEX={b"/WorkCoreV2DetailsActivity;",b"/WorkFunctionalExportActivity;",
     b"/WorkMealLinkPickerActivity;",b"/WorkJournalLinkActivity;",
-    b"/WorkInstalledModule;"}
+    b"/WorkInstalledModule;",b"/WorkReadOnlyModuleCheck;"}
 WORK_ACTIVITY={role: WORK_ROOT+name for role,name in {
     "core":"working.WorkCoreActivity", "m01":"m01.WorkJournalActivity",
     "m02":"working.WorkMealEntryActivity","m03":"working.WorkInjectionEntryActivity"}.items()}
@@ -144,6 +145,10 @@ def verify_functional_manifest(root,app,role):
         expected.add(("activity",WORK_ROOT+"working.MealPlanActivity","false"))
     if components!=expected:
         raise ValueError("Unexpected fresh-install component surface for "+role)
+    if role=="core":
+        helper=[(tag,attrs,children) for tag,attrs,children in app if attrs.get("name")==READ_ONLY_MODULE_CHECK]
+        if helper!=[("activity",{"name":READ_ONLY_MODULE_CHECK,"exported":"false"},[])]:
+            raise ValueError("Unexpected route on private module inspection")
 
 
 def work_network_manifest(root,role):
