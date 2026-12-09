@@ -101,6 +101,10 @@ def first_restore_path(adb):
         made=True;files.tap(save)
         e.expect("core","Зашифрованная копия сохранена и проверена.")
         saved=adb("shell","sha256sum",dest).split()[0]
+        # Leave a genuinely issued but unconfirmed attempt in M02 before recreating CORE.
+        u.launch(e.ACTS["m02"]);e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
+        e.expect("m02","Локальная попытка закрыта.")
+        meal.stage_meal()
         # Only the app installed in main() on this disposable emulator is cleared.
         if "Success" not in adb("shell","pm","clear",u.CORE).splitlines():
             raise AssertionError("Could not initialise new disposable CORE")
@@ -120,6 +124,22 @@ def first_restore_path(adb):
         e.tap("core","Разрешить журнал")
         e.journal("Показано записей: 1")
         print("PASS owner-facing first restore UI: local encrypted archive, native confirmation, fresh profile only, repeated import denied, exactly one recovered journal row",flush=True)
+        u.launch(e.ACTS["core"])
+        e.tap("core","Разрешить предложения еды")
+        e.tap("core","Разрешить предложения инъекций")
+        e.tap("core","Проверить предложение")
+        e.expect("core","Нет предложения для подтверждения.")
+        u.launch(e.ACTS["m02"])
+        e.tap("m02","Проверить квитанцию");e.expect("m02",meal.STALE)
+        if u.node(e.PKGS["m02"],"Попытка недействительна").get("enabled")!="false":
+            raise AssertionError("A protected pre-restore draft can be replayed")
+        adb("shell","am","force-stop",e.PKGS["m02"])
+        u.launch(e.ACTS["m02"]);e.expect("m02",meal.STALE)
+        e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
+        meal.stage_meal();e.approve();e.receipt("m02");e.journal("Показано записей: 2")
+        u.launch(e.ACTS["m03"]);shot.stage_entry();e.approve();e.receipt("m03")
+        e.journal("Показано записей: 3")
+        print("PASS first-profile restore fenced the old protected draft across restart and gave new M02/M03 receipts in the recovered journal",flush=True)
     finally:
         if made:adb("shell","rm","-f",dest,check=False)
 
