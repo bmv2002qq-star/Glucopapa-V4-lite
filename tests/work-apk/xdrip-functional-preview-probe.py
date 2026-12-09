@@ -335,6 +335,20 @@ def check_legacy_history(adb,out):
             u.click(u.CORE,"График отдельной веб-истории")
             u.click(u.CORE,"Период графика: 24 ч")
             u.node(u.CORE,"Неподтверждённая веб-история: 1 точек за 3 ч. Не для лечения.")
+            u.click(u.CORE,"График неподтверждённой веб-истории, мг/дл")
+            zone=ZoneInfo(adb("shell","getprop","persist.sys.timezone") or "UTC")
+            time_label=dt.datetime.fromtimestamp((anchor-60_000)/1000,zone).strftime("%d.%m %H:%M:%S")
+            expected="Точка веб-истории: 121 mg/dL · "+time_label
+            deadline=time.monotonic()+10
+            while time.monotonic()<deadline:
+                adb("shell","rm","-f",u.DUMP,check=False)
+                adb("shell","uiautomator","dump",u.DUMP,check=False)
+                xml=adb("shell","cat",u.DUMP,check=False)
+                if expected in xml and "Источник не подтверждён. Не для лечения." in xml:
+                    break
+            else:
+                raise AssertionError("Selected archive point did not show its exact timestamp and source warning")
+            print("PASS CGM chart tap shows the exact archived value and timestamp with an unverified-source warning",flush=True)
             u.click(u.CORE,"Период графика: 3 ч")
             u.node(u.CORE,"Неподтверждённая веб-история: 2 точек за 6 ч. Не для лечения.")
             u.click(u.CORE,"Период графика: 6 ч")

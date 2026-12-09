@@ -266,6 +266,16 @@ public final class WorkSourceStatusActivity extends Activity {
         if(openWebPlot!=null){
             webPlot=new WorkWebHistoryPlot(this);
             webPlot.displayMmol(displayMmol);
+            webPlot.setOnPoint(point->{
+                if(!visible||!hasWindowFocus()||current!=null||legacyPolling
+                    ||!new WorkingOwnerState(this).ready())return;
+                var utc=timeView!=null&&timeView.utc();
+                var zone=utc?ZoneId.of("UTC"):ZoneId.systemDefault();
+                var time=DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(zone);
+                result.setText("Точка веб-истории: "+WorkWebHistoryPlot.display(java.math.BigDecimal.valueOf(point.mgDl()),displayMmol)
+                    +" · "+time.format(Instant.ofEpochMilli(point.measuredMs()))+(utc?" UTC":"")
+                    +"\nИсточник не подтверждён. Не для лечения.");
+            });
             webPlot.setVisibility(android.view.View.GONE);
             panel.addView(webPlot,new LinearLayout.LayoutParams(-1,Math.round(155*getResources().getDisplayMetrics().density)));
         }
