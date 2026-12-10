@@ -1,4 +1,4 @@
-name: V4 Lite personal recovery recording transport
+name: V4 Lite ordinary personal first-empty recovery
 on:
   push:
     branches: [integration/v4-lite]
@@ -8,7 +8,9 @@ on:
       - 'contracts/working/android/org/glukopapa/v4/lite/working/PersonalRecovery*.java'
       - 'contracts/working/android/org/glukopapa/v4/lite/working/WorkBoundRecordingClient.java'
       - 'tests/work-apk/build-personal-recording-probe.sh'
-      - 'tests/work-apk/personal-recording-probe.py'
+      - 'tests/work-apk/personal-first-restore-probe.py'
+      - 'core/working/correction/org/glukopapa/v4/lite/working/WorkingV2FilesActivity.java'
+      - 'core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrectionRestore.java'
       - '.github/workflows/v4-work-personal-recording.yml'
 
 permissions:
@@ -44,17 +46,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 real signed personal recording; no TEST authority
+      - name: Android 16 actual personal recovery, no TEST authority
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/personal-recording-probe.py artifacts 2>&1 | tee artifacts/personal-recording.txt'
+          script: bash -o pipefail -c 'python3 tests/work-apk/personal-first-restore-probe.py artifacts 2>&1 | tee artifacts/personal-first-restore.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: v4-work-personal-recording-api36-evidence
-          path: artifacts/personal-recording.txt
+          name: v4-work-personal-first-restore-api36-evidence
+          path: artifacts/personal-first-restore.txt
           if-no-files-found: error

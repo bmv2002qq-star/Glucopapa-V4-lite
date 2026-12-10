@@ -26,7 +26,7 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.function.Consumer;
 
-/** Uses real Android documents in the isolated V2 trial. Never a component of ordinary WORK. */
+/** Local review and confirmation of a bounded Android document. Mode-specific hosts supply eligibility. */
 public class WorkingV2FilesActivity extends Activity {
     static final String NAME="Glucopapa-v2-trial.gp4w";
     private static final int CREATE=91,OPEN=92,OPEN_V1=93;
@@ -42,7 +42,7 @@ public class WorkingV2FilesActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        if(!allowedPackage() || !WorkingOwnerState.recoveryFixtureAllowed(this,firstRestoreOnly())){
+        if(!allowedPackage() || !recoveryRuntimeAllowed()){
             finish();return;
         }
         db=new WorkingV2DetailActivity.Journal(this);
@@ -55,6 +55,7 @@ public class WorkingV2FilesActivity extends Activity {
         });
         save=new Button(this);save.setText("Сохранить копию V2");save.setOnClickListener(v->phrase("Защитить копию V2","Подготовить файл",null,this::prepareExport));if(!firstRestoreOnly())box.addView(save);
         pick=new Button(this);pick.setText("Выбрать копию V2");pick.setOnClickListener(v->picker(OPEN));box.addView(pick);
+        if(firstRestoreOnly())pick.setFilterTouchesWhenObscured(true);
         if(legacyImportAllowed()){
             pickLegacy=new Button(this);pickLegacy.setText("Выбрать старую копию V1");
             pickLegacy.setFilterTouchesWhenObscured(true);pickLegacy.setOnClickListener(v->picker(OPEN_V1));box.addView(pickLegacy);
@@ -64,6 +65,19 @@ public class WorkingV2FilesActivity extends Activity {
     }
 
     protected boolean allowedPackage(){return WorkingV2DetailActivity.TRIAL.equals(getPackageName());}
+    protected boolean recoveryRuntimeAllowed(){return WorkingOwnerState.recoveryFixtureAllowed(this,firstRestoreOnly());}
+    protected final void checkFirstRestoreReadiness(java.util.function.Supplier<String> check){
+        if(!firstRestoreOnly() || !alive || isFinishing() || status==null)return;
+        long token=visibleGeneration;
+        show("Проверяю совместимость модулей…",true);
+        io.execute(()->{
+            String next;
+            try{next=check.get();}
+            catch(RuntimeException unavailable){next=firstRestoreBlockedMessage();}
+            String result=next;
+            runOnUiThread(()->{if(token==visibleGeneration)show(result,false);});
+        });
+    }
     protected boolean legacyImportAllowed(){return true;}
     protected boolean firstRestoreOnly(){return false;}
     protected String firstRestoreBlockedMessage(){return "Нужен новый профиль без выданных разрешений. Журнал не изменён.";}
@@ -202,7 +216,8 @@ public class WorkingV2FilesActivity extends Activity {
                 String owner=profile();if(owner==null)throw new IOException("No active owner");
                 exact=read(uri);
                 var restore=new WorkingCorrectionRestore(this,db.getWritableDatabase(),this::profile,SystemClock::elapsedRealtime);
-                var review=firstRestoreOnly()?restore.prepareForFirstOwner(exact,firstRestoreOwner(),key,this::activeOwner):restore.prepare(exact,owner,key);
+                var review=firstRestoreOnly()?restore.prepareForFirstOwner(exact,firstRestoreOwner(),key,
+                    ()->alive && token==visibleGeneration && activeOwner()):restore.prepare(exact,owner,key);
                 runOnUiThread(()->{
                     if(!alive || token!=visibleGeneration){review.close();show("Предпросмотр закрыт.",false);return;}
                     if(firstRestoreOnly()&&!activeOwner()){review.close();show(firstRestoreBlockedMessage(),false);return;}

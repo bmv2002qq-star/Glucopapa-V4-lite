@@ -223,6 +223,7 @@ JAVA
       local_manifest="$t/PersonalRecoveryCore.xml"
       sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.personalRecoveryCoreV1" android:value="true"/>' \
         -e '/<\/application>/i\        <provider android:name="org.glukopapa.v4.lite.working.PersonalRecoveryAttemptProvider" android:authorities="org.glukopapa.v4.lite.core.attempts" android:exported="true" android:grantUriPermissions="false"/>' \
+        -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.PersonalRecoveryRestoreActivity" android:exported="false"/>' \
         "$core_manifest" > "$local_manifest"
       core_manifest="$local_manifest"
     fi
@@ -250,12 +251,16 @@ JAVA
       core/working/functional/org/glukopapa/v4/lite/working/WorkMealLinkPickerActivity.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkJournalLinkActivity.java
       "$t/WorkCoreV2DetailsActivity.java")
-    if [[ "$functional_restore_qa" == true ]]; then
+    if [[ "$functional_restore_qa" == true || "$personal_recovery" == true ]]; then
       trial_sources+=(
         core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrection{Archive,Restore}.java
         core/working/correction/org/glukopapa/v4/lite/working/WorkingV2FilesActivity.java
-        core/working/java/org/glukopapa/v4/lite/working/ProtectedOriginalFile.java
-        core/working/functional/org/glukopapa/v4/lite/working/WorkFunctionalBoundRestoreHost.java)
+        core/working/java/org/glukopapa/v4/lite/working/ProtectedOriginalFile.java)
+      if [[ "$personal_recovery" == true ]]; then
+        trial_sources+=(core/working/attempt/org/glukopapa/v4/lite/working/PersonalRecoveryRestoreActivity.java)
+      else
+        trial_sources+=(core/working/functional/org/glukopapa/v4/lite/working/WorkFunctionalBoundRestoreHost.java)
+      fi
     fi
     cat > "$t/WorkCoreV2DetailsActivity.java" <<'JAVA'
 package org.glukopapa.v4.lite.working;
@@ -338,6 +343,10 @@ JAVA
     if [[ "$functional_restore_qa" == true ]]; then
       sed -i -e 's/static final boolean FILES=false;/static final boolean FILES=true;/' \
         -e 's/static void openFiles(android.app.Activity a){}/static void openFiles(android.app.Activity a){if(canStart(a))a.startActivity(new android.content.Intent(a,WorkFunctionalBoundRestoreHost.class));}/' \
+        "$t/WorkLedgerMode.java"
+    elif [[ "$personal_recovery" == true ]]; then
+      sed -i -e 's/static final boolean FILES=false;/static final boolean FILES=true;/' \
+        -e 's/static void openFiles(android.app.Activity a){}/static void openFiles(android.app.Activity a){if(canStart(a))a.startActivity(new android.content.Intent(a,PersonalRecoveryRestoreActivity.class));}/' \
         "$t/WorkLedgerMode.java"
     fi
   else

@@ -60,6 +60,17 @@ def check(apk, comp, expected, tools, *, functional_bound_qa=False, functional_b
                 or "internalAttemptV2" in manifest or "protectedFirstRestoreTest" in manifest
                 or "WorkFunctionalBoundRestoreHost" in manifest):
             raise ValueError("unexpected personal recording manifest")
+        recovery_activity="PersonalRecoveryRestoreActivity"
+        if (recovery_activity in manifest) != (comp=="core"):
+            raise ValueError("unexpected personal recovery Activity scope")
+        if comp=="core":
+            nodes=[part for part in re.split(r"(?m)^ +E: ", manifest)
+                   if part.startswith("activity ") and re.search(
+                       r'(?m)^ +A: http://schemas\.android\.com/apk/res/android:name\(0x[0-9a-f]+\)="'
+                       r'org\.glukopapa\.v4\.lite\.working\.PersonalRecoveryRestoreActivity"', part)]
+            if len(nodes)!=1 or not re.search(
+                    r"(?m)^ +A: http://schemas\.android\.com/apk/res/android:exported\(0x[0-9a-f]+\)=false\s*$", nodes[0]):
+                raise ValueError("personal restore Activity must be explicitly non-exported")
     if functional_bound_restore_qa and not functional_bound_qa:
         raise ValueError("Functional restore proof requires separately marked QA CORE")
     if functional_bound_qa:

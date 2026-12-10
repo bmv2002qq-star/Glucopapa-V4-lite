@@ -1,0 +1,147 @@
+"""Ordinary signed personal first-empty recovery. Disposable Android 16 only; no QA APK modes."""
+import importlib.util
+import pathlib
+import re
+import sys
+
+
+def load(name):
+    spec=importlib.util.spec_from_file_location(name,pathlib.Path(__file__).with_name(name+".py"))
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module
+
+
+link=load("explicit-meal-link-probe")
+files=load("backup-file-probe")
+export=load("functional-export-probe")
+e,u=link.e,link.u
+TITLE="Восстановить из копии"
+READY="Восстановление только в новый пустой профиль."
+INCOMPATIBLE="Для восстановления нужны совместимые модули еды и инъекций. Откройте экран заново после проверки комплекта."
+NAME="Glucopapa-journal.gp4w"
+DEST="/sdcard/Download/"+NAME
+PHRASE="DisposablePersonalRestore2026"
+PREVIEW="Текущих записей: 0. В копии записей: 2, поправок: 0. Копия добавится только в новый пустой профиль."
+
+
+def scroll_home(adb):
+    width,height=map(int,re.findall(r"(\d+)x(\d+)",adb("shell","wm","size"))[-1])
+    adb("shell","input","swipe",str(width//2),str(height*8//10),str(width//2),str(height*4//10),"350")
+
+
+def select_checked_archive():
+    e.tap("core","Выбрать копию V2")
+    item=files.doc_find({NAME},seconds=7,optional=True)
+    if item is None:
+        files.downloads();item=files.doc_find({NAME})
+    files.tap(item)
+    e.expect("core","Предпросмотр копии V2")
+    files.secret("Фраза копии",PHRASE);e.tap("core","Проверить файл")
+    e.expect("core","Восстановление в пустой профиль")
+    e.expect("core",PREVIEW)
+
+
+def close_attempt(role):
+    u.launch(e.ACTS[role])
+    e.tap(role,"Закрыть попытку");e.tap(role,"Закрыть")
+    e.expect(role,"Локальная попытка закрыта.")
+
+
+def main(folder):
+    adb=u.adb
+    roles=("core","m01","m02","m03")
+    if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
+        raise RuntimeError("Requires disposable Android 16")
+    if any(adb("shell","pm","list","packages",e.PKGS[r]) for r in roles):
+        raise RuntimeError("Refusing existing packages")
+    if adb("shell","ls","-d",DEST,check=False)==DEST:
+        raise RuntimeError("Refusing existing archive")
+    installed=[];own_archive=False
+    try:
+        adb("shell","input","keyevent","82")
+        adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
+        for role in roles:
+            if "Success" not in adb("install",str(folder/(role+".apk"))).splitlines():
+                raise AssertionError("Could not install ordinary personal APK: "+role)
+            installed.append(e.PKGS[role])
+        u.launch(u.CORE_ACTIVITY);e.tap("core","Создать локальный профиль")
+        for label in ("Разрешить журнал","Разрешить предложения еды","Разрешить предложения инъекций"):e.tap("core",label)
+        e.write_form("m02","DisposableOriginalMeal","8","Граммы");e.approve()
+        e.tap("core","Подробности записей");e.tap("core",link.detail_button("Еда · "))
+        code=link.exact_meal_code()
+        e.tap("core","Закрыть")
+        adb("shell","am","force-stop",u.CORE);u.launch(u.CORE_ACTIVITY)
+        e.expect("core","Проверить предложение")
+        link.fill_shot(code);e.expect("core","Факт сохранён.")
+        e.receipt("m03");e.journal("Показано записей: 2")
+
+        # Real product export via trusted native SAF, not test fixture injection.
+        u.launch(u.CORE_ACTIVITY);scroll_home(adb)
+        e.tap("core","Зашифрованная копия журнала")
+        e.tap("core","Сохранить зашифрованную копию")
+        for label in ("Фраза копии","Повторите фразу копии"):export.field("core",label,PHRASE)
+        e.tap("core","Подготовить копию")
+        files.downloads()
+        save=files.doc_find({"Save","Сохранить"})
+        if adb("shell","ls","-d",DEST,check=False)==DEST:
+            raise RuntimeError("Refusing unexpected destination")
+        own_archive=True;files.tap(save)
+        e.expect("core","Зашифрованная копия сохранена и проверена.")
+        original_hash=adb("shell","sha256sum",DEST).split()[0]
+
+        # Leave a genuinely issued previous-epoch attempt in the surviving companion.
+        close_attempt("m03")
+        e.write_form("m03","DisposableOldUnconfirmed","3","Быстрый")
+        if "Success" not in adb("shell","pm","clear",u.CORE).splitlines():
+            raise AssertionError("Could not initialise fresh disposable CORE")
+        u.launch(u.CORE_ACTIVITY);e.tap("core","Создать локальный профиль")
+        shot=e.PKGS["m03"]
+        try:
+            if "disabled-user" not in adb("shell","pm","disable-user","--user","0",shot):
+                raise AssertionError("Could not disable the disposable counterpart")
+            scroll_home(adb);e.tap("core",TITLE);e.expect("core",INCOMPATIBLE)
+            e.tap("core","Выбрать копию V2");e.expect("core",INCOMPATIBLE)
+            adb("shell","input","keyevent","KEYCODE_BACK")
+        finally:
+            if "enabled" not in adb("shell","pm","enable","--user","0",shot):
+                raise AssertionError("Could not restore the disposable counterpart")
+        # Re-enter cleanly; the product screen now requires both live signed compatibility responses.
+        adb("shell","am","force-stop",u.CORE);u.launch(u.CORE_ACTIVITY);scroll_home(adb)
+        e.tap("core",TITLE);e.expect("core",READY)
+        select_checked_archive()
+        e.tap("core","Отмена") # A reviewed archive does not write.
+        e.expect("core","Восстановление отменено. Журнал не изменён.")
+        select_checked_archive()
+        files.secret("Фраза копии",PHRASE);e.tap("core","Восстановить V2")
+        e.expect("core","Журнал V2 восстановлен. Поправок: 0. Оригинал зашифрован.")
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        e.expect("core","Разрешить журнал")
+        for label in ("Разрешить журнал","Разрешить предложения еды","Разрешить предложения инъекций"):e.tap("core",label)
+        e.journal("Показано записей: 2")
+        u.launch(u.CORE_ACTIVITY);e.tap("core","Подробности записей")
+        e.tap("core",link.detail_button("Инъекция · быстрый · "))
+        e.expect("core","Код связанной еды: "+code);e.tap("core","Закрыть")
+        adb("shell","am","force-stop",u.CORE);u.launch(u.CORE_ACTIVITY)
+        u.launch(e.ACTS["m03"]);e.tap("m03","Проверить квитанцию")
+        e.expect("m03","Попытка больше не действует. Сверьте журнал. Не повторяйте действие.")
+        e.journal("Показано записей: 2")
+
+        close_attempt("m02")
+        e.write_form("m02","DisposableFreshMeal","6","Граммы");e.approve();e.receipt("m02")
+        close_attempt("m03")
+        e.write_form("m03","DisposableFreshRecord","2","Быстрый");e.approve();e.receipt("m03")
+        e.journal("Показано записей: 4")
+        if adb("shell","sha256sum",DEST).split()[0]!=original_hash:
+            raise AssertionError("Restore modified original archive")
+        print("PASS ordinary personal first-empty restore: both live peers, preview cancellation, explicit confirmation, exact link/source, stale draft denied, new bound receipts",flush=True)
+    except Exception:
+        print(adb("logcat","-d","-b","crash","-t","40",check=False),flush=True)
+        raise
+    finally:
+        adb("shell","rm","-f",u.DUMP,check=False)
+        if own_archive:adb("shell","rm","-f",DEST,check=False)
+        for pkg in reversed(installed):adb("uninstall",pkg,check=False)
+
+
+if __name__=="__main__":
+    main(pathlib.Path(sys.argv[1]))

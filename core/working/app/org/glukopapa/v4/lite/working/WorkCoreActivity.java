@@ -88,7 +88,7 @@ public final class WorkCoreActivity extends Activity {
         }
         button(panel,"Модули V4 Lite",()->startActivity(new Intent(this,WorkModuleStatusActivity.class)));
         if(WorkLedgerMode.functional()){
-            if(WorkLedgerMode.FILES)button(panel,"Проверка восстановления V2",()->{
+            if(WorkLedgerMode.FILES)button(panel,WorkBuildFeatures.PERSONAL_RECOVERY?"Восстановить из копии":"Проверка восстановления V2",()->{
                 if(owner.ready() && hasWindowFocus())WorkLedgerMode.openFiles(this);
             });
             button(panel,"Ручные настройки",()->{
