@@ -526,7 +526,7 @@ public final class WorkJournalDetailsActivity extends Activity {
             }catch(RuntimeException unavailable){}
             var result=found;
             runOnUiThread(()->{
-                if(ticket==generation){reading=false;controls();}
+                if(ticket==generation){reading=false;if(request==null)controls();}
                 if(active!=from || !from.isShowing())return;
                 if(!mealLinkViewCurrent(request,ticket,expectedZone)){from.dismiss();return;}
                 if(!linkedSnapshotCurrent(head,sequence) || result==null
