@@ -279,6 +279,59 @@ public final class CgmProjectionInstrument extends Instrumentation {
             FactCodec.Unit.G,BigDecimal.ONE,new FactCodec.Nutrients(carbs,protein,fat,kcal))),null);
     }
 
+    private void verifyAllUnusableTimeline(android.content.Context context){
+        var scope=new WorkingJournalReader.ReadScope("timeline-unusable",0);
+        var start=Instant.parse("2026-05-01T00:00:00Z");
+        var end=start.plusSeconds(60);
+        var query=new WorkingJournalReader.Query(start,end,2);
+        var source=new WorkingCgmStore.Source("fixture.source","fixture.data","d".repeat(64),10,
+            "fixture-release-10","3".repeat(64));
+        var mg=WorkingCgmStore.Unit.MG_DL;
+        try(var ledger=new CoreFactLedger(context);var store=new WorkingCgmStore(context)){
+            check(ledger.initializeProfile(scope.profile()),"Unusable fixture owner initialized");
+            var writer=new ConfirmedFactWriter(ledger);
+            var m02=new ConfirmedFactWriter.VerifiedScope(scope.profile(),0,ConfirmedFactWriter.Role.M02);
+            var m03=new ConfirmedFactWriter.VerifiedScope(scope.profile(),0,ConfirmedFactWriter.Role.M03);
+            var meal=writer.confirmMeal(m02,"meal",start,start,fixtureMeal(null,BigDecimal.ZERO,null,null));
+            writer.confirmInjection(m03,"shot",start,start,new FactCodec.Injection("fixture-medication",
+                FactCodec.InsulinClass.RAPID,BigDecimal.ONE,meal.factId()));
+            long at=start.plusSeconds(10).toEpochMilli();
+            store.remember(scope.profile(),source,row("conflict-a","108",mg,at));
+            store.remember(scope.profile(),source,row("conflict-b","126",mg,at));
+            store.remember(scope.profile(),source,new WorkingCgmStore.Sample("received-too-late",new BigDecimal("144"),
+                mg,start.plusSeconds(20).toEpochMilli(),end.plusMillis(500).toEpochMilli()));
+            var reader=new WorkingJournalReader(ledger);
+            var timeline=WorkingJournalTimeline.read(reader,scope,query,store,Optional.of(source),end,
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            var cgm=timeline.cgmProjection().orElseThrow();
+            check(timeline.status()==WorkingJournalTimeline.Status.OK
+                && cgm.status()==WorkingCgmProjection.Status.LOCAL_ROWS_UNUSABLE
+                && cgm.qualityCounts().equals(new WorkingCgmProjection.QualityCounts(0,1,1))
+                && cgm.graph().isEmpty() && timeline.rows().size()==2
+                && timeline.rows().stream().noneMatch(r->r.lane()==WorkingJournalTimeline.Lane.LOCAL_CGM),
+                "Only one conflict and one invalid bucket, not numeric CGM");
+            var denied=WorkingJournalTimeline.read(reader,scope,query,store,Optional.empty(),end,
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            check(denied.cgmProjection().orElseThrow().qualityCounts().equals(new WorkingCgmProjection.QualityCounts(0,0,0)),
+                "No diagnostics from an unapproved source");
+            final Throwable[] failure={null};
+            runOnMainSync(()->{
+                try{
+                    var view=new WorkingJournalTimelineView(context);
+                    view.show(timeline,cgm.request());
+                    var quality=(android.widget.TextView)view.getChildAt(2);
+                    var facts=(android.widget.LinearLayout)view.getChildAt(3);
+                    check(quality.getText().toString().contains("конфликт времени 1; непригодные точки 1")
+                        && facts.getChildCount()==2,"Native quality counts and both accounting rows remain");
+                    view.show(denied,denied.cgmProjection().orElseThrow().request());
+                    check(!quality.getText().toString().contains("конфликт времени")
+                        && facts.getChildCount()==2,"Source denial clears counts without dropping facts");
+                }catch(RuntimeException|AssertionError e){failure[0]=e;}
+            });
+            if(failure[0]!=null)throw new AssertionError("All-unusable timeline did not render",failure[0]);
+        }
+    }
+
     private static void verifyTimelineView(android.content.Context context,WorkingJournalTimeline.Result joined,
                                            WorkingCgmProjection.Request request) {
         var preserved=joined.cgmProjection().orElseThrow().graph().orElseThrow();
@@ -410,6 +463,8 @@ public final class CgmProjectionInstrument extends Instrumentation {
             }
             verifyJournalJoin(context);
             verifyPinnedFoodTotals(context);
+            verifyAllUnusableTimeline(context);
+            result.putString("unusable","PASS: all-unusable SQLite CGM; conflict/invalid counts only; no readings; confirmed rows remain");
             result.putString("nutrition","PASS: pinned confirmed food totals; explicit zero, missing, no meals, correction and CGM independence");
             result.putString("pagination","PASS: pinned real SQLite pages, sparse cursor, replay/scope/revision/correction rejection, exact cap");
             verifyTimelineLauncher(context);

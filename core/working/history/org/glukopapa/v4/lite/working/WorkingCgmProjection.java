@@ -22,11 +22,33 @@ final class WorkingCgmProjection {
                 throw new IllegalArgumentException("Invalid CGM history scope");
         }
     }
-    record Result(Status status, Optional<CgmChart.Graph> graph, Request request) {
+    // Counts only: no time, value or last sample is exposed for an unusable window.
+    record QualityCounts(int missing,int conflicting,int unusable) {
+        private static final QualityCounts NONE=new QualityCounts(0,0,0);
+        QualityCounts {
+            if(missing<0 || conflicting<0 || unusable<0)throw new IllegalArgumentException("Negative quality count");
+        }
+        static QualityCounts from(CgmChart.Graph graph){
+            int missing=0,conflicting=0,unusable=0;
+            for(var gap:graph.gaps())switch(gap.reason()){
+                case "MISSING_INTERVAL" -> missing++;
+                case "TIMESTAMP_CONFLICT" -> conflicting++;
+                default -> unusable++;
+            }
+            return new QualityCounts(missing,conflicting,unusable);
+        }
+    }
+    record Result(Status status, Optional<CgmChart.Graph> graph, Request request,QualityCounts qualityCounts) {
+        Result(Status status,Optional<CgmChart.Graph> graph,Request request){
+            this(status,graph,request,graph.map(QualityCounts::from).orElse(QualityCounts.NONE));
+        }
         Result {
             Objects.requireNonNull(status);Objects.requireNonNull(graph);
-            Objects.requireNonNull(request);
-            if((status==Status.LOCAL_ROWS)!=graph.isPresent())
+            Objects.requireNonNull(request);Objects.requireNonNull(qualityCounts);
+            if((status==Status.LOCAL_ROWS)!=graph.isPresent()
+                || (status==Status.LOCAL_ROWS_UNUSABLE
+                    ?qualityCounts.missing()!=0 || (qualityCounts.conflicting()==0 && qualityCounts.unusable()==0)
+                    :!qualityCounts.equals(graph.map(QualityCounts::from).orElse(QualityCounts.NONE))))
                 throw new IllegalArgumentException("Invalid CGM history result");
         }
     }
@@ -61,7 +83,8 @@ final class WorkingCgmProjection {
         }
         var graph=CgmChart.project(profile,source.id(),start,end,now,gap,maxAge,readings);
         // Retain the difference between no local data and a window containing only unusable samples.
-        if(graph.segments().isEmpty())return empty(Status.LOCAL_ROWS_UNUSABLE,request);
+        if(graph.segments().isEmpty())return new Result(Status.LOCAL_ROWS_UNUSABLE,Optional.empty(),request,
+            QualityCounts.from(graph));
         return new Result(Status.LOCAL_ROWS,Optional.of(graph),request);
     }
     private static Result empty(Status status,Request request){return new Result(status,Optional.empty(),request);}

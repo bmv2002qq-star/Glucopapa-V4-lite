@@ -37,16 +37,12 @@ final class WorkingJournalTimelineView extends LinearLayout {
         }
         status.setText("Испытательная шкала: локальный CGM, еда и инъекции. Не для лечения.");
         chart.showHistory(projected.get(),expected);
-        var graph=projected.get().graph();
-        if(graph.isPresent()){
-            int missing=0,conflicting=0,other=0;
-            for(var gap:graph.orElseThrow().gaps())switch(gap.reason()){
-                case "MISSING_INTERVAL" -> missing++;
-                case "TIMESTAMP_CONFLICT" -> conflicting++;
-                default -> other++;
-            }
-            gapSummary.setText("Разрывы CGM: пропуски "+missing+"; конфликт времени "+conflicting
-                +"; непригодные точки "+other+".");
+        var cg=projected.get();
+        if(cg.graph().isPresent() || cg.status()==WorkingCgmProjection.Status.LOCAL_ROWS_UNUSABLE){
+            var counts=cg.qualityCounts();
+            var prefix=cg.graph().isEmpty()?"Все локальные точки CGM непригодны. ":"";
+            gapSummary.setText(prefix+"Разрывы CGM: пропуски "+counts.missing()+"; конфликт времени "
+                +counts.conflicting()+"; непригодные точки "+counts.unusable()+".");
         }else{
             gapSummary.setText(chart.getContentDescription());
         }
