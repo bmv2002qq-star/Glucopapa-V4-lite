@@ -45,6 +45,8 @@ def close_attempt(role):
     u.launch(e.ACTS[role])
     e.tap(role,"Закрыть попытку");e.tap(role,"Закрыть")
     e.expect(role,"Локальная попытка закрыта.")
+    # The next write_form validates the normal fresh screen; preserve companion data.
+    u.adb("shell","am","force-stop",e.PKGS[role])
 
 
 def main(folder):
