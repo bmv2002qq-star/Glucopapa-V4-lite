@@ -55,9 +55,30 @@ elif [[ "$mode" == test ]]; then
   install_flags=()
   if [[ "$runner" == CgmProjectionInstrument ]]; then install_flags=(-t); fi
   adb install "${install_flags[@]}" "$out/ledger-probe.apk"
-  adb shell am instrument -w org.glukopapa.v4.lite.core.ledgerprobe/org.glukopapa.v4.lite.working."$runner" \
-    | tee "$out/android-ledger-evidence.txt"
-  grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$out/android-ledger-evidence.txt"
+  probe=org.glukopapa.v4.lite.core.ledgerprobe
+  target="$probe/org.glukopapa.v4.lite.working.$runner"
+  evidence="$out/android-ledger-evidence.txt"
+  if [[ "$runner" == CgmProjectionInstrument ]]; then
+    adb shell am instrument -w -e launcher_phase seed "$target" | tee "$evidence"
+    grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$evidence"
+    prior_pid=$(tr -d '\r' < "$evidence" | sed -n 's/^INSTRUMENTATION_RESULT: launcher_pid=//p')
+    prior_fingerprint=$(tr -d '\r' < "$evidence" | sed -n 's/^INSTRUMENTATION_RESULT: launcher_fingerprint=//p')
+    [[ "$prior_pid" =~ ^[1-9][0-9]*$ && "$prior_fingerprint" =~ ^[a-f0-9]{64}$ ]]
+    test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+    adb shell am force-stop "$probe"
+    # Exit 1 only means pidof found no matching process. Do not mask adb transport errors.
+    live_pid=$(adb shell "pidof $probe || test \$? -eq 1" | tr -d '\r')
+    test -z "$live_pid"
+    printf '\nVerified force-stop of TEST package, no live PID before cold reopen.\n' | tee -a "$evidence"
+    adb shell am instrument -w -e launcher_phase reopen -e prior_pid "$prior_pid" \
+      -e prior_fingerprint "$prior_fingerprint" "$target" | tee "$out/cold-reopen.txt"
+    cat "$out/cold-reopen.txt" >> "$evidence"
+    grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$out/cold-reopen.txt"
+    grep -q 'INSTRUMENTATION_RESULT: cold_launcher=PASS:' "$out/cold-reopen.txt"
+  else
+    adb shell am instrument -w "$target" | tee "$evidence"
+    grep -q 'INSTRUMENTATION_RESULT: result=PASS' "$evidence"
+  fi
 else
   exit 2
 fi

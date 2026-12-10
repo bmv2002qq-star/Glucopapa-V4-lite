@@ -11,7 +11,10 @@ import org.glukopapa.v4.lite.cgm.CgmIntake;
 import org.glukopapa.v4.lite.contract.FactCodec;
 
 public final class CgmProjectionInstrument extends Instrumentation {
-    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    private Bundle arguments;
+    @Override public void onCreate(Bundle args){
+        super.onCreate(args);arguments=args==null?new Bundle():new Bundle(args);start();
+    }
     private static void check(boolean b,String label){if(!b)throw new AssertionError(label);}
     private static WorkingCgmStore.Sample row(String event,String raw,WorkingCgmStore.Unit unit,long measured){
         return new WorkingCgmStore.Sample(event,new BigDecimal(raw),unit,measured,measured+500);
@@ -481,7 +484,7 @@ public final class CgmProjectionInstrument extends Instrumentation {
         }
     }
 
-    private void verifyTimelineLauncher(android.content.Context context) throws Exception {
+    private java.util.List<CoreFactLedger.Receipt> verifyTimelineLauncher(android.content.Context context,boolean coldReopen) throws Exception {
         var pkg=context.getPackageName();
         var manager=context.getPackageManager();
         var info=manager.getPackageInfo(pkg,android.content.pm.PackageManager.GET_PERMISSIONS);
@@ -494,14 +497,18 @@ public final class CgmProjectionInstrument extends Instrumentation {
             .equals(launch.getComponent().getClassName()),"Android package launcher resolves to the TEST timeline");
         launch.putExtra("test_show_cgm",false).putExtra("external_value","external-probe-text");
         var fixture=TestTimelineUi.fixtureContext(context);
-        // CI starts from a disposable probe. Ensure this route, not an instrument-side seed, creates the facts.
-        check(!fixture.getDatabasePath(CoreFactLedger.DB).exists()&&!fixture.getDatabasePath(WorkingCgmStore.DB).exists(),
-            "Launcher fixture was not seeded by instrumentation");
+        var factsFile=fixture.getDatabasePath(CoreFactLedger.DB);
+        var cgmFile=fixture.getDatabasePath(WorkingCgmStore.DB);
+        // The second process must find both databases before the Activity can run its idempotent writer.
+        check(coldReopen ? factsFile.isFile() && cgmFile.isFile() : !factsFile.exists() && !cgmFile.exists(),
+            "Unexpected fixture DB state before real Activity start");
+        var persisted=coldReopen?launcherReceipts(context):null;
         var screen=startActivitySync(launch);
         java.util.List<CoreFactLedger.Receipt> first;
         try {
             awaitLauncher(screen);
             first=launcherReceipts(context);
+            if(coldReopen)check(first.equals(persisted),"Cold launch retains the receipts already on disk");
             final Throwable[] failure={null};
             runOnMainSync(()->{
                 try{
@@ -531,12 +538,18 @@ public final class CgmProjectionInstrument extends Instrumentation {
             if(failure[0]!=null)throw new AssertionError("Activity entry-point scenario failed",failure[0]);
             check(first.equals(launcherReceipts(context)),"Both UI toggles preserve exact SQLite receipts");
         }finally{runOnMainSync(screen::finish);}
-        waitForIdleSync();
-        var again=startActivitySync(launch);
-        try{
-            awaitLauncher(again);
-            check(first.equals(launcherReceipts(context)),"Activity relaunch reopens the same receipts and creates no duplicates");
-        }finally{runOnMainSync(again::finish);}
+        return first;
+    }
+
+    private static String launcherFingerprint(java.util.List<CoreFactLedger.Receipt> receipts) throws Exception {
+        var material=new StringBuilder();
+        for(var receipt:receipts)material.append(receipt.factId()).append(':').append(receipt.revision())
+            .append(':').append(receipt.digest()).append('\n');
+        var hash=java.security.MessageDigest.getInstance("SHA-256").digest(
+            material.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var text=new StringBuilder(64);
+        for(byte b:hash){text.append(Character.forDigit((b>>4)&15,16));text.append(Character.forDigit(b&15,16));}
+        return text.toString();
     }
 
     @Override public void onStart(){
@@ -545,6 +558,23 @@ public final class CgmProjectionInstrument extends Instrumentation {
             check("org.glukopapa.v4.lite.core.ledgerprobe".equals(context.getPackageName())
                 && android.os.Build.VERSION.SDK_INT==36 && "ranchu".equals(android.os.Build.HARDWARE),
                 "Disposable API 36 only");
+            String phase=arguments.getString("launcher_phase","seed");
+            check(phase.equals("seed") || phase.equals("reopen"),"Unexpected launcher phase");
+            int runningPid=android.os.Process.myPid();
+            if(phase.equals("reopen")){
+                String priorPid=arguments.getString("prior_pid","");
+                String priorFingerprint=arguments.getString("prior_fingerprint","");
+                check(priorPid.matches("[1-9][0-9]*") && !priorPid.equals(Integer.toString(runningPid))
+                    && priorFingerprint.matches("[0-9a-f]{64}"),"Cold reopen expects a different PID and seed fingerprint");
+                String fingerprint=launcherFingerprint(verifyTimelineLauncher(context,true));
+                check(priorFingerprint.equals(fingerprint),"Cold process preserved the exact original receipt pair");
+                result.putString("launcher_pid",Integer.toString(runningPid));
+                result.putString("launcher_fingerprint",fingerprint);
+                result.putString("cold_launcher","PASS: different process; both dedicated SQLite files existed before launch; exact linked receipts and confirmed totals persisted without duplicates");
+                result.putString("result","PASS");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             var exact=new WorkingCgmStore.Source("fixture.source","fixture.data","a".repeat(64),10,"fixture-release-10","1".repeat(64));
             var wrong=new WorkingCgmStore.Source("fixture.source","fixture.data","b".repeat(64),10,"fixture-release-10","1".repeat(64));
             var mg=WorkingCgmStore.Unit.MG_DL;var mmol=WorkingCgmStore.Unit.MMOL_L;
@@ -597,8 +627,10 @@ public final class CgmProjectionInstrument extends Instrumentation {
             result.putString("unusable","PASS: all-unusable SQLite CGM; conflict/invalid counts only; no readings; confirmed rows remain");
             result.putString("nutrition","PASS: pinned confirmed food totals; explicit zero, missing, no meals, correction and CGM independence");
             result.putString("pagination","PASS: pinned real SQLite pages, sparse cursor, replay/scope/revision/correction rejection, exact cap");
-            verifyTimelineLauncher(context);
-            result.putString("launcher","PASS: no permissions; TEST launcher seeds its own SQLite; repeat/relaunch retains two exact linked receipts; CGM toggle preserves totals");
+            var receipts=verifyTimelineLauncher(context,false);
+            result.putString("launcher_pid",Integer.toString(runningPid));
+            result.putString("launcher_fingerprint",launcherFingerprint(receipts));
+            result.putString("launcher","PASS: no permissions; TEST launcher seeded its own SQLite; both toggles retained the exact linked receipts and confirmed totals");
             result.putString("result","PASS");
             result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval; same owner/window joins synthetic CGM with receipt-backed meal and linked injection without mutating CORE; native timeline renders gap reasons and no bridge");
             finish(Activity.RESULT_OK,result);
