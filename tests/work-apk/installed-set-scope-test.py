@@ -52,3 +52,17 @@ exercise("path changed","Package changed during verification: m03")
 exercise("size changed","Package changed during verification: m02")
 exercise("byte mismatch","Installed bytes differ: m02")
 print("PASS six device transport cases: identical bytes, stable Android user, paths and sizes")
+
+
+import json
+rows=[dict(entries[role],role=role,packageName=package,file=role+".apk",versionCode=2,
+           versionName="0.1.2",certificateSha256=f"{i:064x}")
+      for i,(role,package) in enumerate(gate.ROLES.items(),1)]
+fixture={"schema":"glucopapa-v4-lite-apk-inventory-v1","scope":"technical-identity-only",
+         "purpose":"owner-approved-pins","declaredSourceCommit":"a"*40,"apk":rows}
+gate.parse_inventory(json.dumps(fixture),False)
+fixture["scope"]="personal-recovery-package-identity"
+try:gate.parse_inventory(json.dumps(fixture),False)
+except ValueError as e:assert "separately verified inventory" in str(e)
+else:raise AssertionError("Ordinary installed-set checker accepted personal recovery inventory")
+print("PASS ordinary installed-set verification rejects the opt-in personal recovery inventory")

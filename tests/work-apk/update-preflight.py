@@ -63,6 +63,16 @@ class UpdatePreflight(unittest.TestCase):
         self.after["purpose"]="qa-local"
         with self.assertRaisesRegex(ValueError,"QA inventory"):p.plan(self.before,self.after)
 
+    def test_personal_recovery_does_not_authorize_ordinary_update(self):
+        for inventory in (self.before,self.after):
+            previous=inventory["scope"]
+            inventory["scope"]="personal-recovery-package-identity"
+            with patch.object(p.installed_check,"verify_device") as verify:
+                with self.assertRaisesRegex(ValueError,"Only ordinary APK sets"):
+                    p.run(self.before,self.after,"unused-fixture-device")
+                verify.assert_not_called()
+            inventory["scope"]=previous
+
     def test_optional_phone_uses_verified_baseline_only(self):
         self.role().update(versionCode=2,sha256="e"*64)
         with patch.object(p.installed_check,"verify_device") as verify:

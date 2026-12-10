@@ -18,7 +18,7 @@ spec=importlib.util.spec_from_file_location("verify_set",ROOT/"tools/verify-work
 verify=importlib.util.module_from_spec(spec);spec.loader.exec_module(verify)
 source=importlib.util.spec_from_file_location("xdrip_identity",ROOT/"tools/check-installed-xdrip.py")
 xdrip=importlib.util.module_from_spec(source);source.loader.exec_module(xdrip)
-FLAGS=("WORK_INSTALL_UI_PROBE","WORK_RESTORE_UI_PROBE","WORK_UPDATE_UI_PROBE","WORK_LEDGER_V2_TRIAL","WORK_LEDGER_V2_FUNCTIONAL","WORK_ENTRY_BOUND_TRIAL","WORK_V1_BOUND_PROBE","WORK_FUNCTIONAL_BOUND_QA","WORK_FUNCTIONAL_BOUND_RESTORE_QA","WORK_FUNCTIONAL_FIRST_RESTORE_QA")
+FLAGS=("WORK_INSTALL_UI_PROBE","WORK_RESTORE_UI_PROBE","WORK_UPDATE_UI_PROBE","WORK_LEDGER_V2_TRIAL","WORK_LEDGER_V2_FUNCTIONAL","WORK_ENTRY_BOUND_TRIAL","WORK_V1_BOUND_PROBE","WORK_FUNCTIONAL_BOUND_QA","WORK_FUNCTIONAL_BOUND_RESTORE_QA","WORK_FUNCTIONAL_FIRST_RESTORE_QA","WORK_PERSONAL_RECOVERY_CORE","WORK_PERSONAL_RECOVERY_ENTRY")
 
 
 def outside(path,root,exist=True):
@@ -80,13 +80,22 @@ def owner_keys(expected,env,java):
     return store
 
 
-def run_builder(args,base_env,bindings,*,functional_core=False,protected_role=None):
+def run_builder(args,base_env,bindings,*,functional_core=False,protected_role=None,personal_role=None):
     env=base_env.copy();env.update(bindings)
     for f in FLAGS:env.pop(f,None)
     if functional_core:
         if len(args)!=3 or args[0]!="tools/build-work-pair.sh" or args[2]!="core":
             raise ValueError("Functional profile is restricted to the exact CORE builder")
         env["WORK_LEDGER_V2_FUNCTIONAL"]="true"
+    if personal_role is not None:
+        if protected_role is not None:
+            raise ValueError("Personal recovery cannot combine with protected QA")
+        if personal_role=="core" and functional_core and len(args)==3 and args[0]=="tools/build-work-pair.sh" and args[2]=="core":
+            env["WORK_PERSONAL_RECOVERY_CORE"]="true"
+        elif personal_role in ("m02","m03") and not functional_core and len(args)==3 and args[:2]==["tools/build-work-entry.sh",personal_role]:
+            env["WORK_PERSONAL_RECOVERY_ENTRY"]="true"
+        else:
+            raise ValueError("Unexpected personal recovery build route")
     if protected_role=="core":
         if not functional_core or len(args)!=3 or args[0]!="tools/build-work-pair.sh" or args[2]!="core":
             raise ValueError("Protected recovery fixture is restricted to the exact CORE builder")
@@ -149,8 +158,9 @@ def xdrip_bindings(path,tools,verify_apk=None):
             "WORK_XDRIP_VERSION_NAME":name,"WORK_XDRIP_APK_SHA256":sha}
 
 
-def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=None,*,functional_v2_fresh_install=False,protected_recovery_test=False):
-    functional_v2_fresh_install=functional_v2_fresh_install or protected_recovery_test
+def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=None,*,functional_v2_fresh_install=False,protected_recovery_test=False,personal_recovery=False):
+    if personal_recovery and protected_recovery_test:raise ValueError("Personal recovery cannot combine with protected QA")
+    functional_v2_fresh_install=functional_v2_fresh_install or protected_recovery_test or personal_recovery
     no_trial(os.environ)
     expected=verify.config(outside(config_path,ROOT))
     head=git("rev-parse","HEAD")
@@ -180,7 +190,8 @@ def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=N
             m01_env={k:v for k,v in pair.items() if k.startswith("WORK_M01_")}
             m01_env["WORK_PEER_SIGNER_SHA256"]=keys["core"][4]
             run_builder(["tools/build-work-pair.sh",core_dir,"core"],base,core_env,functional_core=True,
-                        protected_role="core" if protected_recovery_test else None)
+                        protected_role="core" if protected_recovery_test else None,
+                        personal_role="core" if personal_recovery else None)
             run_builder(["tools/build-work-pair.sh",m01_dir,"m01"],base,m01_env)
             folder.mkdir()
             (core_dir/"core.apk").rename(folder/"core.apk")
@@ -192,10 +203,11 @@ def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=N
             for setting,value in zip(("KEYSTORE","ALIAS","PASS","VERSION_CODE"),keys[role]):
                 values["WORK_ENTRY_"+setting]=value
             run_builder(["tools/build-work-entry.sh",role,folder],base,values,
-                        protected_role=role if protected_recovery_test else None)
+                        protected_role=role if protected_recovery_test else None,
+                        personal_role=role if personal_recovery else None)
         tools=sdk/"build-tools/34.0.0"
         manifest=verify.inspect(folder,expected,tools,functional_v2_fresh_install=functional_v2_fresh_install,
-                                protected_recovery_test=protected_recovery_test)
+                                protected_recovery_test=protected_recovery_test,personal_recovery=personal_recovery)
         if git("rev-parse","HEAD")!=head:raise ValueError("Source changed while building")
         clean()
         import json
@@ -206,6 +218,8 @@ def build(config_path,out,credentials_dir=None,alias="glucopapa",trusted_xdrip=N
     print("PASS local technical build and verified owner identities; no publication performed")
     if protected_recovery_test:
         print("Protected recovery: testOnly Android 16 emulator set; not a release or an in-place update.")
+    elif personal_recovery:
+        print("Personal recovery: exact private fresh-install package only; runtime recovery and upgrade acceptance are separate.")
     elif functional_v2_fresh_install:
         print("Functional V2: clean Android 16 installation only; not an update or data migration.")
 
@@ -222,9 +236,10 @@ def main():
         help="Build the clean Android 16 functional V2 profile only for a fresh installation")
     profile.add_argument("--protected-recovery-test",action="store_true",
         help="Assemble and verify all protected first-restore APKs for an Android 16 emulator; not a release")
+    profile.add_argument("--personal-recovery",action="store_true",help="Build the opt-in ordinary private first-empty recovery set")
     args=p.parse_args()
     try:build(args.expected,args.out,args.keys_dir,args.alias,args.trusted_xdrip_apk,
-        functional_v2_fresh_install=args.functional_v2_fresh_install,protected_recovery_test=args.protected_recovery_test)
+        functional_v2_fresh_install=args.functional_v2_fresh_install,protected_recovery_test=args.protected_recovery_test,personal_recovery=args.personal_recovery)
     except (EOFError,getpass.GetPassWarning,KeyboardInterrupt):
         print("REJECTED: Local password entry cancelled or unavailable",file=sys.stderr);return 1
     except (ValueError,OSError,KeyError,subprocess.SubprocessError,zipfile.BadZipFile) as e:

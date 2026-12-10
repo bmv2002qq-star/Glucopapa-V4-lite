@@ -79,3 +79,124 @@ for mutation in ("missing","duplicate","exported","extra-attr","routing"):
     elif mutation=="routing": candidate[i][2].append(("intent-filter",{},[]))
     reject(lambda:work.verify_functional_manifest([],candidate,"core"))
 print("PASS functional module inspection is present, private, and has no extra route")
+
+# Personal CORE/M02/M03 surfaces must be present together; M01 remains ordinary.
+def base_entry(role):
+    return [("activity",{"name":work.WORK_ACTIVITY[role],"exported":"true"},[])] + [
+        ("meta-data",{"name":work.WORK_ROOT+"work."+k,"value":v},[])
+        for k,v in (("module",role),("apiMin","1"),("apiMax","1"))] + (
+        [("activity",{"name":work.WORK_ROOT+"working.MealPlanActivity","exported":"false"},[])] if role=="m02" else [])
+
+def provider(name,authority):
+    return ("provider",{"name":name,"authorities":authority,"exported":"true","grantUriPermissions":"false"},[])
+
+queries=[("queries",{},[("provider",{"authorities":work.WORK_ROOT+"core."+p},[])
+                         for p in ("offer","receipts","attempts")])]
+for role in work.ROLES:
+    plain=deepcopy(core) if role=="core" else base_entry(role)
+    personal=deepcopy(plain)
+    root=queries if role in ("m02","m03") else []
+    if role in work.PERSONAL_ROLES:
+        marker=work.PERSONAL_CORE_MARKER if role=="core" else work.PERSONAL_ENTRY_MARKER
+        personal+= [("meta-data",{"name":marker,"value":"true"},[]),provider(*work.personal_provider(role))]
+        if role=="core":
+            personal.append(("activity",{"name":work.PERSONAL_ACTIVITY,"exported":"false"},[]))
+    work.verify_functional_manifest(root,personal,role,personal_recovery=True)
+    if role not in work.PERSONAL_ROLES:
+        reject(lambda:work.verify_functional_manifest(root,personal+[provider(*work.personal_provider("m02"))],role,personal_recovery=True))
+        continue
+    reject(lambda:work.verify_functional_manifest(root,plain,role,personal_recovery=True))
+    reject(lambda:work.verify_functional_manifest(root,personal,role))
+    qa_marker=work.RECOVERY_MARKER if role=="core" else work.ATTEMPT_MARKER
+    fakeqa=deepcopy(personal)
+    next(attrs for tag,attrs,_ in fakeqa if tag=="meta-data" and attrs.get("name")==marker)["name"]=qa_marker
+    reject(lambda:work.verify_functional_manifest(root,fakeqa,role,personal_recovery=True))
+    for field,value in (("authorities",work.WORK_ROOT+"m01.recovery"),("grantUriPermissions","true"),
+                        ("name",work.ATTEMPT_PROVIDER),("exported","false")):
+        mutated=deepcopy(personal)
+        next(attrs for tag,attrs,_ in mutated if attrs.get("name")==work.personal_provider(role)[0])[field]=value
+        reject(lambda:work.verify_functional_manifest(root,mutated,role,personal_recovery=True))
+    if role=="core":
+        mutated=deepcopy(personal)
+        next(attrs for tag,attrs,_ in mutated if attrs.get("name")==work.PERSONAL_ACTIVITY)["exported"]="true"
+        reject(lambda:work.verify_functional_manifest(root,mutated,role,personal_recovery=True))
+    else:
+        reject(lambda:work.verify_functional_manifest([],personal,role,personal_recovery=True))
+print("PASS exact personal recovery role manifests reject ordinary/QA/mixed surfaces and an exported restore UI")
+
+# Exercise the set-level verifier with synthetic aapt2/SDK outputs, not real APK signatures.
+# Each replacement retains its expected role, signer, and version in the mocked SDK.
+import hashlib
+import tempfile
+import zipfile
+from unittest.mock import patch
+
+def xmltree(node,indent=1):
+    tag,attrs,children=node
+    pad=" "*indent
+    return "\n".join([f"{pad}E: {tag} (line=1)"]+
+        [f'{pad} A: http://schemas.android.com/apk/res/android:{k}(0x1)="{v}"' for k,v in attrs.items()]+
+        [xmltree(child,indent+2) for child in children])
+
+def whole_manifest(role,mode):
+    app=deepcopy(core) if role=="core" else base_entry(role)
+    if role=="core":
+        for tag,attrs,children in app:
+            if tag=="provider":
+                attrs.update(authorities=work.WORK_PROVIDERS[attrs["name"]],grantUriPermissions="false")
+    for tag,attrs,children in app:
+        if attrs.get("name")==work.WORK_ACTIVITY[role]:
+            children.append(("intent-filter",{},[
+                ("action",{"name":"android.intent.action.MAIN"},[]),
+                ("category",{"name":"android.intent.category.LAUNCHER"},[])]))
+    added_queries=[]
+    if role in work.PERSONAL_ROLES and mode!="plain":
+        if mode=="personal":
+            marker=work.PERSONAL_CORE_MARKER if role=="core" else work.PERSONAL_ENTRY_MARKER
+            app.append(provider(*work.personal_provider(role)))
+            if role=="core":app.append(("activity",{"name":work.PERSONAL_ACTIVITY,"exported":"false"},[]))
+        else:
+            marker=work.RECOVERY_MARKER if role=="core" else work.ATTEMPT_MARKER
+            if role=="core":
+                app.append(provider(work.ATTEMPT_PROVIDER,work.ATTEMPT_AUTHORITY))
+                app.append(("activity",{"name":work.RECOVERY_ACTIVITY,"exported":"false"},[]))
+        app.append(("meta-data",{"name":marker,"value":"true"},[]))
+        if role!="core":added_queries=queries
+    return xmltree(("manifest",{},[("application",{},app),*added_queries]))
+
+expected={"purpose":"owner-approved-pins","declaredSourceCommit":"1"*40,
+          "components":{r:{"versionCode":2,"certificateSha256":f"{i:064x}"}
+                        for i,r in enumerate(work.ROLES,1)}}
+def run_set(modes,missing=None):
+    seen={}
+    def mock_sig(apk,role,signer,tools,**flags):
+        assert signer==expected["components"][role]["certificateSha256"]
+        seen[role]=flags
+        return hashlib.sha256(apk.read_bytes()).hexdigest()
+    def mock_manifest(*args):
+        role=args[-1].stem
+        if "badging" in args:return f"package: name='{work.gate.PACKAGE[role]}' versionCode='2' versionName='0.1.2'"
+        assert "xmltree" in args
+        return whole_manifest(role,modes.get(role,"personal"))
+    with tempfile.TemporaryDirectory() as tmp:
+        folder=pathlib.Path(tmp)
+        for role in work.ROLES:
+            classes=set(work.REQUIRED_FUNCTIONAL_CORE_DEX) if role=="core" else set()
+            required=work.PERSONAL_CORE_CLASSES if role=="core" else work.PERSONAL_ENTRY_CLASSES if role in ("m02","m03") else ()
+            classes.update(b"/"+c.encode()+b";" for c in required if c!=missing)
+            peers=[r for r in work.ROLES if (r!="core" if role=="core" else r=="core")]
+            pins=[expected["components"][r]["certificateSha256"].encode() for r in peers]
+            with zipfile.ZipFile(folder/(role+".apk"),"w") as z:
+                z.writestr("classes.dex",b"\n".join(sorted(classes)+pins))
+        with patch.object(work.gate,"check",side_effect=mock_sig),patch.object(work.gate,"cmd",side_effect=mock_manifest):
+            value=work.inspect(folder,expected,pathlib.Path("/fixture-sdk"),personal_recovery=True)
+    assert all(flags["personal_recovery"]==(role in work.PERSONAL_ROLES) for role,flags in seen.items())
+    assert value["scope"]=="personal-recovery-package-identity"
+
+run_set({})
+for role in work.PERSONAL_ROLES:
+    for mode in ("plain","qa"):
+        reject(lambda:run_set({role:mode}))
+for name in ("PersonalRecoveryRestoreActivity","PersonalRecoveryEntryProvider","PersonalRecoveryPeerContract"):
+    reject(lambda:run_set({},missing=name))
+print("PASS exact four-package identity fixture rejects same-pin ordinary/QA replacements and missing required DEX routes")

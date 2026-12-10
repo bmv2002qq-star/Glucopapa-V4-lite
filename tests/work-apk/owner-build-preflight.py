@@ -46,6 +46,18 @@ def main():
     b.no_trial({})
     for name in b.FLAGS:
         rejects(lambda:b.no_trial({name:"true"}),"Trial build flags")
+    with patch.object(b.subprocess,"run") as invoke:
+        invoke.return_value.returncode=0
+        b.run_builder(["tools/build-work-pair.sh","local","core"],{}, {},functional_core=True,personal_role="core")
+        assert {x for x in invoke.call_args.kwargs["env"] if x.startswith("WORK_")}=={
+            "WORK_LEDGER_V2_FUNCTIONAL","WORK_PERSONAL_RECOVERY_CORE"}
+        for role in ("m02","m03"):
+            b.run_builder(["tools/build-work-entry.sh",role,"local"],{}, {},personal_role=role)
+            assert {x for x in invoke.call_args.kwargs["env"] if x.startswith("WORK_")}=={"WORK_PERSONAL_RECOVERY_ENTRY"}
+        rejects(lambda:b.run_builder(["tools/build-work-entry.sh","m01","local"],{},{},personal_role="m01"),
+                "Unexpected personal recovery build route")
+        rejects(lambda:b.run_builder(["tools/build-work-entry.sh","m02","local"],{},{},personal_role="m02",protected_role="m02"),
+                "cannot combine")
     token="a"*40;approved={"purpose":"owner-approved-pins","declaredSourceCommit":token}
     b.mode_and_commit(approved,token)
     rejects(lambda:b.mode_and_commit(dict(approved,purpose="qa-local"),token),"QA pins")
