@@ -138,7 +138,63 @@ def signed_route(code):
     print("PASS signed M01 unlinked injection offers no inferred meal route",flush=True)
 
 
-def main(folder,from_m01=False):
+def resumed_core_component(adb):
+    focused=adb("shell","dumpsys","activity","activities")
+    matches=[line for line in focused.splitlines() if re.search(r"\b(?:topResumedActivity|mResumedActivity)\b",line)]
+    return next((line for line in matches if u.CORE+"/" in line),"")
+
+
+def wait_revoked_link_exit(adb,meal_code):
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        adb("shell","rm","-f",u.DUMP,check=False)
+        adb("shell","uiautomator","dump",u.DUMP,check=False)
+        try:
+            root=ElementTree.fromstring(adb("shell","cat",u.DUMP,check=False))
+        except ElementTree.ParseError:
+            continue
+        labels={n.get(k,"") for n in root.iter("node") if n.get("package")==u.CORE for k in ("text","content-desc")}
+        core=resumed_core_component(adb)
+        if {"Код записи еды: "+meal_code,"Продукт: FixtureLinkedMeal","Продукт: FixtureNewerMeal",
+            "Назад к инъекции","Уточнённое записанное количество","Сохранить поправку"} & labels or "Correction" in core:
+            raise AssertionError("Revoked signed route rendered a meal or handed off to an editor")
+        if "WorkJournalDetailsActivity" not in core and "Подтверждённая запись" not in labels:
+            return
+    raise AssertionError("Revoked exact injection card did not close")
+
+
+def signed_revocation_route(code):
+    adb=u.adb
+    e.tap("m01","Только инъекции");e.expect("m01","Подходит записей: 1")
+    original=signed_injection_buttons()
+    if len(original)!=1:raise AssertionError("Missing exact injection anchor")
+    e.tap("m01",original[0]);e.expect("core","Код связанной еды: "+code)
+    if "WorkJournalDetailsActivity" not in resumed_core_component(adb):
+        raise AssertionError("Expected signed exact CORE card before revocation")
+    pid=adb("shell","pidof",u.CORE)
+    if not pid.isdecimal():raise AssertionError("Expected one live disposable CORE process")
+    try:
+        if "disabled-user" not in adb("shell","pm","disable-user","--user","0",u.M01):
+            raise AssertionError("Unable to disable the disposable M01 companion")
+        # This must still be the original foreground card, not a process restart or
+        # an automatic dismissal. The human's next tap exercises the real grant check.
+        e.expect("core","Код связанной еды: "+code)
+        if "WorkJournalDetailsActivity" not in resumed_core_component(adb):
+            raise AssertionError("Exact card left foreground before the revoked tap")
+        e.tap("core","Открыть связанную запись еды")
+        wait_revoked_link_exit(adb,code)
+        if adb("shell","pidof",u.CORE)!=pid:raise AssertionError("CORE process changed instead of denying the revoked route")
+    finally:
+        if "enabled" not in adb("shell","pm","enable","--user","0",u.M01):
+            raise AssertionError("Unable to re-enable the disposable M01 companion")
+    u.launch(e.ACTS["m01"])
+    if u.node(u.M01,"Все записи").get("enabled")=="true":e.tap("m01","Все записи")
+    e.expect("m01","Показано записей: 3")
+    e.receipt("m03")
+    print("PASS signed M01 disabled after open; unchanged CORE rejected related meal and editor, kept exact receipt and three facts",flush=True)
+
+
+def main(folder,from_m01=False,revocation=False):
     adb=u.adb
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
         raise RuntimeError("Disposable Android 16 required")
@@ -174,7 +230,7 @@ def main(folder,from_m01=False):
         fill_shot(code);e.expect("core","Факт сохранён.")
         e.receipt("m03");e.journal("Показано записей: 3")
         if from_m01:
-            signed_route(code)
+            (signed_revocation_route if revocation else signed_route)(code)
             return
         adb("shell","am","force-stop",u.CORE);u.launch(u.CORE_ACTIVITY);e.tap("core","Подробности записей")
         e.tap("core",detail_button("Инъекция · быстрый · "))
@@ -193,5 +249,5 @@ def main(folder,from_m01=False):
 
 
 if __name__=="__main__":
-    if sys.argv[2:] not in ([],["--from-m01"]):raise SystemExit("Unexpected linked meal probe mode")
-    main(pathlib.Path(sys.argv[1]),len(sys.argv)==3)
+    if sys.argv[2:] not in ([],["--from-m01"],["--from-m01-revocation"]):raise SystemExit("Unexpected linked meal probe mode")
+    main(pathlib.Path(sys.argv[1]),len(sys.argv)==3,sys.argv[2:]==["--from-m01-revocation"])

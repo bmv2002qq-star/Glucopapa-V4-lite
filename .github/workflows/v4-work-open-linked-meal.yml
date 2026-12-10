@@ -40,14 +40,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 16 signed M01 exact linked meal and return
+      - name: Android 16 signed M01 linked-meal pre-render revocation
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/open-linked-meal-probe.py artifacts --from-m01 2>&1 | tee artifacts/open-linked-meal.txt'
+          script: bash -o pipefail -c 'python3 tests/work-apk/open-linked-meal-probe.py artifacts --from-m01-revocation 2>&1 | tee artifacts/open-linked-meal.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
