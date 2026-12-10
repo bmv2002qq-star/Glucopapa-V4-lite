@@ -21,7 +21,9 @@ def main(out):
     installed=[]
     try:
         adb("shell","input","keyevent","82")
-        adb("shell","settings","put","secure","show_ime_with_hard_keyboard","1")
+        # Match the signed M01 linked-meal and normal entry probes.
+        # Hardware input keeps the soft keyboard from covering the quantity field.
+        adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
         for role in ("core","m01","m02","m03"):
             apk=out/("functional/core.apk" if role=="core" else role+".apk")
             if "Success" not in adb("install",str(apk)).splitlines():raise AssertionError("Install failed")
