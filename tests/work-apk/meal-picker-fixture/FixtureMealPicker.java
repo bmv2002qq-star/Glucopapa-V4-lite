@@ -11,16 +11,19 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** Same-signer, separately installed test instrumentation; no classes bundled in CORE. */
 public final class FixtureMealPicker extends Instrumentation {
-    private boolean returnJournal,revokeJournal,appendJournal,checkCapabilityState,pairRehearsal;
+    private boolean returnJournal,revokeJournal,appendJournal,checkCapabilityState,pairRehearsal,checkOldSession;
+    private String oldSession,oldPid;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         String mode=args==null?"":args.getString("fixture","");
         checkCapabilityState="GP4CAPBASELINE".equals(mode);
         pairRehearsal="GP4CAPPAIR".equals(mode);
+        checkOldSession="GP4CAPOLD".equals(mode);
+        if(checkOldSession){oldSession=args.getString("old_session");oldPid=args.getString("old_pid");}
         returnJournal="GP4JOURNALRETURN".equals(mode);
         revokeJournal="GP4JOURNALREVOKE".equals(mode);
         appendJournal="GP4JOURNALAPPEND".equals(mode);
-        if (!pairRehearsal && !checkCapabilityState && !returnJournal && !revokeJournal && !appendJournal && !"GP4MEALPICKER".equals(mode)) {
+        if (!checkOldSession && !pairRehearsal && !checkCapabilityState && !returnJournal && !revokeJournal && !appendJournal && !"GP4MEALPICKER".equals(mode)) {
             finish(Activity.RESULT_CANCELED, new Bundle());
             return;
         }
@@ -39,6 +42,7 @@ public final class FixtureMealPicker extends Instrumentation {
             String token=began==null?null:began.getString("session");
             if(token==null||!token.matches("[a-f0-9]{32}"))throw new IllegalStateException("No local rehearsal");
             phase("TOKEN:"+token);
+            phase("PID:"+android.os.Process.myPid());
             var query=new Bundle();query.putString("session",token);
             String previous="";
             long limit=android.os.SystemClock.elapsedRealtime()+88_000;
@@ -49,6 +53,7 @@ public final class FixtureMealPicker extends Instrumentation {
                 String step=code.equals("WAITING")?code+"_"+state.getInt("peers",-1):code;
                 if(!step.equals(previous)){phase(step);previous=step;}
                 if("INVALID_SESSION".equals(step)){
+                    phase("INVALID_PID:"+android.os.Process.myPid());
                     var result=new Bundle();result.putString("capability_pair","PASS");
                     finish(Activity.RESULT_OK,result);return;
                 }
@@ -59,10 +64,27 @@ public final class FixtureMealPicker extends Instrumentation {
         }catch(android.os.RemoteException stopped){throw new IllegalStateException("TEST provider died",stopped);}
     }
 
+    private void checkOldPair(android.content.Context core){
+        String pid=Integer.toString(android.os.Process.myPid());
+        if(oldSession==null||!oldSession.matches("[a-f0-9]{32}")
+            ||oldPid==null||!oldPid.matches("[1-9][0-9]*")||pid.equals(oldPid))
+            throw new IllegalStateException("Expected cold CORE with valid fixture inputs");
+        try(var ipc=core.getContentResolver().acquireUnstableContentProviderClient(
+                android.net.Uri.parse("content://org.glukopapa.v4.lite.core.attempts"))){
+            if(ipc==null)throw new IllegalStateException("TEST provider not found");
+            var query=new Bundle();query.putString("session",oldSession);
+            var result=ipc.call("pair.status.v2",null,query);
+            if(result==null||!"INVALID_SESSION".equals(result.getString("code")))
+                throw new IllegalStateException("Old rehearsal survived process loss");
+            var out=new Bundle();out.putString("cold_old_session","PASS");out.putString("cold_core_pid",pid);
+            finish(Activity.RESULT_OK,out);
+        }catch(android.os.RemoteException stopped){throw new IllegalStateException("Cold provider unavailable",stopped);}
+    }
+
     @Override public void onStart() {
         var core = getTargetContext();
         try {
-            if(checkCapabilityState||pairRehearsal){
+            if(checkCapabilityState||pairRehearsal||checkOldSession){
                 if(Build.VERSION.SDK_INT!=36 || !"ranchu".equals(Build.HARDWARE)
                     || !"org.glukopapa.v4.lite.core".equals(core.getPackageName())
                     || (core.getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_TEST_ONLY)==0)
@@ -83,6 +105,7 @@ public final class FixtureMealPicker extends Instrumentation {
                         throw new IllegalStateException("Expected one unchanged fresh V2 TEST profile and no facts");
                 }
                 if(pairRehearsal){rehearsePair(core);return;}
+                if(checkOldSession){checkOldPair(core);return;}
                 var result=new Bundle();result.putString("capability_state","PASS");
                 finish(Activity.RESULT_OK,result);return;
             }
@@ -139,7 +162,12 @@ public final class FixtureMealPicker extends Instrumentation {
                 finish(Activity.RESULT_OK, result);
             }
         } catch (RuntimeException unavailable) {
-            finish(Activity.RESULT_CANCELED, new Bundle());
+            var result=new Bundle();
+            if(pairRehearsal||checkOldSession){
+                result.putString("rehearsal_error",unavailable.getClass().getSimpleName());
+                result.putString("rehearsal_pid",Integer.toString(android.os.Process.myPid()));
+            }
+            finish(Activity.RESULT_CANCELED,result);
         }
     }
 

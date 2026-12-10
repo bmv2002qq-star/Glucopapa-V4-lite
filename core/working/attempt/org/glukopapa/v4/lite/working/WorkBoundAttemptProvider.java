@@ -174,7 +174,11 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
             var peer=snapshotCapabilityPeer(pm,app.uid);
             return peer!=null && peer.identity().packageName().equals(name)
                 && WorkFactStageProvider.pinned(role).equals(peer.identity().signerSha256())?peer:null;
-        }catch(android.content.pm.PackageManager.NameNotFoundException|SecurityException denied){return null;}
+        }catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException unavailable){
+            // Package replacement can make PackageManager observations transiently unavailable.
+            // An unobservable installation is not the frozen peer and invalidates the rehearsal.
+            return null;
+        }
     }
     /** Identity only: never reads the owner registry, advances the database or issues a grant. */
     private static CapabilityPeer observeCapabilityPeer(android.content.Context context){
