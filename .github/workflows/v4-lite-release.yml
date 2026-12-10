@@ -3,16 +3,15 @@ name: V4 Lite Android APK Release
 on:
   workflow_dispatch:
     inputs:
-      publish:
-        description: 'Publish a public prerelease using the permanent signing certificates'
+      signed:
+        description: 'Build with permanent keys and attach ZIP to a private draft release'
         required: true
         type: boolean
         default: false
-  push:
-    branches: [integration/v4-lite]
-    paths:
-      - '.github/workflows/v4-lite-release.yml'
-      - 'tools/ci-build-personal-set.py'
+      source_sha:
+        description: 'Exact reviewed integration commit for the signed build'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -25,27 +24,38 @@ jobs:
   candidate:
     if: >-
       github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/integration/v4-lite') ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      source_sha: ${{ steps.identity.outputs.source_sha }}
-      apk_version: ${{ steps.identity.outputs.apk_version }}
+    timeout-minutes: 35
+    permissions:
+      contents: write
     env:
-      RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'release' || 'validation' }}
+      RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.signed && 'release' || 'validation' }}
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
+      - name: Require the exact approved integration revision
+        if: github.event_name == 'workflow_dispatch' && inputs.signed
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source_sha }}
+        run: '[[ "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ ]]'
       - name: Check out the integration source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || 'integration/v4-lite' }}
+          ref: ${{ github.event_name == 'push' && github.sha || (inputs.signed && inputs.source_sha) || 'integration/v4-lite' }}
           persist-credentials: false
       - name: Record the exact revision and version
         id: identity
         shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ inputs.signed && inputs.source_sha || '' }}
         run: |
           set -euo pipefail
+          [[ -z "$EXPECTED_SOURCE" || "$(git rev-parse HEAD)" == "$EXPECTED_SOURCE" ]]
+          if [[ -n "$EXPECTED_SOURCE" ]]; then
+            [[ "$(git ls-remote origin refs/heads/integration/v4-lite | cut -f1)" == "$EXPECTED_SOURCE" ]]
+          fi
           printf 'source_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           printf 'apk_version=%s\n' "$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
       - name: JDK 17
@@ -72,11 +82,26 @@ jobs:
         shell: bash
         env:
           APK_VERSION: ${{ steps.identity.outputs.apk_version }}
-          V4_ANDROID_SIGNING_BUNDLE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && secrets.V4_ANDROID_SIGNING_BUNDLE || '' }}
+          V4_ANDROID_SIGNING_BUNDLE: ${{ github.event_name == 'workflow_dispatch' && inputs.signed && secrets.V4_ANDROID_SIGNING_BUNDLE || '' }}
         run: |
           python3 -B tools/ci-build-personal-set.py --mode "$RELEASE_MODE" \
             --version "$APK_VERSION" --output "$RUNNER_TEMP/v4-apks" \
             --trusted-xdrip "$RUNNER_TEMP/v4-xdrip/official-xdrip.apk"
+      - name: Reserve disk space for the Android system image and AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          avd_dir="$HOME/.android"
+          mkdir -p "$avd_dir"
+          df -h "$avd_dir"
+          # These preinstalled toolchains are unused on this disposable Android runner.
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h "$avd_dir"
+          available_kib="$(df -Pk "$avd_dir" | awk 'END {print $4}')"
+          if (( available_kib < 10 * 1024 * 1024 )); then
+            echo "::error::Less than 10 GiB free before installing the emulator image"
+            exit 1
+          fi
       - name: Enable KVM for the disposable emulator
         shell: bash
         run: |
@@ -92,7 +117,7 @@ jobs:
           disable-animations: true
           script: python3 -B tests/work-apk/personal-first-restore-probe.py "$RUNNER_TEMP/v4-apks"
       - name: Package verified release files only
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        if: github.event_name == 'workflow_dispatch' && inputs.signed
         shell: bash
         working-directory: ${{ runner.temp }}/v4-apks
         run: |
@@ -100,41 +125,14 @@ jobs:
           sha256sum -c SHA256SUMS
           zip -q glucopapa-v4-lite.zip core.apk m01.apk m02.apk m03.apk apk-inventory.json SHA256SUMS
           sha256sum core.apk m01.apk m02.apk m03.apk apk-inventory.json SHA256SUMS glucopapa-v4-lite.zip > RELEASE_SHA256SUMS
-      - name: Transfer verified files to the publishing job
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: verified-v4-lite
-          retention-days: 1
-          if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/v4-apks/core.apk
-            ${{ runner.temp }}/v4-apks/m01.apk
-            ${{ runner.temp }}/v4-apks/m02.apk
-            ${{ runner.temp }}/v4-apks/m03.apk
-            ${{ runner.temp }}/v4-apks/apk-inventory.json
-            ${{ runner.temp }}/v4-apks/SHA256SUMS
-            ${{ runner.temp }}/v4-apks/glucopapa-v4-lite.zip
-            ${{ runner.temp }}/v4-apks/RELEASE_SHA256SUMS
-  publish:
-    if: github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: candidate
-    permissions:
-      contents: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: verified-v4-lite
-          path: release-assets
-      - name: Verify and publish a prerelease
+      - name: Verify and save the owner’s draft release
+        if: github.event_name == 'workflow_dispatch' && inputs.signed
         shell: bash
-        working-directory: release-assets
+        working-directory: ${{ runner.temp }}/v4-apks
         env:
           GH_TOKEN: ${{ github.token }}
-          APK_VERSION: ${{ needs.candidate.outputs.apk_version }}
-          SOURCE_SHA: ${{ needs.candidate.outputs.source_sha }}
+          APK_VERSION: ${{ steps.identity.outputs.apk_version }}
+          SOURCE_SHA: ${{ steps.identity.outputs.source_sha }}
         run: |
           set -euo pipefail
           [[ "$APK_VERSION" =~ ^[0-9]{1,9}$ && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
@@ -156,10 +154,8 @@ jobs:
           99484ef-2026.11.20; его APK здесь не распространяется. М06 выключен.
           EOF_NOTES
           printf '\nРевизия: %s.\n' "$SOURCE_SHA" >> "$notes"
-          gh release create "$tag" core.apk m01.apk m02.apk m03.apk glucopapa-v4-lite.zip \
-            apk-inventory.json SHA256SUMS RELEASE_SHA256SUMS \
+          gh release create "$tag" glucopapa-v4-lite.zip \
             --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
             --title "Glucopapa V4 Lite — APK $APK_VERSION" \
             --notes-file "$notes" --draft --prerelease
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,url,assets
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,url,assets --jq 'if .isDraft and (.assets | any(.name == "glucopapa-v4-lite.zip")) then .url else error("Expected a draft with ZIP") end'
