@@ -371,6 +371,10 @@ public final class WorkJournalDetailsActivity extends Activity {
     }
     private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original,
                               CoreFactLedger.Head head,long sequence,boolean canCorrect) {
+        detailDialog(fact,original,head,sequence,canCorrect,null);
+    }
+    private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original,
+                              CoreFactLedger.Head head,long sequence,boolean canCorrect,Runnable returnToInjection) {
         if(active!=null && active.isShowing())return;
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         if(fact.amended())line(body,"Запись исправлена. Показаны значения с учётом поправки.");
@@ -409,13 +413,23 @@ public final class WorkJournalDetailsActivity extends Activity {
             if(i.mealFactId()!=null){
                 line(body,"Код связанной еды: "+i.mealFactId()).setTextIsSelectable(true);
                 if(linked==null)button(body,"Открыть связанную запись еды",()->openLinkedMeal(fact));
+                else{
+                    var unavailable=line(body,"");
+                    var open=button(body,"Открыть связанную запись еды",
+                        ()->openJournalLinkedMeal(fact,i.mealFactId(),head,sequence,canCorrect,unavailable));
+                    open.setFilterTouchesWhenObscured(true);
+                }
             }
         }
         var scroll=new ScrollView(this);scroll.addView(body);
         var d=new android.app.AlertDialog.Builder(this).setTitle("Подтверждённая запись").setView(scroll)
-            .setPositiveButton("Закрыть",null).create();
+            .setPositiveButton(returnToInjection==null?"Закрыть":"Назад к инъекции",null).create();
         active=d;if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        if(linked!=null)d.setOnDismissListener(ignored->finish());
+        if(linked!=null)d.setOnDismissListener(ignored->{
+            if(active==d)active=null;
+            if(returnToInjection!=null && foreground && !isFinishing() && !isDestroyed())returnToInjection.run();
+            else finish();
+        });
         if(canCorrect)d.setButton(android.app.AlertDialog.BUTTON_NEUTRAL,
             linked==null?"Исправить запись":"Начать поправку в CORE",(dialog,which)->{});
         d.show();
@@ -437,6 +451,67 @@ public final class WorkJournalDetailsActivity extends Activity {
                 if(WorkLedgerMode.openExactCorrection(this,fact.id(),head,sequence))d.dismiss();
             });
         }
+    }
+
+    private boolean originatingLinkCurrent(WorkingJournalLinkGrant.Exact request,long token,ZoneId expectedZone) {
+        return foreground && linked==request && generation==token && !isFinishing() && !isDestroyed()
+            && zone.equals(expectedZone) && expectedZone.equals(ZoneId.systemDefault())
+            && WorkingJournalLinkGrant.stillAllowed(this,owner,request);
+    }
+
+    /** Read-only related record; never creates a new signed exact-card or editor grant. */
+    private void openJournalLinkedMeal(WorkingJournalReader.Fact injection,String mealId,CoreFactLedger.Head expected,
+                                       long sequence,boolean canCorrect,TextView unavailable) {
+        var request=linked;var from=active;var expectedZone=zone;long token=generation;
+        if(reading || from==null || !from.isShowing() || from.getWindow()==null
+            || !from.getWindow().getDecorView().hasWindowFocus() || request==null || expected==null
+            || sequence<0 || !request.id().equals(injection.id()))return;
+        if(!originatingLinkCurrent(request,token,expectedZone)){from.dismiss();return;}
+        reading=true;unavailable.setText("");
+        io.execute(()->{
+            WorkingJournalReader.Fact found=null;
+            java.util.Map<String,java.math.BigDecimal> original=null;
+            try(var ledger=new CoreFactLedger(this)){
+                if(expectedZone.equals(ZoneId.systemDefault()) && WorkingJournalLinkGrant.stillAllowed(this,owner,request)){
+                    var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,expected.epoch());
+                    var reader=journalReader(ledger);
+                    var candidate=reader.linkedMeal(scope,expected,sequence,injection.id());
+                    if(candidate!=null && mealId.equals(candidate.id())){
+                        var before=candidate.amended()?reader.originalMealPortions(scope,expected,sequence,candidate)
+                            :java.util.Map.<String,java.math.BigDecimal>of();
+                        if(before!=null && reader.snapshotSequence(scope,expected)==sequence){
+                            found=candidate;original=before;
+                        }
+                    }
+                }
+            }catch(RuntimeException ignored){}
+            var target=found;var before=original;
+            runOnUiThread(()->{
+                reading=false;
+                if(active!=from || !from.isShowing())return;
+                if(!originatingLinkCurrent(request,token,expectedZone)){from.dismiss();return;}
+                // Check the pinned snapshot again at publication; never refresh into a more recent grant or epoch.
+                if(target==null || !linkedSnapshotCurrent(expected,sequence)){
+                    unavailable.setText("Связанная запись недоступна или журнал изменился.");return;
+                }
+                if(!originatingLinkCurrent(request,token,expectedZone)){from.dismiss();return;}
+                from.setOnDismissListener(null);from.dismiss();active=null;
+                status.setText("Открыта точная связь выбранной инъекции.");
+                detailDialog(target,before,expected,sequence,false,()->{
+                    if(!originatingLinkCurrent(request,token,expectedZone) || !linkedSnapshotCurrent(expected,sequence)
+                        || !originatingLinkCurrent(request,token,expectedZone)){finish();return;}
+                    status.setText("Открыта только выбранная запись.");
+                    detailDialog(injection,java.util.Map.of(),expected,sequence,canCorrect);
+                });
+            });
+        });
+    }
+
+    private boolean linkedSnapshotCurrent(CoreFactLedger.Head expected,long sequence) {
+        try(var ledger=new CoreFactLedger(this)){
+            var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,expected.epoch());
+            return journalReader(ledger).snapshotSequence(scope,expected)==sequence;
+        }catch(RuntimeException denied){return false;}
     }
 
     private void openLinkedMeal(WorkingJournalReader.Fact injection){
