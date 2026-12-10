@@ -18,9 +18,12 @@ DEVICE_SPEC.loader.exec_module(installed_check)
 
 ORDINARY_SCOPE = "technical-identity-only"
 PROTECTED_SCOPE = "protected-recovery-emulator-only"
+PERSONAL_SCOPE = "personal-recovery-package-identity"
 
 
-def read_set(apks, pins, build_tools, *, protected_recovery=False):
+def read_set(apks, pins, build_tools, *, protected_recovery=False, personal_recovery=False):
+    if protected_recovery and personal_recovery:
+        raise ValueError("Conflicting recovery modes")
     expected=verify.config(pins)
     if expected["purpose"]!="owner-approved-pins":
         raise ValueError("A QA inventory cannot be used for an owner update")
@@ -28,8 +31,13 @@ def read_set(apks, pins, build_tools, *, protected_recovery=False):
     if inventory.is_symlink() or not inventory.is_file() or inventory.stat().st_size>65536:
         raise ValueError("Expected a local verified inventory for the full set")
     declared=json.loads(inventory.read_text(encoding="utf-8"),object_pairs_hook=verify.no_duplicates)
-    actual=(verify.inspect(apks,expected,build_tools,protected_recovery_test=True)
-            if protected_recovery else verify.inspect(apks,expected,build_tools))
+    if personal_recovery:
+        if not isinstance(declared, dict) or declared.get("scope")!=PERSONAL_SCOPE:
+            raise ValueError("Exact personal recovery inventory required on both sides")
+        actual=verify.inspect(apks,expected,build_tools,personal_recovery=True)
+    else:
+        actual=(verify.inspect(apks,expected,build_tools,protected_recovery_test=True)
+                if protected_recovery else verify.inspect(apks,expected,build_tools))
     if actual!=declared:
         raise ValueError("Inventory does not match the exact APKs")
     return actual
@@ -40,6 +48,11 @@ def plan(current, candidate):
         raise ValueError("A QA inventory cannot be used for an owner update")
     if any(v.get("scope",ORDINARY_SCOPE)!=ORDINARY_SCOPE for v in (current,candidate)):
         raise ValueError("Only ordinary APK sets may enter an owner update plan")
+    return compare_identities(current,candidate)
+
+
+def compare_identities(current,candidate):
+    """Compare package, certificate, version and bytes after a caller verifies both scopes."""
     previous={entry["role"]:entry for entry in current["apk"]}
     following={entry["role"]:entry for entry in candidate["apk"]}
     if any(len(v["apk"])!=len(verify.ROLES) for v in (current,candidate)) or set(previous)!=set(verify.ROLES) or set(following)!=set(verify.ROLES):
@@ -122,6 +135,26 @@ def run(current,candidate,serial=None,adb="adb",*,verify_candidate=False):
     return result
 
 
+def compare_personal(current, candidate):
+    if any(v.get("purpose")!="owner-approved-pins" or v.get("scope")!=PERSONAL_SCOPE
+           for v in (current,candidate)):
+        raise ValueError("Two exact owner personal recovery inventories are required")
+    changes=compare_identities(current,candidate)
+    return {
+        "scope":"offline-personal-identity-comparison",
+        "currentDeclaredSourceCommit":current["declaredSourceCommit"],
+        "candidateDeclaredSourceCommit":candidate["declaredSourceCommit"],
+        "currentInventoryCanonicalSha256":hashlib.sha256(canonical_json(current)).hexdigest(),
+        "candidateInventoryCanonicalSha256":hashlib.sha256(canonical_json(candidate)).hexdigest(),
+        "changes":changes,
+        "deviceVerified":False,
+        "upgradeAuthorized":False,
+        "installationPerformed":False,
+        "migrationPerformed":False,
+        "recoveryPerformed":False,
+    }
+
+
 def audit(ordinary, candidate, expected_purpose, *, lineage_path=None):
     """Describe only evidence backed by the exact offline APK inspections."""
     if expected_purpose not in ("ordinary-update","protected-recovery-emulator"):
@@ -174,10 +207,15 @@ def main():
                    help="After a manual update, compare installed APKs against the verified candidate instead")
     p.add_argument("--verify-lineage",action="store_true",
                    help="Require the v2 one-module sidecar to match both verified sets exactly")
-    p.add_argument("--candidate-purpose",choices=("ordinary-update","protected-recovery-emulator"),
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--compare-personal-recovery",action="store_true",
+                      help="Compare two exact personal recovery sets offline; no upgrade authorization")
+    mode.add_argument("--candidate-purpose",choices=("ordinary-update","protected-recovery-emulator"),
                    help="Report exact offline packaging and native-evidence limits for an explicit candidate purpose")
     p.add_argument("--adb",default="adb")
     a=p.parse_args()
+    if a.compare_personal_recovery and (a.device_serial is not None or a.verify_installed_candidate or a.verify_lineage):
+        p.error("--compare-personal-recovery is offline only; device and update-lineage options are not allowed")
     if a.verify_installed_candidate and not a.device_serial:
         p.error("--verify-installed-candidate requires --device-serial")
     if a.candidate_purpose and a.device_serial:
@@ -185,6 +223,11 @@ def main():
     if a.candidate_purpose=="protected-recovery-emulator" and a.verify_lineage:
         p.error("--verify-lineage applies only to ordinary owner updates")
     try:
+        if a.compare_personal_recovery:
+            current=read_set(a.current,a.current_pins,a.build_tools,personal_recovery=True)
+            candidate=read_set(a.candidate,a.candidate_pins,a.build_tools,personal_recovery=True)
+            print(json.dumps(compare_personal(current,candidate),separators=(",",":")))
+            return 0
         installed=read_set(a.current,a.current_pins,a.build_tools)
         if a.candidate_purpose:
             candidate=read_set(a.candidate,a.candidate_pins,a.build_tools,
