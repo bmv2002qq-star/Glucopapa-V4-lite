@@ -16,7 +16,11 @@ installed_check=importlib.util.module_from_spec(DEVICE_SPEC)
 DEVICE_SPEC.loader.exec_module(installed_check)
 
 
-def read_set(apks, pins, build_tools):
+ORDINARY_SCOPE = "technical-identity-only"
+PROTECTED_SCOPE = "protected-recovery-emulator-only"
+
+
+def read_set(apks, pins, build_tools, *, protected_recovery=False):
     expected=verify.config(pins)
     if expected["purpose"]!="owner-approved-pins":
         raise ValueError("A QA inventory cannot be used for an owner update")
@@ -24,7 +28,8 @@ def read_set(apks, pins, build_tools):
     if inventory.is_symlink() or not inventory.is_file() or inventory.stat().st_size>65536:
         raise ValueError("Expected a local verified inventory for the full set")
     declared=json.loads(inventory.read_text(encoding="utf-8"),object_pairs_hook=verify.no_duplicates)
-    actual=verify.inspect(apks,expected,build_tools)
+    actual=(verify.inspect(apks,expected,build_tools,protected_recovery_test=True)
+            if protected_recovery else verify.inspect(apks,expected,build_tools))
     if actual!=declared:
         raise ValueError("Inventory does not match the exact APKs")
     return actual
@@ -33,6 +38,8 @@ def read_set(apks, pins, build_tools):
 def plan(current, candidate):
     if any(v["purpose"]!="owner-approved-pins" for v in (current,candidate)):
         raise ValueError("A QA inventory cannot be used for an owner update")
+    if any(v.get("scope",ORDINARY_SCOPE)!=ORDINARY_SCOPE for v in (current,candidate)):
+        raise ValueError("Only ordinary APK sets may enter an owner update plan")
     previous={entry["role"]:entry for entry in current["apk"]}
     following={entry["role"]:entry for entry in candidate["apk"]}
     if any(len(v["apk"])!=len(verify.ROLES) for v in (current,candidate)) or set(previous)!=set(verify.ROLES) or set(following)!=set(verify.ROLES):
@@ -115,6 +122,49 @@ def run(current,candidate,serial=None,adb="adb",*,verify_candidate=False):
     return result
 
 
+def audit(ordinary, candidate, expected_purpose, *, lineage_path=None):
+    """Describe only evidence backed by the exact offline APK inspections."""
+    if expected_purpose not in ("ordinary-update","protected-recovery-emulator"):
+        raise ValueError("Expected an explicit candidate purpose")
+    if any(v["purpose"]!="owner-approved-pins" for v in (ordinary,candidate)):
+        raise ValueError("A QA inventory cannot satisfy this preflight")
+    is_protected=expected_purpose=="protected-recovery-emulator"
+    expected_scope=PROTECTED_SCOPE if is_protected else ORDINARY_SCOPE
+    if ordinary.get("scope")!=ORDINARY_SCOPE or candidate.get("scope")!=expected_scope:
+        raise ValueError("Verified inventory scope does not match the expected candidate purpose")
+    update={"status":"NOT_APPLICABLE","reason":"Protected recovery packages are emulator-only"}
+    if not is_protected:
+        changes=plan(ordinary,candidate)
+        if lineage_path is not None:
+            verify_lineage(lineage_path,ordinary,candidate)
+        update={"status":"VERIFIED_OFFLINE","changes":changes,
+                "exactLineage":"VERIFIED_OFFLINE" if lineage_path is not None else "NOT_REQUESTED"}
+    elif lineage_path is not None:
+        raise ValueError("Owner update lineage is not applicable to a protected recovery set")
+    return {
+        "scope":"offline-update-recovery-preflight",
+        "expectedCandidatePurpose":expected_purpose,
+        "verifiedApkInventories":{
+            "baselineScope":ORDINARY_SCOPE,"candidateScope":expected_scope,
+            "baselineDeclaredCommit":ordinary["declaredSourceCommit"],
+            "candidateDeclaredCommit":candidate["declaredSourceCommit"],
+            "baselineCanonicalSha256":hashlib.sha256(canonical_json(ordinary)).hexdigest(),
+            "candidateCanonicalSha256":hashlib.sha256(canonical_json(candidate)).hexdigest(),
+        },
+        "updateComparison":update,
+        "nativeUpdate":{"status":"NOT_RUN","reason":"No installation, migration or retained-data check was performed"},
+        "nativeRecovery":{
+            "status":"NOT_RUN",
+            "packageRoute":"PROTECTED_EMULATOR_ONLY" if is_protected else "NO_ORDINARY_RESTORE_ROUTE",
+            "reason":("Verified protected packaging does not prove restore succeeded on Android" if is_protected
+                      else "Ordinary package verification and an export do not prove native restore"),
+        },
+        "deviceVerified":False,
+        "installationPerformed":False,
+        "recoveryPerformed":False,
+    }
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for option in ("current","current-pins","candidate","candidate-pins","build-tools"):
@@ -124,12 +174,24 @@ def main():
                    help="After a manual update, compare installed APKs against the verified candidate instead")
     p.add_argument("--verify-lineage",action="store_true",
                    help="Require the v2 one-module sidecar to match both verified sets exactly")
+    p.add_argument("--candidate-purpose",choices=("ordinary-update","protected-recovery-emulator"),
+                   help="Report exact offline packaging and native-evidence limits for an explicit candidate purpose")
     p.add_argument("--adb",default="adb")
     a=p.parse_args()
     if a.verify_installed_candidate and not a.device_serial:
         p.error("--verify-installed-candidate requires --device-serial")
+    if a.candidate_purpose and a.device_serial:
+        p.error("--candidate-purpose is an offline-only audit")
+    if a.candidate_purpose=="protected-recovery-emulator" and a.verify_lineage:
+        p.error("--verify-lineage applies only to ordinary owner updates")
     try:
         installed=read_set(a.current,a.current_pins,a.build_tools)
+        if a.candidate_purpose:
+            candidate=read_set(a.candidate,a.candidate_pins,a.build_tools,
+                               protected_recovery=a.candidate_purpose=="protected-recovery-emulator")
+            lineage=a.candidate/"update-lineage.json" if a.verify_lineage else None
+            print(json.dumps(audit(installed,candidate,a.candidate_purpose,lineage_path=lineage),separators=(",",":")))
+            return 0
         candidate=read_set(a.candidate,a.candidate_pins,a.build_tools)
         if a.verify_lineage:
             verify_lineage(a.candidate/"update-lineage.json",installed,candidate)

@@ -2,6 +2,8 @@
 import copy
 import importlib.util
 import pathlib
+import tempfile
+import json
 import unittest
 from unittest.mock import patch
 
@@ -13,7 +15,7 @@ spec.loader.exec_module(p)
 
 class UpdatePreflight(unittest.TestCase):
     def setUp(self):
-        self.before={"purpose":"owner-approved-pins","declaredSourceCommit":"a"*40,"apk":[
+        self.before={"purpose":"owner-approved-pins","scope":p.ORDINARY_SCOPE,"declaredSourceCommit":"a"*40,"apk":[
             {"role":role,"packageName":p.verify.gate.PACKAGE[role],"versionCode":1,
              "certificateSha256":str(i)*64,"sha256":hex(i+8)[2:]*64,"bytes":100}
             for i,role in enumerate(p.verify.ROLES,1)]}
@@ -114,6 +116,73 @@ class UpdatePreflight(unittest.TestCase):
         with patch.object(p.installed_check,"verify_device",side_effect=ValueError("Installed bytes differ: m01")):
             with self.assertRaisesRegex(ValueError,"Installed bytes differ"):
                 p.run(self.before,self.after,"test-device",verify_candidate=True)
+
+    def test_explicit_ordinary_audit_never_claims_restore_from_export(self):
+        self.role().update(versionCode=2,sha256="e"*64)
+        with patch.object(p.installed_check,"verify_device") as device:
+            report=p.audit(self.before,self.after,"ordinary-update")
+        device.assert_not_called()
+        self.assertEqual(report["updateComparison"]["status"],"VERIFIED_OFFLINE")
+        self.assertEqual(report["updateComparison"]["exactLineage"],"NOT_REQUESTED")
+        hashes=report["verifiedApkInventories"]
+        self.assertNotEqual(hashes["baselineCanonicalSha256"],hashes["candidateCanonicalSha256"])
+        self.assertEqual(hashes["candidateCanonicalSha256"],p.hashlib.sha256(p.canonical_json(self.after)).hexdigest())
+        self.assertEqual(report["nativeUpdate"]["status"],"NOT_RUN")
+        self.assertEqual(report["nativeRecovery"]["status"],"NOT_RUN")
+        self.assertEqual(report["nativeRecovery"]["packageRoute"],"NO_ORDINARY_RESTORE_ROUTE")
+        self.assertFalse(report["installationPerformed"])
+        self.assertFalse(report["recoveryPerformed"])
+
+    def test_protected_apks_never_enter_owner_update_plan(self):
+        self.after["scope"]=p.PROTECTED_SCOPE
+        with self.assertRaisesRegex(ValueError,"expected candidate purpose"):
+            p.audit(self.before,self.after,"ordinary-update")
+        with self.assertRaisesRegex(ValueError,"Only ordinary APK sets"):
+            p.plan(self.before,self.after)
+        report=p.audit(self.before,self.after,"protected-recovery-emulator")
+        self.assertEqual(report["updateComparison"]["status"],"NOT_APPLICABLE")
+        self.assertEqual(report["nativeRecovery"]["packageRoute"],"PROTECTED_EMULATOR_ONLY")
+        self.assertEqual(report["nativeRecovery"]["status"],"NOT_RUN")
+        with self.assertRaisesRegex(ValueError,"not applicable"):
+            p.audit(self.before,self.after,"protected-recovery-emulator",lineage_path=pathlib.Path("unused"))
+
+    def test_old_qa_inventory_cannot_satisfy_either_current_preflight(self):
+        self.before["purpose"]="qa-local"
+        for purpose in ("ordinary-update","protected-recovery-emulator"):
+            with self.subTest(purpose=purpose),self.assertRaisesRegex(ValueError,"QA inventory"):
+                p.audit(self.before,self.after,purpose)
+
+    def test_ordinary_audit_preserves_exact_sidecar_gate(self):
+        self.role().update(versionCode=2,sha256="e"*64)
+        with patch.object(p,"verify_lineage",side_effect=ValueError("lineage mismatch")):
+            with self.assertRaisesRegex(ValueError,"lineage mismatch"):
+                p.audit(self.before,self.after,"ordinary-update",lineage_path=pathlib.Path("unused"))
+        with patch.object(p,"verify_lineage") as lineage:
+            report=p.audit(self.before,self.after,"ordinary-update",lineage_path=pathlib.Path("specified"))
+        lineage.assert_called_once_with(pathlib.Path("specified"),self.before,self.after)
+        self.assertEqual(report["updateComparison"]["exactLineage"],"VERIFIED_OFFLINE")
+        self.assertEqual(report["nativeRecovery"]["status"],"NOT_RUN")
+
+    def test_protected_reads_use_exact_structural_verifier(self):
+        self.after["scope"]=p.PROTECTED_SCOPE
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            pins,tools=root/"pins.json",root/"tools"
+            inventory=root/"apk-inventory.json"
+            inventory.write_text(json.dumps(self.after),encoding="utf-8")
+            with patch.object(p.verify,"config",return_value={"purpose":"owner-approved-pins"}) as config, \
+                 patch.object(p.verify,"inspect",return_value=self.after) as inspect:
+                self.assertEqual(p.read_set(root,pins,tools,protected_recovery=True),self.after)
+                config.assert_called_once_with(pins)
+                inspect.assert_called_once_with(root,{"purpose":"owner-approved-pins"},tools,protected_recovery_test=True)
+                inventory.write_text(json.dumps(self.before),encoding="utf-8")
+                with self.assertRaisesRegex(ValueError,"Inventory does not match"):
+                    p.read_set(root,pins,tools,protected_recovery=True)
+            with patch.object(p.verify,"config",return_value={"purpose":"qa-local"}), \
+                 patch.object(p.verify,"inspect") as inspect:
+                with self.assertRaisesRegex(ValueError,"QA inventory"):
+                    p.read_set(root,pins,tools,protected_recovery=True)
+                inspect.assert_not_called()
 
 
 if __name__=="__main__":
