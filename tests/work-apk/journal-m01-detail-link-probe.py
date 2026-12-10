@@ -22,12 +22,12 @@ def main(out):
     try:
         adb("shell","input","keyevent","82")
         adb("shell","settings","put","secure","show_ime_with_hard_keyboard","1")
-        for role in ("core","m01","m02"):
+        for role in ("core","m01","m02","m03"):
             apk=out/("functional/core.apk" if role=="core" else role+".apk")
             if "Success" not in adb("install",str(apk)).splitlines():raise AssertionError("Install failed")
             installed.append(e.PKGS[role])
         u.launch(e.ACTS["core"])
-        for label in ("Создать локальный профиль","Разрешить журнал","Разрешить предложения еды"):
+        for label in ("Создать локальный профиль","Разрешить журнал","Разрешить предложения еды","Разрешить предложения инъекций"):
             e.tap("core",label)
         e.write_form("m02","FixtureM01ExactLink","6","Граммы");e.approve()
         e.journal("Показано записей: 1")
@@ -65,7 +65,30 @@ def main(out):
             for n in tree().iter("node")
         ):
             raise AssertionError("External invocation launched or displayed private details")
-        e.journal("Показано записей: 1")
+        # Normal separately installed forms + owner confirmation; no synthetic DB bypass here.
+        linked_spec=importlib.util.spec_from_file_location(
+            "shot_link",pathlib.Path(__file__).with_name("open-linked-meal-probe.py"))
+        shots=importlib.util.module_from_spec(linked_spec);linked_spec.loader.exec_module(shots)
+        for _ in range(2):
+            shots.fill_shot(ids[0]);e.receipt("m03")
+            u.launch(e.ACTS["m03"]);e.tap("m03","Закрыть попытку");e.tap("m03","Закрыть")
+            e.expect("m03","Локальная попытка закрыта.")
+            adb("shell","am","force-stop",e.PKGS["m03"])
+        e.write_form("m03","FixtureUnlinkedNewer","3","Быстрый");e.approve();e.receipt("m03")
+        e.journal("Показано записей: 4")
+        e.tap("m01","Только еда");e.expect("m01","Подходит записей: 1")
+        cards=[n.get("content-desc","") for n in tree().iter("node")
+               if n.get("package")==e.PKGS["m01"] and n.get("content-desc","").startswith("Открыть в CORE · №")]
+        if len(cards)!=1:raise AssertionError("Exact meal is missing")
+        e.tap("m01",cards[0]);e.expect("core","Код записи еды: "+ids[0])
+        e.tap("core","Связанные инъекции за день записи")
+        e.expect("core","Явно связанные инъекции за день записи: 2")
+        labels=[n.get("text","") for n in tree().iter("node") if n.get("package")==u.CORE]
+        if sum(t.endswith(" · FixtureLinkedShot") for t in labels)!=2 or any("FixtureUnlinkedNewer" in t for t in labels):
+            raise AssertionError("Exact reverse matches missing or newer unlinked record included")
+        e.tap("core","Закрыть");e.expect("m01","Подходит записей: 1")
+        e.tap("m01","Все записи");e.expect("m01","Показано записей: 4")
+        print("PASS read-only signed meal card: two exact injections on meal day, newer unlinked injection excluded, four journal records unchanged",flush=True)
         u.launch(e.ACTS["core"]);e.tap("core","Отключить журнал")
         e.journal("Нет доступа к журналу.")
         if any(n.get("content-desc","").startswith("Открыть в CORE · №") for n in tree().iter("node")):

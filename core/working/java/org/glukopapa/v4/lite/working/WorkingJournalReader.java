@@ -315,6 +315,50 @@ final class WorkingJournalReader {
         }catch(RuntimeException invalid){return null;}
         finally{db.endTransaction();}
     }
+    enum LinkedDayStatus { COMPLETE, TOO_MANY, UNAVAILABLE }
+    record LinkedDay(LinkedDayStatus status,List<Fact> injections) {}
+    private static final int MAX_LINK_DAY_ROWS=100;
+
+    /** Only the explicitly selected meal's local day; no inference or partial list. */
+    LinkedDay linkedInjectionsOnMealDay(ReadScope scope,CoreFactLedger.Head expected,long sequence,
+                                         String mealId,java.time.ZoneId zone) {
+        var unavailable=new LinkedDay(LinkedDayStatus.UNAVAILABLE,List.of());
+        if(scope==null || expected==null || zone==null || scope.epoch()!=expected.epoch()
+            || mealId==null || !mealId.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}"))return unavailable;
+        var db=ledger.getWritableDatabase();db.beginTransactionNonExclusive();
+        try {
+            try(var row=db.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
+                if(!row.moveToFirst() || row.getLong(0)!=expected.epoch() || row.getLong(1)!=expected.revision())return unavailable;
+            }
+            var pinned=pin(db,scope,expected.revision());
+            if(pinned.sequence()!=sequence)return unavailable;
+            var stored=factById(db,scope.profile(),mealId,expected.revision());
+            var meal=stored==null?null:effective(pinned,stored);
+            if(meal==null || !(meal.payload() instanceof WorkingFactPayload.MealFact))return unavailable;
+            var day=meal.occurred().atZone(zone).toLocalDate();
+            var from=order(day.atStartOfDay(zone).toInstant());
+            var to=order(day.plusDays(1).atStartOfDay(zone).toInstant());
+            var matches=new ArrayList<Fact>();
+            try(var rows=db.rawQuery(
+                "SELECT fact_id,revision,occurred_at_utc,confirmed_at_utc,kind,meal_fact_id,payload,occurred_order_utc"
+                +" FROM core_fact INDEXED BY core_fact_period WHERE profile_id=? AND occurred_order_utc>=? AND occurred_order_utc<?"
+                +" ORDER BY occurred_order_utc,fact_id LIMIT "+(MAX_LINK_DAY_ROWS+1),new String[]{scope.profile(),from,to})){
+                int scanned=0;
+                while(rows.moveToNext()){
+                    if(++scanned>MAX_LINK_DAY_ROWS)return new LinkedDay(LinkedDayStatus.TOO_MANY,List.of());
+                    if(!mealId.equals(rows.getString(5)))continue;
+                    var shot=effective(pinned,parse(rows,expected.revision()));
+                    if(shot==null)continue;
+                    if(!(shot.payload() instanceof WorkingFactPayload.InjectionFact injection)
+                        || !mealId.equals(injection.injection().mealFactId()))return unavailable;
+                    matches.add(shot);
+                }
+            }
+            return new LinkedDay(LinkedDayStatus.COMPLETE,List.copyOf(matches));
+        }catch(RuntimeException invalid){return unavailable;}
+        finally{db.endTransaction();}
+    }
+
     private static Fact factById(SQLiteDatabase db,String profile,String id,long revision){
         try(var c=db.rawQuery("SELECT fact_id,revision,occurred_at_utc,confirmed_at_utc,kind,meal_fact_id,payload,occurred_order_utc"
             +" FROM core_fact WHERE profile_id=? AND fact_id=?",new String[]{profile,id})){

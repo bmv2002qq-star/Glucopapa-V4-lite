@@ -382,6 +382,12 @@ public final class WorkJournalDetailsActivity extends Activity {
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(fact.confirmed().atZone(zone)));
         if(fact.payload() instanceof WorkingFactPayload.MealFact f) {
             line(body,"Код записи еды: "+fact.id()).setTextIsSelectable(true);
+            if(returnToInjection==null && (linked==null || linked.id().equals(fact.id()))){
+                var related=new LinearLayout(this);related.setOrientation(LinearLayout.VERTICAL);
+                button(body,"Связанные инъекции за день записи",
+                    ()->showLinkedInjections(fact,head,sequence,related)).setFilterTouchesWhenObscured(true);
+                body.addView(related);
+            }
             line(body,"Итого по записанному составу");
             try{
                 var total=f.meal().totals();
@@ -505,6 +511,49 @@ public final class WorkJournalDetailsActivity extends Activity {
                 });
             });
         });
+    }
+
+    private void showLinkedInjections(WorkingJournalReader.Fact meal,CoreFactLedger.Head head,long sequence,LinearLayout target){
+        var from=active;var request=linked;var expectedZone=zone;long ticket=generation;
+        if(reading || from==null || !from.isShowing() || head==null || sequence<0
+            || !mealLinkViewCurrent(request,ticket,expectedZone))return;
+        reading=true;target.removeAllViews();
+        io.execute(()->{
+            WorkingJournalReader.LinkedDay found=null;
+            try(var ledger=new CoreFactLedger(this)){
+                var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
+                found=journalReader(ledger).linkedInjectionsOnMealDay(scope,head,sequence,meal.id(),expectedZone);
+            }catch(RuntimeException unavailable){}
+            var result=found;
+            runOnUiThread(()->{
+                if(ticket==generation){reading=false;controls();}
+                if(active!=from || !from.isShowing())return;
+                if(!mealLinkViewCurrent(request,ticket,expectedZone)){from.dismiss();return;}
+                if(!linkedSnapshotCurrent(head,sequence) || result==null
+                    || result.status()==WorkingJournalReader.LinkedDayStatus.UNAVAILABLE){
+                    line(target,"Связанные инъекции недоступны. Обновите журнал.");return;
+                }
+                if(!mealLinkViewCurrent(request,ticket,expectedZone)){from.dismiss();return;}
+                if(result.status()==WorkingJournalReader.LinkedDayStatus.TOO_MANY){
+                    line(target,"В день записи больше 100 записей. Список связей не показан.");return;
+                }
+                if(result.injections().isEmpty()){
+                    line(target,"За день записи явно связанных инъекций нет.");return;
+                }
+                line(target,"Явно связанные инъекции за день записи: "+result.injections().size());
+                for(var shot:result.injections()){
+                    var item=((WorkingFactPayload.InjectionFact)shot.payload()).injection();
+                    line(target,DateTimeFormatter.ofPattern("HH:mm").format(shot.occurred().atZone(expectedZone))
+                        +" · "+safe(item.medicationId()));
+                }
+            });
+        });
+    }
+
+    private boolean mealLinkViewCurrent(WorkingJournalLinkGrant.Exact request,long ticket,ZoneId expectedZone){
+        return request!=null?originatingLinkCurrent(request,ticket,expectedZone)
+            :foreground && linked==null && ticket==generation && !isFinishing() && !isDestroyed()
+                && zone.equals(expectedZone) && expectedZone.equals(ZoneId.systemDefault()) && owner.ready();
     }
 
     private boolean linkedSnapshotCurrent(CoreFactLedger.Head expected,long sequence) {
