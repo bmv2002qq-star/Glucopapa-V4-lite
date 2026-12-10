@@ -590,6 +590,60 @@ public final class CgmProjectionInstrument extends Instrumentation {
         }
     }
 
+    private void drainLauncherReads() throws InterruptedException {
+        var queued=new java.util.concurrent.CountDownLatch(1);
+        TestTimelineUi.afterQueuedReads(queued::countDown);
+        check(queued.await(8,java.util.concurrent.TimeUnit.SECONDS),"Real TEST SQLite source reads completed");
+        waitForIdleSync();
+    }
+
+    private void checkLauncherSourceMode(android.app.Activity screen,boolean wantCgm){
+        final boolean[] valid={false};
+        runOnMainSync(()->{
+            var body=launcherBody(screen);
+            var timeline=(WorkingJournalTimelineView)body.getChildAt(2);
+            var detail=(android.widget.TextView)timeline.getChildAt(2);
+            var facts=(android.widget.LinearLayout)timeline.getChildAt(3);
+            var summary=(android.widget.TextView)timeline.getChildAt(4);
+            valid[0]=facts.getChildCount()==2 && summary.getText().toString().contains("Углеводы: неизвестно в 1 из 1")
+                && detail.getText().toString().contains("пропуски 1; конфликт времени 1")==wantCgm;
+        });
+        check(valid[0],wantCgm?"Exact pin restored only after real read":"No CGM including after a late admitted callback");
+    }
+
+    private TestTimelineUi.RefreshProof refreshProof(android.app.Activity screen){
+        var proof=new java.util.concurrent.atomic.AtomicReference<TestTimelineUi.RefreshProof>();
+        runOnMainSync(()->proof.set((TestTimelineUi.RefreshProof)launcherBody(screen).getChildAt(1).getTag()));
+        return proof.get();
+    }
+
+    private void verifyLiveSourceRefresh(android.app.Activity screen,android.content.Context fixture) throws Exception {
+        check(TestTimelineUi.mismatchedSourceIsRejected(fixture),"Wrong release and signer return no rows through real scoped SQLite");
+        clickCorrection(screen,1);
+        checkLauncherSourceMode(screen,false);
+        drainLauncherReads();
+        checkLauncherSourceMode(screen,false);
+        var before=refreshProof(screen);
+        // Queue an allowed read and immediately revoke in one main-loop dispatch. Its actual
+        // completed callback then competes with the second (denied) result, with no artificial sleep.
+        final boolean[] clicked={false};
+        runOnMainSync(()->{
+            var button=(android.widget.Button)launcherBody(screen).getChildAt(1);
+            clicked[0]=button.isEnabled()&&button.performClick()&&button.isEnabled()&&button.performClick();
+        });
+        check(clicked[0],"Admit and revoke were dispatched in the same main-loop turn");
+        checkLauncherSourceMode(screen,false);
+        drainLauncherReads();
+        checkLauncherSourceMode(screen,false);
+        var stale=refreshProof(screen);
+        check(stale.applied()==before.applied() && stale.lateAdmitted()==before.lateAdmitted()+1,
+            "A valid stale SQLite result reached the screen but was discarded before applying");
+        clickCorrection(screen,1);
+        drainLauncherReads();
+        checkLauncherSourceMode(screen,true);
+        check(refreshProof(screen).applied()==before.applied()+1,"One fresh exact result was applied");
+    }
+
     private java.util.List<CoreFactLedger.Receipt> verifyTimelineLauncher(android.content.Context context,boolean coldReopen) throws Exception {
         var pkg=context.getPackageName();
         var manager=context.getPackageManager();
@@ -622,7 +676,6 @@ public final class CgmProjectionInstrument extends Instrumentation {
                     var scroll=(android.widget.ScrollView)content.getChildAt(0);
                     var body=(android.widget.LinearLayout)scroll.getChildAt(0);
                     var title=(android.widget.TextView)body.getChildAt(0);
-                    var button=(android.widget.Button)body.getChildAt(1);
                     var nativeTimeline=(WorkingJournalTimelineView)body.getChildAt(2);
                     var gaps=(android.widget.TextView)nativeTimeline.getChildAt(2);
                     var facts=(android.widget.LinearLayout)nativeTimeline.getChildAt(3);
@@ -633,17 +686,11 @@ public final class CgmProjectionInstrument extends Instrumentation {
                     check(TestTimelineUi.TITLE.contentEquals(title.getText())
                         && gaps.getText().toString().contains("пропуски 1; конфликт времени 1")
                         && facts.getChildCount()==2,"Actual launcher shows the deterministic samples, ignores extra inputs");
-                    check(button.performClick()
-                        && !gaps.getText().toString().contains("пропуски 1")
-                        && facts.getChildCount()==2 && confirmed.contentEquals(nutrition.getText()),
-                        "Toggle hides unapproved CGM without changing confirmed facts or totals");
-                    check(button.performClick()
-                        && gaps.getText().toString().contains("пропуски 1; конфликт времени 1")
-                        && facts.getChildCount()==2,"Toggle recovers deterministic fixture view without duplicate rows");
                 }catch(RuntimeException|AssertionError e){failure[0]=e;}
             });
             if(failure[0]!=null)throw new AssertionError("Activity entry-point scenario failed",failure[0]);
-            check(first.equals(launcherReceipts(context)),"Both UI toggles preserve exact SQLite receipts");
+            verifyLiveSourceRefresh(screen,fixture);
+            check(first.equals(launcherReceipts(context)),"SQLite refresh keeps exact original receipts");
             verifyLauncherCorrection(screen,fixture,first,coldReopen);
             check(first.equals(launcherReceipts(context)),"A synthetic correction leaves original receipts unchanged");
         }finally{runOnMainSync(screen::finish);}
@@ -740,6 +787,7 @@ public final class CgmProjectionInstrument extends Instrumentation {
             result.putString("launcher_pid",Integer.toString(runningPid));
             result.putString("launcher_fingerprint",launcherFingerprint(receipts));
             result.putString("launcher","PASS: no permissions; TEST launcher seeded its own SQLite; both toggles retained exact original linked receipts");
+            result.putString("source_refresh","PASS: SQLite exact source re-admitted; wrong release/signer withheld; same-turn revoke discarded stale callback; facts and totals preserved");
             result.putString("correction","PASS: cancel no-op; native preview/confirm changed only one synthetic manual portion once; stale/replay denied; original receipts and CGM unchanged");
             result.putString("result","PASS");
             result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval; same owner/window joins synthetic CGM with receipt-backed meal and linked injection without mutating CORE; native timeline renders gap reasons and no bridge");

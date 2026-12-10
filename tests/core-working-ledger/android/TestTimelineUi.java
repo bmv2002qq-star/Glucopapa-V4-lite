@@ -43,7 +43,12 @@ public final class TestTimelineUi {
     private boolean busy;
     private static boolean v2Registered;
     private boolean showCgm,disposed;
-    private Snapshots snapshots;
+    private WorkingJournalTimeline.Result accountingDisplay;
+    private WorkingJournalTimeline.Result admittedDisplay;
+    private long generation;
+    private boolean refreshing;
+    record RefreshProof(int applied,int lateAdmitted) {}
+    private RefreshProof refreshProof=new RefreshProof(0,0);
 
     public TestTimelineUi(Context context,boolean showCgm){
         this.showCgm=showCgm;
@@ -53,7 +58,7 @@ public final class TestTimelineUi {
         root.setPadding(margin,margin,margin,margin);
         var headline=new TextView(context);headline.setText(TITLE);headline.setTextSize(20);
         root.addView(headline);
-        toggle=new Button(context);root.addView(toggle);
+        toggle=new Button(context);root.addView(toggle);toggle.setTag(refreshProof);
         timeline=new WorkingJournalTimelineView(context);root.addView(timeline);
         portion=new TextView(context);root.addView(portion);
         correctionAction=new Button(context);root.addView(correctionAction);correctionAction.setEnabled(false);
@@ -62,7 +67,7 @@ public final class TestTimelineUi {
         cancelCorrection.setText("Отмена исправления");
         scroll.addView(root);
         toggle.setText("Загрузка испытательного журнала…");toggle.setEnabled(false);
-        toggle.setOnClickListener(v->{if(snapshots!=null){this.showCgm=!this.showCgm;render();}});
+        toggle.setOnClickListener(v->{if(accountingDisplay!=null&&!busy)refreshAdmission(!this.showCgm);});
         fixture=fixtureContext(context);
         correctionAction.setOnClickListener(v->{if(pending==null)prepareCorrection();else confirmCorrection();});
         cancelCorrection.setOnClickListener(v->{
@@ -80,8 +85,8 @@ public final class TestTimelineUi {
                 if(ready==null){
                     toggle.setText("Испытательный журнал недоступен.");return;
                 }
-                snapshots=ready;
-                render();toggle.setEnabled(true);
+                installSnapshot(ready);
+                render();
             });
         });
     }
@@ -90,15 +95,19 @@ public final class TestTimelineUi {
     public boolean showsCgm(){return showCgm;}
 
     public void dispose(){
-        disposed=true;snapshots=null;
+        disposed=true;generation++;accountingDisplay=null;admittedDisplay=null;
         if(pending!=null){var cancelled=pending;pending=null;cancelled.ticket().close();IO.execute(cancelled::close);}
     }
 
     private void render(){
         toggle.setText(showCgm?"Показать без допуска CGM":"Вернуть испытательный CGM");
-        var result=showCgm?snapshots.allowed():snapshots.denied();
-        var request=new WorkingCgmProjection.Request(PROFILE,showCgm?Optional.of(PIN):Optional.empty(),START,END);
+        toggle.setEnabled(!busy);
+        boolean carryingCgm=admittedDisplay!=null;
+        var result=carryingCgm?admittedDisplay:accountingDisplay;
+        var request=request(carryingCgm?Optional.of(PIN):Optional.empty());
         timeline.show(result,request);
+        if(refreshing&&showCgm&&!carryingCgm)
+            ((TextView)timeline.getChildAt(2)).setText("Проверка испытательного источника CGM…");
         var meal=meal(result);
         var payload=((WorkingFactPayload.MealFact)meal.payload()).meal();
         var line=payload.items().stream().filter(r->r.rowId().equals("manual-row")).findFirst().orElseThrow();
@@ -111,6 +120,83 @@ public final class TestTimelineUi {
         cancelCorrection.setEnabled(!busy&&pending!=null);
     }
 
+    private static WorkingCgmProjection.Request request(Optional<WorkingCgmStore.Source> source){
+        return new WorkingCgmProjection.Request(PROFILE,source,START,END);
+    }
+
+    private void installSnapshot(Snapshots verified){
+        accountingDisplay=verified.denied();
+        admittedDisplay=showCgm?verified.allowed():null;
+    }
+
+    private static boolean sameAccounting(WorkingJournalTimeline.Result left,WorkingJournalTimeline.Result right){
+        return left!=null && left.status()==WorkingJournalTimeline.Status.OK && right.foodTotals().equals(left.foodTotals())
+            && left.rows().stream().filter(r->r.lane()!=WorkingJournalTimeline.Lane.LOCAL_CGM).toList().equals(right.rows());
+    }
+
+    private void refreshAdmission(boolean allow){
+        final long token=++generation;
+        showCgm=allow;admittedDisplay=null;refreshing=true;render();
+        var expected=allow?Optional.of(PIN):Optional.<WorkingCgmStore.Source>empty();
+        var stableFacts=accountingDisplay;
+        IO.execute(()->{
+            WorkingJournalTimeline.Result value=null;
+            try{value=readMode(fixture,expected);}catch(RuntimeException denied){ /* Display no readings. */ }
+            var fresh=value;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                if(disposed)return;
+                if(token!=generation||allow!=showCgm){
+                    if(allow && fresh!=null && fresh.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.LOCAL_ROWS))){
+                        refreshProof=new RefreshProof(refreshProof.applied(),refreshProof.lateAdmitted()+1);
+                        toggle.setTag(refreshProof);
+                    }
+                    return;
+                }
+                refreshing=false;
+                if(!sameAccounting(fresh,stableFacts) || fresh.cgmProjection().isEmpty()
+                    || !fresh.cgmProjection().get().request().equals(request(expected))){
+                    showCgm=false;render();
+                    ((TextView)timeline.getChildAt(2)).setText("Снимок изменился. Откройте TEST заново.");
+                    return;
+                }
+                if(allow && fresh.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.LOCAL_ROWS))){
+                    admittedDisplay=fresh;
+                    refreshProof=new RefreshProof(refreshProof.applied()+1,refreshProof.lateAdmitted());
+                    toggle.setTag(refreshProof);
+                }
+                else if(!allow)accountingDisplay=fresh;
+                else showCgm=false;
+                render();
+            });
+        });
+    }
+
+    static void afterQueuedReads(Runnable marker){IO.execute(marker);}
+
+    private static WorkingJournalTimeline.Result readMode(Context fixture,Optional<WorkingCgmStore.Source> source){
+        try(var ledger=new CoreFactLedger(fixture);var cgm=new WorkingCgmStore(fixture)){
+            return readMode(ledger,cgm,source);
+        }
+    }
+
+    private static WorkingJournalTimeline.Result readMode(CoreFactLedger ledger,WorkingCgmStore cgm,
+                                                         Optional<WorkingCgmStore.Source> source){
+        var query=new WorkingJournalReader.Query(START,END,1);
+        var scope=new WorkingJournalReader.ReadScope(PROFILE,0);
+        var reader=new WorkingJournalReader(ledger,new WorkingCorrectionJournalProjection(()->PROFILE));
+        return WorkingJournalTimeline.read(reader,scope,query,cgm,source,END,Duration.ofSeconds(15),Duration.ofMinutes(2),16);
+    }
+
+    static boolean mismatchedSourceIsRejected(Context fixture){
+        var signer=new WorkingCgmStore.Source("fixture.source","fixture.data","b".repeat(64),10,"fixture-release-10","1".repeat(64));
+        var release=new WorkingCgmStore.Source("fixture.source","fixture.data","a".repeat(64),10,"wrong-release","1".repeat(64));
+        var facts=readMode(fixture,Optional.empty());
+        return java.util.stream.Stream.of(signer,release).map(s->readMode(fixture,Optional.of(s)))
+            .allMatch(result->sameAccounting(result,facts)
+                && result.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.NO_LOCAL_ROWS))
+                && result.cgmProjection().orElseThrow().graph().isEmpty());
+    }
+
     private static WorkingJournalReader.Fact meal(WorkingJournalTimeline.Result timeline){
         return timeline.rows().stream().filter(r->r.lane()==WorkingJournalTimeline.Lane.CONFIRMED_MEAL)
             .findFirst().orElseThrow().fact().orElseThrow();
@@ -120,9 +206,9 @@ public final class TestTimelineUi {
         @Override public void close(){ticket.close();ledger.close();}
     }
     private void prepareCorrection(){
-        if(busy||snapshots==null||meal(snapshots.denied()).amended())return;
+        if(busy||accountingDisplay==null||meal(accountingDisplay).amended())return;
         busy=true;render();
-        var selected=meal(snapshots.denied());
+        var selected=meal(accountingDisplay);
         IO.execute(()->{
             Pending ready=null;
             var ledger=new CoreFactLedger(fixture);
@@ -144,7 +230,7 @@ public final class TestTimelineUi {
     }
     private void confirmCorrection(){
         if(busy||pending==null)return;
-        var selected=pending;pending=null;busy=true;render();
+        var selected=pending;pending=null;busy=true;generation++;refreshing=false;admittedDisplay=null;render();
         IO.execute(()->{
             Snapshots ready=null;
             try(selected){
@@ -160,7 +246,7 @@ public final class TestTimelineUi {
                     correctionAction.setText("Результат исправления не подтверждён. Откройте TEST заново.");
                     return;
                 }
-                snapshots=refreshed;render();
+                installSnapshot(refreshed);render();
             });
         });
     }
@@ -203,13 +289,8 @@ public final class TestTimelineUi {
                 rows.add(new WorkingCgmStore.Sample("fixture-"+i,BigDecimal.valueOf(values[i]),WorkingCgmStore.Unit.MG_DL,at,at+500));
             }
             cgm.rememberBatch(PROFILE,PIN,rows);
-            var query=new WorkingJournalReader.Query(START,END,1);
-            var scope=new WorkingJournalReader.ReadScope(PROFILE,0);
-            var reader=new WorkingJournalReader(ledger,new WorkingCorrectionJournalProjection(()->PROFILE));
-            var allowed=WorkingJournalTimeline.read(reader,scope,query,cgm,Optional.of(PIN),END,
-                Duration.ofSeconds(15),Duration.ofMinutes(2),16);
-            var denied=WorkingJournalTimeline.read(reader,scope,query,cgm,Optional.empty(),END,
-                Duration.ofSeconds(15),Duration.ofMinutes(2),16);
+            var allowed=readMode(ledger,cgm,Optional.of(PIN));
+            var denied=readMode(ledger,cgm,Optional.empty());
             var allowedFacts=allowed.rows().stream().filter(r->r.lane()!=WorkingJournalTimeline.Lane.LOCAL_CGM).toList();
             if(allowed.status()!=WorkingJournalTimeline.Status.OK || denied.status()!=WorkingJournalTimeline.Status.OK
                 || !allowed.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.LOCAL_ROWS))
