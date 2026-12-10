@@ -19,6 +19,7 @@ python3 tools/check-xdrip-apk-pin.py "$file" --build-tools "$tools" \
   --approved-cert-sha256 "$cert" --published-apk-sha256 "$digest"
 python3 tools/check-installed-xdrip.py --offline-apk --build-tools "$tools" --trusted-apk "$file"
 mode="${2:-}"
+if [[ "$mode" == --verify-only ]]; then exit 0; fi
 app_pin="$digest"
 if [[ "$mode" == --wrong-digest ]]; then
   # Exact publisher APK is still independently verified above. Only CORE's test pin differs.

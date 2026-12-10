@@ -1,0 +1,165 @@
+name: V4 Lite Android APK Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a public prerelease using the permanent signing certificates'
+        required: true
+        type: boolean
+        default: false
+  push:
+    branches: [integration/v4-lite]
+    paths:
+      - '.github/workflows/v4-lite-release.yml'
+      - 'tools/ci-build-personal-set.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v4-lite-android-release
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: >-
+      github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/integration/v4-lite') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      source_sha: ${{ steps.identity.outputs.source_sha }}
+      apk_version: ${{ steps.identity.outputs.apk_version }}
+    env:
+      RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'release' || 'validation' }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Check out the integration source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || 'integration/v4-lite' }}
+          persist-credentials: false
+      - name: Record the exact revision and version
+        id: identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'source_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          printf 'apk_version=%s\n' "$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - name: JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK for the existing build and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'build-tools;34.0.0' 'platform-tools' 'emulator'
+          printf 'ANDROID_SDK_ROOT=%s\nANDROID_HOME=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+      - name: Verify the already pinned official xDrip APK
+        shell: bash
+        run: bash tests/work-apk/official-xdrip/build.sh "$RUNNER_TEMP/v4-xdrip" --verify-only
+      - name: Build and verify the four APKs
+        shell: bash
+        env:
+          APK_VERSION: ${{ steps.identity.outputs.apk_version }}
+          V4_ANDROID_SIGNING_BUNDLE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && secrets.V4_ANDROID_SIGNING_BUNDLE || '' }}
+        run: |
+          python3 -B tools/ci-build-personal-set.py --mode "$RELEASE_MODE" \
+            --version "$APK_VERSION" --output "$RUNNER_TEMP/v4-apks" \
+            --trusted-xdrip "$RUNNER_TEMP/v4-xdrip/official-xdrip.apk"
+      - name: Enable KVM for the disposable emulator
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 16 acceptance smoke on these exact APKs
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: python3 -B tests/work-apk/personal-first-restore-probe.py "$RUNNER_TEMP/v4-apks"
+      - name: Package verified release files only
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: bash
+        working-directory: ${{ runner.temp }}/v4-apks
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          zip -q glucopapa-v4-lite.zip core.apk m01.apk m02.apk m03.apk apk-inventory.json SHA256SUMS
+          sha256sum core.apk m01.apk m02.apk m03.apk apk-inventory.json SHA256SUMS glucopapa-v4-lite.zip > RELEASE_SHA256SUMS
+      - name: Transfer verified files to the publishing job
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-v4-lite
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/v4-apks/core.apk
+            ${{ runner.temp }}/v4-apks/m01.apk
+            ${{ runner.temp }}/v4-apks/m02.apk
+            ${{ runner.temp }}/v4-apks/m03.apk
+            ${{ runner.temp }}/v4-apks/apk-inventory.json
+            ${{ runner.temp }}/v4-apks/SHA256SUMS
+            ${{ runner.temp }}/v4-apks/glucopapa-v4-lite.zip
+            ${{ runner.temp }}/v4-apks/RELEASE_SHA256SUMS
+  publish:
+    if: github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: candidate
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verified-v4-lite
+          path: release-assets
+      - name: Verify and publish a prerelease
+        shell: bash
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_VERSION: ${{ needs.candidate.outputs.apk_version }}
+          SOURCE_SHA: ${{ needs.candidate.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$APK_VERSION" =~ ^[0-9]{1,9}$ && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          sha256sum -c RELEASE_SHA256SUMS
+          sha256sum -c SHA256SUMS
+          tag="v4-lite-apk-$APK_VERSION"
+          previous="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -sr 'flatten | map(.tag_name | select(test("^v4-lite-apk-[0-9]+$")) | sub("^v4-lite-apk-"; "") | tonumber) | max // 0')"
+          [[ "$previous" =~ ^[0-9]+$ && "$APK_VERSION" -gt "$previous" ]]
+          notes="$RUNNER_TEMP/v4-release-notes.md"
+          cat > "$notes" <<'EOF_NOTES'
+          Личная испытательная сборка Glucopapa V4 Lite. Скачайте ZIP, распакуйте и
+          устанавливайте четыре APK одного выпуска: CORE, Журнал, «Моя тарелка»,
+          Инсулин. Минимум Android 14. Сквозное испытание этого комплекта проведено
+          на эмуляторе Android 16. Приёмка на телефоне и живом CGM не проведена.
+          Временную сборку с другой подписью Android поверх не обновит. Не удаляйте
+          действующее приложение ради проверки и не используйте рабочий журнал
+          для первого импорта. Поддерживается закреплённый официальный xDrip+
+          99484ef-2026.11.20; его APK здесь не распространяется. М06 выключен.
+          EOF_NOTES
+          printf '\nРевизия: %s.\n' "$SOURCE_SHA" >> "$notes"
+          gh release create "$tag" core.apk m01.apk m02.apk m03.apk glucopapa-v4-lite.zip \
+            apk-inventory.json SHA256SUMS RELEASE_SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+            --title "Glucopapa V4 Lite — APK $APK_VERSION" \
+            --notes-file "$notes" --draft --prerelease
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,url,assets
