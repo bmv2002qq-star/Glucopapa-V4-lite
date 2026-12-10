@@ -90,7 +90,7 @@ def assert_absent(*labels):
 
 def signed_route(code):
     e.tap("m01","Только инъекции")
-    e.expect("m01","Показано записей: 1")
+    e.expect("m01","Подходит записей: 1")
     original=signed_injection_buttons()
     if len(original)!=1:raise AssertionError("Missing signed originating injection")
     e.tap("m01",original[0])
@@ -104,7 +104,7 @@ def signed_route(code):
     e.expect("core","Код связанной еды: "+code)
     e.expect("core","Название: FixtureLinkedShot")
     e.tap("core","Закрыть")
-    e.expect("m01","Показано записей: 1")
+    e.expect("m01","Подходит записей: 1")
     if signed_injection_buttons()!=original:raise AssertionError("Signed M01 filter or originating injection changed")
     e.tap("m01","Все записи");e.expect("m01","Показано записей: 3")
     e.receipt("m03")
@@ -117,7 +117,7 @@ def signed_route(code):
     adb("shell","am","force-stop",e.PKGS["m03"])
     e.write_form("m03","FixtureUnlinked","3","Быстрый");e.approve();e.receipt("m03")
     e.journal("Показано записей: 4")
-    e.tap("m01","Только инъекции");e.expect("m01","Показано записей: 2")
+    e.tap("m01","Только инъекции");e.expect("m01","Подходит записей: 2")
     now=signed_injection_buttons()
     if len(now)!=2:raise AssertionError("Expected exactly two signed injection rows")
     found_unlinked=False
@@ -133,7 +133,7 @@ def signed_route(code):
             found_unlinked=True
         else:
             e.expect("core","Код связанной еды: "+code)
-        e.tap("core","Закрыть");e.expect("m01","Показано записей: 2")
+        e.tap("core","Закрыть");e.expect("m01","Подходит записей: 2")
     if not found_unlinked:raise AssertionError("Unlinked fixture unavailable")
     print("PASS signed M01 unlinked injection offers no inferred meal route",flush=True)
 
