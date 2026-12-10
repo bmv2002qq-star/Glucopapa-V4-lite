@@ -1,4 +1,5 @@
 """Read-only Binder capability check on a disposable Android 16 emulator."""
+import importlib.util
 import os
 import pathlib
 import re
@@ -8,6 +9,8 @@ import sys
 root=pathlib.Path(sys.argv[1])
 core="org.glukopapa.v4.lite.core"
 m03="org.glukopapa.v4.lite.m03"
+m02="org.glukopapa.v4.lite.m02"
+m02_driver="org.glukopapa.v4.lite.test.inputdriver.mealcap"
 driver="org.glukopapa.v4.lite.test.inputdriver"
 def adb(*args,check=True):
     return subprocess.run(("adb",*args),check=check,stdout=subprocess.PIPE,
@@ -16,25 +19,46 @@ def result(component,key,*args):
     output=adb("shell","am","instrument","-w",*args,component)
     if not re.search(r"^INSTRUMENTATION_RESULT: "+key+r"=PASS\s*$",output,re.M):
         raise RuntimeError("Scope check failed: "+output[-2000:])
-    print(key+"=PASS",flush=True)
+    print(component+": "+key+"=PASS",flush=True)
 
 if adb("shell","getprop","ro.kernel.qemu").strip()!="1" or adb("shell","getprop","ro.build.version.sdk").strip()!="36":
     raise RuntimeError("Only a disposable Android 16 emulator is allowed")
-for pkg in (core,m03,driver,"org.glukopapa.v4.lite.fixture.mealpicker"):
+for pkg in (core,m02,m03,driver,m02_driver,"org.glukopapa.v4.lite.fixture.mealpicker"):
     if adb("shell","pm","path",pkg,check=False).startswith("package:"):
         raise RuntimeError("Refusing to touch a pre-existing package")
 core_apk=root/"functional-bound/core.apk"
-signer=subprocess.run((str(pathlib.Path(os.environ["ANDROID_SDK_ROOT"])/"build-tools/34.0.0/apksigner"),
-    "verify","--print-certs",str(core_apk)),check=True,text=True,stdout=subprocess.PIPE).stdout
-certs=re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$",signer,re.M)
-if len(certs)!=1:raise RuntimeError("Expected exactly one disposable CORE signer")
-for apk in (core_apk,root/"functional-bound/m03.apk",root/"fixture-input-driver.apk",
+def fingerprint(apk):
+    signer=subprocess.run((str(pathlib.Path(os.environ["ANDROID_SDK_ROOT"])/"build-tools/34.0.0/apksigner"),
+        "verify","--print-certs",str(apk)),check=True,text=True,stdout=subprocess.PIPE).stdout
+    certs=re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$",signer,re.M)
+    if len(certs)!=1:raise RuntimeError("Expected exactly one disposable signer")
+    return certs[0]
+
+meal=root/"functional-bound/m02.apk"
+ordinary=root/"functional-unbound-control/m02.apk"
+if fingerprint(meal)!=fingerprint(ordinary):
+    raise RuntimeError("Ordinary negative control must reuse the exact M02 fixture signer")
+for apk in (core_apk,meal,root/"functional-bound/m03.apk",root/"fixture-input-driver.apk",root/"fixture-capability-m02.apk",
             root/"functional-bound/fixture-meal-picker.apk"):
     if "Success" not in adb("install","-t",str(apk)).splitlines():
         raise RuntimeError("Disposable package did not install")
+# Reuse only the normal UI driver to set up a genuinely fresh profile. No restore actions.
+spec=importlib.util.spec_from_file_location("entry_ui",pathlib.Path(__file__).with_name("functional-bound-attempt-probe.py"))
+entry=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(entry)
+adb("shell","input","keyevent","82")
+entry.u.launch(entry.e.ACTS["core"])
+entry.e.tap("core","Создать локальный профиль")
+entry.e.expect("core","Техническая схема журнала: 2")
+
 baseline="org.glukopapa.v4.lite.fixture.mealpicker/org.glukopapa.v4.lite.working.FixtureMealPicker"
+m02_component=m02_driver+"/org.glukopapa.v4.lite.test.inputdriver.CapabilityPeerProbe"
 result(baseline,"capability_state","-e","fixture","GP4CAPBASELINE")
-result(driver+"/.CapabilityPeerProbe","capability_transport","-e","core_pin",certs[0])
+result(m02_component,"capability_transport","-e","core_pin",fingerprint(core_apk),"-e","fixture_mode","m02")
+result(driver+"/.CapabilityPeerProbe","capability_transport","-e","core_pin",fingerprint(core_apk))
 result(driver+"/.CapabilityPeerProbe\\$WrongPeer","capability_transport")
+if "Success" not in adb("install","-r",str(ordinary)).splitlines():
+    raise RuntimeError("Disposable same-signer ordinary control did not install")
+result(m02_component,"capability_transport","-e","fixture_mode","ordinary-m02")
 result(baseline,"capability_state","-e","fixture","GP4CAPBASELINE")
-print("PASS authenticated TEST transport only, wrong caller and stale generation/challenge denied; no facts or grants issued")
+print("PASS M02 and M03 transport in one fresh TEST profile, same-signer ordinary M02 denied, no facts or grants issued")

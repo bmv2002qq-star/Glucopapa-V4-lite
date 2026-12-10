@@ -116,7 +116,7 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
         }catch(BadParcelableException|DateTimeException|IllegalArgumentException e){return code("INVALID");}
         catch(SQLiteException|java.security.ProviderException e){return code("UNAVAILABLE");}
     }
-    private record CapabilityPeer(WorkingIpcGate.Peer identity,long version){}
+    private record CapabilityPeer(WorkingIpcGate.Peer identity,long version,long lastUpdated){}
     /** Identity only: never reads the owner registry, advances the database or issues a grant. */
     private static CapabilityPeer observeCapabilityPeer(android.content.Context context){
         int uid=android.os.Binder.getCallingUid();
@@ -125,9 +125,15 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
         var peer=AndroidWorkingCaller.observe(pm,uid);
         if(peer==null)return null;
         try{
-            var pkg=pm.getPackageInfo(peer.packageName(),android.content.pm.PackageManager.PackageInfoFlags.of(0));
-            return pkg.applicationInfo!=null && pkg.applicationInfo.uid==uid && pkg.applicationInfo.enabled
-                && peer.equals(AndroidWorkingCaller.observe(pm,uid))?new CapabilityPeer(peer,pkg.getLongVersionCode()):null;
+            var pkg=pm.getPackageInfo(peer.packageName(),android.content.pm.PackageManager.PackageInfoFlags.of(
+                android.content.pm.PackageManager.GET_META_DATA));
+            if(pkg.applicationInfo==null || pkg.applicationInfo.uid!=uid || !pkg.applicationInfo.enabled)return null;
+            // Absence of the isolated bound mode vetoes an ordinary substitute. Presence is not
+            // capability evidence: the role, real Binder UID, pinned signer and request must still match.
+            var mode=pkg.applicationInfo.metaData;
+            if(mode==null || !mode.getBoolean("org.glukopapa.v4.lite.internalAttemptV2"))return null;
+            return peer.equals(AndroidWorkingCaller.observe(pm,uid))
+                ?new CapabilityPeer(peer,pkg.getLongVersionCode(),pkg.lastUpdateTime):null;
         }catch(android.content.pm.PackageManager.NameNotFoundException|SecurityException denied){return null;}
     }
 

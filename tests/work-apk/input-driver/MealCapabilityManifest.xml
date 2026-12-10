@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.glukopapa.v4.lite.test.inputdriver.mealcap">
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
+    <application android:allowBackup="false" android:label="Disposable M02 transport probe"/>
+    <instrumentation android:name="org.glukopapa.v4.lite.test.inputdriver.CapabilityPeerProbe"
+        android:targetPackage="org.glukopapa.v4.lite.m02"/>
+</manifest>

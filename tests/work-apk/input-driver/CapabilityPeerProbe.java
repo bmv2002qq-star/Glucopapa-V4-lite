@@ -6,15 +6,16 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 
-/** Runs with the real M03 UID, or with the validation driver's mismatched package UID. */
+/** Runs with the real M02 or M03 UID, or with the validation driver's mismatched package UID. */
 public class CapabilityPeerProbe extends Instrumentation {
     private static final String CORE="org.glukopapa.v4.lite.core";
     private static final String AUTH=CORE+".attempts";
+    private static final String M02="org.glukopapa.v4.lite.m02";
     private static final String M03="org.glukopapa.v4.lite.m03";
     private static final String CHALLENGE="1".repeat(32);
-    private String corePin;
+    private String corePin,mode;
     public static final class WrongPeer extends CapabilityPeerProbe {}
-    @Override public void onCreate(Bundle a){super.onCreate(a);corePin=a.getString("core_pin");start();}
+    @Override public void onCreate(Bundle a){super.onCreate(a);corePin=a.getString("core_pin");mode=a.getString("fixture_mode","");start();}
     private static void require(boolean yes,String what){if(!yes)throw new IllegalStateException(what);}
     private static Bundle ask(int generation,String role){
         var b=new Bundle();
@@ -31,8 +32,20 @@ public class CapabilityPeerProbe extends Instrumentation {
                 if(this instanceof WrongPeer){
                     require(!M03.equals(ctx.getPackageName()) && "DENIED".equals(ipc.call(
                         "capabilities.v2",null,ask(2,"M03")).getString("code")),"Wrong package with M03 signer denied");
+                }else if("ordinary-m02".equals(mode)){
+                    require(M02.equals(ctx.getPackageName()),"Expected actual ordinary M02 UID");
+                    var pm=ctx.getPackageManager();
+                    var resolved=pm.getPackageInfo(M02,0);
+                    require(resolved.getLongVersionCode()==3,"Expected the same-signer ordinary replacement");
+                    var metadata=pm.getApplicationInfo(M02,android.content.pm.PackageManager.GET_META_DATA).metaData;
+                    require(metadata==null||!metadata.getBoolean("org.glukopapa.v4.lite.internalAttemptV2"),"Ordinary module does not advertise bound mode");
+                    var request=ask(2,"M02");request.putLong("peerVersion",3);
+                    require("DENIED".equals(ipc.call("capabilities.v2",null,request).getString("code")),
+                        "Same-signer ordinary M02 rejected despite correct role and installed version");
                 }else{
-                    require(M03.equals(ctx.getPackageName()) && corePin!=null && corePin.matches("[a-f0-9]{64}"),"Exact M03 fixture signer setup");
+                    var role="m02".equals(mode)?"M02":"M03";
+                    require((role.equals("M02")?M02:M03).equals(ctx.getPackageName())
+                        && corePin!=null && corePin.matches("[a-f0-9]{64}"),"Exact role fixture signer setup");
                     var loader=ctx.getClassLoader();
                     var endpoint=loader.loadClass("org.glukopapa.v4.lite.working.WorkingFactProposalClient$CoreEndpoint");
                     var core=endpoint.getConstructor(String.class,String.class,String.class).newInstance(AUTH,CORE,corePin);
@@ -40,6 +53,10 @@ public class CapabilityPeerProbe extends Instrumentation {
                         .getDeclaredMethod("capabilities",android.content.Context.class,endpoint);
                     client.setAccessible(true);
                     require(Boolean.TRUE.equals(client.invoke(null,ctx,core)),"Packaged peer client did not accept authenticated transport");
+                    var accepted=ipc.call("capabilities.v2",null,ask(2,role));
+                    require("TRANSPORT_ONLY".equals(accepted.getString("code"))&&role.equals(accepted.getString("role")),
+                        "Real Binder response is bound to this peer role");
+                    if(role.equals("M03")){
                     var wrongCore=endpoint.getConstructor(String.class,String.class,String.class).newInstance(AUTH,CORE,"0".repeat(64));
                     require(Boolean.FALSE.equals(client.invoke(null,ctx,wrongCore)),"Client trusted an unpinned CORE");
                     require("INVALID".equals(ipc.call("capabilities.v2",null,ask(1,"M03")).getString("code")),"Old generation");
@@ -56,6 +73,7 @@ public class CapabilityPeerProbe extends Instrumentation {
                     var next=ask(2,"M03");next.putString("challenge","2".repeat(32));
                     require(Boolean.FALSE.equals(matches.invoke(null,parse.invoke(null,next),fresh)),
                         "A real preceding response cannot satisfy the next challenge");
+                    }
                     var lookup=new Bundle();lookup.putString("profile","local-owner");
                     require("DENIED".equals(ipc.call("lookup.v2",null,lookup).getString("code")),
                         "Transport proof must not authorize a receipt lookup");

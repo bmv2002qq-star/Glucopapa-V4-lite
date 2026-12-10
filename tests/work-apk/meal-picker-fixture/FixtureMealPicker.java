@@ -35,16 +35,19 @@ public final class FixtureMealPicker extends Instrumentation {
                     || (core.getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_TEST_ONLY)==0)
                     throw new IllegalStateException("Protected emulator baseline only");
                 var owner=core.getSharedPreferences("working-owner",0);
-                if(owner.getLong("journalGrant",0)!=0 || owner.getLong("mealRecordGrant",0)!=0
+                if(!owner.getBoolean("ownerConfigured",false) || owner.getLong("journalGrant",0)!=0 || owner.getLong("mealRecordGrant",0)!=0
                     || owner.getLong("injectionRecordGrant",0)!=0)
                     throw new IllegalStateException("Capability mode cannot grant access");
                 var path=core.getDatabasePath(CoreFactLedger.DB);
-                if(path.exists()){
-                    try(var db=android.database.sqlite.SQLiteDatabase.openDatabase(path.getPath(),null,
-                            android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
-                        var rows=db.rawQuery("SELECT COUNT(*) FROM core_fact",null)){
-                        if(!rows.moveToFirst()||rows.getLong(0)!=0)throw new IllegalStateException("Unexpected facts");
-                    }
+                if(!path.isFile())throw new IllegalStateException("Expected seeded empty TEST profile");
+                try(var db=android.database.sqlite.SQLiteDatabase.openDatabase(path.getPath(),null,
+                        android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                    var rows=db.rawQuery("SELECT COUNT(*) FROM core_fact",null);
+                    var profile=db.rawQuery("SELECT profile_id,epoch,revision FROM core_profile",null)){
+                    if(db.getVersion()!=2||!rows.moveToFirst()||rows.getLong(0)!=0
+                        || !profile.moveToFirst()||!"local-owner".equals(profile.getString(0))
+                        || profile.getLong(1)!=0||profile.getLong(2)!=0||profile.moveToNext())
+                        throw new IllegalStateException("Expected one unchanged fresh V2 TEST profile and no facts");
                 }
                 var result=new Bundle();result.putString("capability_state","PASS");
                 finish(Activity.RESULT_OK,result);return;

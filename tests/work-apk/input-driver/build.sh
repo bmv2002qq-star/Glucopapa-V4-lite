@@ -11,7 +11,12 @@ mkdir -p "$tmp/classes" "$tmp/dex"
 testdir=tests/work-apk/input-driver
 sources=("$testdir/ExactFieldInput.java")
 manifest="$testdir/AndroidManifest.xml"
-if [[ "${PROBE_BOUND_CAPABILITIES:-false}" == true ]]; then
+apk=fixture-input-driver.apk
+if [[ "${PROBE_BOUND_CAPABILITIES:-false}" == m02 ]]; then
+  sources=("$testdir/CapabilityPeerProbe.java")
+  manifest="$testdir/MealCapabilityManifest.xml"
+  apk=fixture-capability-m02.apk
+elif [[ "${PROBE_BOUND_CAPABILITIES:-false}" == true ]]; then
   sources+=("$testdir/CapabilityPeerProbe.java")
   sed '/<\/manifest>/i\    <queries><package android:name="org.glukopapa.v4.lite.core"/></queries>\n    <instrumentation android:name=".CapabilityPeerProbe" android:targetPackage="org.glukopapa.v4.lite.m03"/>\n    <instrumentation android:name=".CapabilityPeerProbe$WrongPeer" android:targetPackage="org.glukopapa.v4.lite.test.inputdriver"/>' "$manifest" > "$tmp/cap-manifest.xml"
   manifest="$tmp/cap-manifest.xml"
@@ -23,5 +28,5 @@ fi
 (cd "$tmp/dex" && zip -q "$tmp/unsigned.apk" classes*.dex)
 "$tools/zipalign" -f 4 "$tmp/unsigned.apk" "$tmp/aligned.apk"
 "$tools/apksigner" sign --ks "$PROBE_M03_KEY" --ks-key-alias "$WORK_ENTRY_ALIAS" --ks-pass env:WORK_ENTRY_PASS \
-  --out "$out/fixture-input-driver.apk" "$tmp/aligned.apk"
-"$tools/apksigner" verify "$out/fixture-input-driver.apk"
+  --out "$out/$apk" "$tmp/aligned.apk"
+"$tools/apksigner" verify "$out/$apk"

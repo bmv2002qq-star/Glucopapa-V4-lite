@@ -82,6 +82,7 @@ if [[ "${2:-}" == functional-bound ]]; then
   done
   PROBE_M03_KEY="$tmp/m03.p12" PROBE_BOUND_CAPABILITIES="$first_restore_q" bash tests/work-apk/input-driver/build.sh "$1"
   if [[ "$first_restore_q" == true ]]; then
+    PROBE_M03_KEY="$tmp/m02.p12" PROBE_BOUND_CAPABILITIES=m02 bash tests/work-apk/input-driver/build.sh "$1"
     PROBE_CORE_KEY="$tmp/core.p12" bash tests/work-apk/transfer/build-instrument.sh "$1/functional-bound" meal-picker
   fi
   WORK_ENTRY_KEYSTORE="$tmp/m02.p12" WORK_ENTRY_VERSION_CODE=3 \
