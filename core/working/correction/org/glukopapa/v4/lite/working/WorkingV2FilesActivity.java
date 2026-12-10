@@ -202,7 +202,7 @@ public class WorkingV2FilesActivity extends Activity {
                 String owner=profile();if(owner==null)throw new IOException("No active owner");
                 exact=read(uri);
                 var restore=new WorkingCorrectionRestore(this,db.getWritableDatabase(),this::profile,SystemClock::elapsedRealtime);
-                var review=firstRestoreOnly()?restore.prepareForFirstOwner(exact,firstRestoreOwner(),key):restore.prepare(exact,owner,key);
+                var review=firstRestoreOnly()?restore.prepareForFirstOwner(exact,firstRestoreOwner(),key,this::activeOwner):restore.prepare(exact,owner,key);
                 runOnUiThread(()->{
                     if(!alive || token!=visibleGeneration){review.close();show("Предпросмотр закрыт.",false);return;}
                     if(firstRestoreOnly()&&!activeOwner()){review.close();show(firstRestoreBlockedMessage(),false);return;}

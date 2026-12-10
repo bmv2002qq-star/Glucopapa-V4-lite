@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -40,12 +41,13 @@ final class WorkingCorrectionRestore {
         private final Stamp current;
         private final boolean emptyOnly;
         private final WorkingOwnerState firstOwner;
+        private final BooleanSupplier firstPairCurrent;
         private final WorkingCorrectionArchive.Review saved;
         private byte[] exact;
         private Review(WorkingCorrectionRestore origin,String profile,long start,Stamp current,WorkingCorrectionArchive.Review saved,
-                       byte[] exact,boolean emptyOnly,WorkingOwnerState firstOwner){
+                       byte[] exact,boolean emptyOnly,WorkingOwnerState firstOwner,BooleanSupplier firstPairCurrent){
             this.origin=origin;this.profile=profile;this.start=start;this.current=current;this.saved=saved;this.exact=exact;
-            this.emptyOnly=emptyOnly;this.firstOwner=firstOwner;
+            this.emptyOnly=emptyOnly;this.firstOwner=firstOwner;this.firstPairCurrent=firstPairCurrent;
         }
         private void requireActive(WorkingCorrectionRestore claimant,long now)throws IOException {
             if(origin!=claimant || now<start || now-start>=120_000)throw new IOException("Closed or expired review");
@@ -54,6 +56,13 @@ final class WorkingCorrectionRestore {
             requireActive(claimant,now);
             if(exact==null)throw new IOException("Closed or expired review");
             var result=exact;exact=null;return result;
+        }
+        private void requireFirstPair()throws IOException {
+            if(firstOwner==null)return;
+            try{
+                if(firstPairCurrent.getAsBoolean())return;
+            }catch(RuntimeException e){throw new IOException("Restore companion pair changed",e);}
+            throw new IOException("Restore companion pair changed");
         }
         long currentFacts(){return current.facts();}
         long incomingFacts(){return saved.facts();}
@@ -68,21 +77,22 @@ final class WorkingCorrectionRestore {
     }
 
     Review prepare(byte[] packed,String profile,char[] phrase)throws IOException {
-        return prepare(packed,profile,phrase,false,null);
+        return prepare(packed,profile,phrase,false,null,null);
     }
 
     /** Trial only. This ticket cannot replace a journal or be reused after a prior restore. */
     Review prepareEmpty(byte[] packed,String profile,char[] phrase)throws IOException {
-        return prepare(packed,profile,phrase,true,null);
+        return prepare(packed,profile,phrase,true,null,null);
     }
 
     /** Prerequisite for an owner-facing flow. The ticket can never fall back to replacement. */
-    Review prepareForFirstOwner(byte[] packed,WorkingOwnerState owner,char[] phrase)throws IOException {
+    Review prepareForFirstOwner(byte[] packed,WorkingOwnerState owner,char[] phrase,BooleanSupplier firstPairCurrent)throws IOException {
         if(owner==null||!owner.firstRestoreAccessUnused())throw new IOException("Owner has granted module access");
-        return prepare(packed,WorkingOwnerState.PROFILE,phrase,true,owner);
+        if(firstPairCurrent==null)throw new IOException("Restore companion pair required");
+        return prepare(packed,WorkingOwnerState.PROFILE,phrase,true,owner,firstPairCurrent);
     }
 
-    private Review prepare(byte[] packed,String profile,char[] phrase,boolean emptyOnly,WorkingOwnerState firstOwner)throws IOException {
+    private Review prepare(byte[] packed,String profile,char[] phrase,boolean emptyOnly,WorkingOwnerState firstOwner,BooleanSupplier firstPairCurrent)throws IOException {
         if(packed==null || packed.length>WorkingBackupEnvelope.MAX_PACKED || !owned(profile))throw new IOException("Unowned archive");
         var exact=packed.clone();boolean keep=false;
         try{
@@ -91,7 +101,9 @@ final class WorkingCorrectionRestore {
             if(emptyOnly&&saved.facts()==0)throw new IOException("No archived facts to recover");
             if(!owned(profile) || !stamp.equals(stableStamp(profile,emptyOnly)))throw new IOException("Stale review");
             if(firstOwner!=null&&!firstOwner.firstRestoreAccessUnused())throw new IOException("Owner has granted module access");
-            keep=true;return new Review(this,profile,elapsed.getAsLong(),stamp,saved,exact,emptyOnly,firstOwner);
+            var review=new Review(this,profile,elapsed.getAsLong(),stamp,saved,exact,emptyOnly,firstOwner,firstPairCurrent);
+            review.requireFirstPair();
+            keep=true;return review;
         }finally{if(!keep)Arrays.fill(exact,(byte)0);}
     }
 
@@ -109,6 +121,7 @@ final class WorkingCorrectionRestore {
                 long maximum=Math.max(review.current.epoch(),review.saved.epoch());
                 if(maximum>=CoreFactLedger.MAX_SAFE)throw new IOException("Epoch limit");
                 review.requireActive(this,elapsed.getAsLong());
+                review.requireFirstPair();
                 var original=protect(review,phrase);
                 long newEpoch=maximum+1;
                 return archive.withVerified(db,bytes,review.profile,phrase,(source,verified)->{
@@ -164,6 +177,8 @@ final class WorkingCorrectionRestore {
             try(var q=db.rawQuery("PRAGMA foreign_key_check",null)){if(q.moveToFirst())throw new IOException("Restored links invalid");}
             if(!owned(profile))throw new IOException("Owner scope changed");
             review.requireActive(this,elapsed.getAsLong());
+            // Last sampled install identity before success; PackageManager changes are not locked by SQLite.
+            review.requireFirstPair();
             db.setTransactionSuccessful();
         }catch(android.database.sqlite.SQLiteException e){throw new IOException("V2 restore rolled back",e);}
         finally{db.endTransaction();}

@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.glukopapa.v4.lite.contract.FactCodec;
 import org.glukopapa.v4.lite.contract.FactIntent;
@@ -28,6 +29,65 @@ public class CorrectionRestoreInstrument extends Instrumentation {
     }
     private static String value(SQLiteDatabase db,String query,String... vals){
         try(var q=db.rawQuery(query,vals)){check(q.moveToFirst(),"Missing value");return q.getString(0);}
+    }
+
+    private static List<java.nio.file.Path> originals(java.nio.file.Path directory)throws IOException{
+        try(var files=Files.list(directory)){return files.sorted().toList();}
+    }
+    private static void assertEmptyTarget(SQLiteDatabase db){
+        check("0:0".equals(value(db,"SELECT epoch||':'||revision FROM core_profile")),"Guard denial changed head");
+        check("0".equals(value(db,"SELECT count(*) FROM core_fact")),"Guard denial wrote facts");
+        check("0".equals(value(db,"SELECT count(*) FROM core_correction_event")),"Guard denial wrote corrections");
+        check("0".equals(value(db,"SELECT count(*) FROM core_correction_receipt")),"Guard denial wrote receipts");
+    }
+    private static void checkCompanionContinuity(Context c,SQLiteDatabase db,WorkingCorrectionRestore restore,
+                                                  WorkingOwnerState owner,byte[] archive,char[] phrase)throws Exception{
+        var recovery=c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2");
+        var before=originals(recovery);
+        var expectedSource=archive.clone();
+        var pairCurrent=new AtomicBoolean(true);
+        try{
+            reject(()->restore.prepareForFirstOwner(archive,owner,phrase,null),"companion pair required");
+            try(var ticket=restore.prepareForFirstOwner(archive,owner,phrase,pairCurrent::get)){
+                pairCurrent.set(false); // The exact approved pair became unavailable after preview.
+                reject(()->restore.confirmed(ticket,phrase),"companion pair changed");
+                reject(()->restore.confirmed(ticket,phrase),"Closed");
+            }
+            pairCurrent.set(true);
+            try(var ticket=restore.prepareForFirstOwner(archive,owner,phrase,()->{
+                if(!pairCurrent.get())throw new IllegalStateException("Fixture query failed");
+                return true;
+            })){
+                pairCurrent.set(false);
+                reject(()->restore.confirmed(ticket,phrase),"companion pair changed");
+            }
+            assertEmptyTarget(db);
+            check(before.equals(originals(recovery)),"Early denial published a protected original");
+            check(Arrays.equals(expectedSource,archive),"Early denial altered the source archive");
+            var lateCheck=new AtomicBoolean(false);
+            try(var ticket=restore.prepareForFirstOwner(archive,owner,phrase,()->{
+                if(!db.inTransaction())return true;
+                lateCheck.set(true);
+                return false;
+            })){
+                reject(()->restore.confirmed(ticket,phrase),"companion pair changed");
+            }
+            check(lateCheck.get(),"Fixture never reached transactional continuity check");
+            assertEmptyTarget(db);
+            check(Arrays.equals(expectedSource,archive),"Rollback altered the source archive");
+            var added=originals(recovery).stream().filter(p->!before.contains(p)).toList();
+            check(added.size()==1,"Late rollback should retain exactly one protected original");
+            var protectedData=Files.readAllBytes(added.get(0));
+            try{
+                var checked=new WorkingCorrectionArchive(c).review(db,protectedData,WorkingOwnerState.PROFILE,phrase);
+                check(checked.epoch()==0 && checked.facts()==0 && checked.corrections()==0,
+                    "Late denial did not retain the pre-restore snapshot");
+            }finally{Arrays.fill(protectedData,(byte)0);}
+            System.out.println("PASS first-owner restore refuses missing or changed companion guard before protection and rolls back late denial");
+        }finally{
+            Arrays.fill(expectedSource,(byte)0);
+            for(var file:originals(recovery))if(!before.contains(file))Files.deleteIfExists(file);
+        }
     }
 
     private static void checkEmptyOnly(Context c,byte[] archive,String profile,char[] phrase,String originalId,String digest)throws Exception{
@@ -50,18 +110,18 @@ public class CorrectionRestoreInstrument extends Instrumentation {
             var restore=new WorkingCorrectionRestore(c,db,()->profile,()->50);
             var prefs=c.getSharedPreferences("working-owner",Context.MODE_PRIVATE);
             var owner=new WorkingOwnerState(c);
-            reject(()->restore.prepareForFirstOwner(archive,owner,phrase),"Owner has granted module access");
+            reject(()->restore.prepareForFirstOwner(archive,owner,phrase,()->true),"Owner has granted module access");
             check(prefs.edit().putBoolean("ownerConfigured",true).commit(),"Fixture owner acknowledgement");
-            try(var ticket=restore.prepareForFirstOwner(archive,owner,phrase)){
+            try(var ticket=restore.prepareForFirstOwner(archive,owner,phrase,()->true)){
                 check(owner.toggleRecord(ConfirmedFactWriter.Role.M02),"Issue access after preview");
                 reject(()->restore.confirmed(ticket,phrase),"Owner has granted module access");
                 check("0".equals(value(db,"SELECT count(*) FROM core_fact")),"Permission change must not import facts");
             }
             check(owner.toggleRecord(ConfirmedFactWriter.Role.M02),"Revoke access without removing its history");
             check(owner.recordGrant(ConfirmedFactWriter.Role.M02)==0,"Access no longer enabled");
-            reject(()->restore.prepareForFirstOwner(archive,owner,phrase),"Owner has granted module access");
+            reject(()->restore.prepareForFirstOwner(archive,owner,phrase,()->true),"Owner has granted module access");
             check(prefs.edit().putString("journalGrant","damaged").commit(),"Fixture malformed grant");
-            reject(()->restore.prepareForFirstOwner(archive,owner,phrase),"Owner has granted module access");
+            reject(()->restore.prepareForFirstOwner(archive,owner,phrase,()->true),"Owner has granted module access");
             // Fixture-only clean slate between independent cases, not an app operation.
             check(prefs.edit().clear().putBoolean("ownerConfigured",true).commit(),"Reset isolated owner fixture");
             try(var ticket=restore.prepareEmpty(archive,profile,phrase)){
@@ -71,7 +131,8 @@ public class CorrectionRestoreInstrument extends Instrumentation {
                 check("0".equals(value(db,"SELECT count(*) FROM core_fact")),"Stale empty review must write nothing");
             }
             db.execSQL("UPDATE core_profile SET epoch=0 WHERE profile_id=?",new Object[]{profile});
-            try(var ticket=restore.prepareForFirstOwner(archive,owner,phrase)){
+            checkCompanionContinuity(c,db,restore,owner,archive,phrase);
+            try(var ticket=restore.prepareForFirstOwner(archive,owner,phrase,()->true)){
                 var result=restore.confirmed(ticket,phrase);
                 fixtureOriginal=c.getNoBackupFilesDir().toPath().resolve("pre-restore-correction-v2")
                     .resolve(result.protectedOriginal());
@@ -79,7 +140,7 @@ public class CorrectionRestoreInstrument extends Instrumentation {
             }
             check(digest.equals(value(db,"SELECT request_digest FROM core_fact WHERE fact_id=?",originalId)),"Base receipt changed");
             check(originalId.equals(value(db,"SELECT meal_fact_id FROM core_fact WHERE kind='INJECTION'")),"Meal link changed");
-            reject(()->restore.prepareForFirstOwner(archive,owner,phrase),"fresh empty journal");
+            reject(()->restore.prepareForFirstOwner(archive,owner,phrase,()->true),"fresh empty journal");
             System.out.println("PASS first-owner restore rejects changed, revoked or malformed module grants and imports nothing");
             System.out.println("PASS empty-only V2 recovery validates a fresh profile twice, keeps the exact receipt and meal link, and cannot run twice");
         }finally{
