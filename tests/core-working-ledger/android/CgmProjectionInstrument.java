@@ -438,6 +438,49 @@ public final class CgmProjectionInstrument extends Instrumentation {
     private static java.util.List<String> ids(WorkingJournalTimeline.Result result) {
         return result.rows().stream().map(row->row.lane().name()+":"+row.id()).toList();
     }
+    private void awaitLauncher(android.app.Activity screen){
+        for(int attempt=0;attempt<100;attempt++){
+            final boolean[] ready={false};
+            runOnMainSync(()->{
+                var content=(android.view.ViewGroup)screen.findViewById(android.R.id.content);
+                if(content!=null && content.getChildCount()>0){
+                    var scroll=(android.widget.ScrollView)content.getChildAt(0);
+                    var body=(android.widget.LinearLayout)scroll.getChildAt(0);
+                    ready[0]=body.getChildAt(1).isEnabled();
+                }
+            });
+            if(ready[0])return;
+            android.os.SystemClock.sleep(50);
+        }
+        throw new AssertionError("Launcher synthetic SQLite read did not finish");
+    }
+
+    private static java.util.List<CoreFactLedger.Receipt> launcherReceipts(android.content.Context context){
+        var fixture=TestTimelineUi.fixtureContext(context);
+        check(!fixture.getDatabasePath(CoreFactLedger.DB).equals(context.getDatabasePath(CoreFactLedger.DB))
+            && !fixture.getDatabasePath(WorkingCgmStore.DB).equals(context.getDatabasePath(WorkingCgmStore.DB)),
+            "Launcher SQL uses distinct fixture paths");
+        try(var ledger=new CoreFactLedger(fixture)){
+            var p=TestTimelineUi.PROFILE;
+            var m02=new ConfirmedFactWriter.VerifiedScope(p,0,ConfirmedFactWriter.Role.M02);
+            var m03=new ConfirmedFactWriter.VerifiedScope(p,0,ConfirmedFactWriter.Role.M03);
+            var writer=new ConfirmedFactWriter(ledger);
+            var meal=writer.receipt(m02,TestTimelineUi.MEAL_REQUEST);
+            var shot=writer.receipt(m03,TestTimelineUi.SHOT_REQUEST);
+            var reader=new WorkingJournalReader(ledger);
+            var scope=new WorkingJournalReader.ReadScope(p,0);
+            var head=ledger.head(p);
+            var page=reader.page(scope,new WorkingJournalReader.Query(TestTimelineUi.START,TestTimelineUi.END,2),null);
+            check(head.revision()==2 && page.status()==WorkingJournalReader.Status.OK && page.next()==null
+                && page.facts().stream().map(WorkingJournalReader.Fact::id).toList()
+                    .equals(java.util.List.of(meal.factId(),shot.factId()))
+                && meal.status()==CoreFactLedger.Status.COMMITTED && shot.status()==CoreFactLedger.Status.COMMITTED
+                && reader.linkedMeal(scope,head,shot.factId()).id().equals(meal.factId()),
+                "Only two authentic receipts in SQL and explicit injection link resolves");
+            return java.util.List.of(meal,shot);
+        }
+    }
+
     private void verifyTimelineLauncher(android.content.Context context) throws Exception {
         var pkg=context.getPackageName();
         var manager=context.getPackageManager();
@@ -450,9 +493,15 @@ public final class CgmProjectionInstrument extends Instrumentation {
         check(launch!=null && "org.glukopapa.v4.lite.research.JournalTimelineTestActivity"
             .equals(launch.getComponent().getClassName()),"Android package launcher resolves to the TEST timeline");
         launch.putExtra("test_show_cgm",false).putExtra("external_value","external-probe-text");
+        var fixture=TestTimelineUi.fixtureContext(context);
+        // CI starts from a disposable probe. Ensure this route, not an instrument-side seed, creates the facts.
+        check(!fixture.getDatabasePath(CoreFactLedger.DB).exists()&&!fixture.getDatabasePath(WorkingCgmStore.DB).exists(),
+            "Launcher fixture was not seeded by instrumentation");
         var screen=startActivitySync(launch);
+        java.util.List<CoreFactLedger.Receipt> first;
         try {
-            waitForIdleSync();
+            awaitLauncher(screen);
+            first=launcherReceipts(context);
             final Throwable[] failure={null};
             runOnMainSync(()->{
                 try{
@@ -464,19 +513,30 @@ public final class CgmProjectionInstrument extends Instrumentation {
                     var nativeTimeline=(WorkingJournalTimelineView)body.getChildAt(2);
                     var gaps=(android.widget.TextView)nativeTimeline.getChildAt(2);
                     var facts=(android.widget.LinearLayout)nativeTimeline.getChildAt(3);
+                    var nutrition=(android.widget.TextView)nativeTimeline.getChildAt(4);
+                    var confirmed=nutrition.getText().toString();
+                    check(confirmed.contains("Углеводы: 3.25 г"),"Launcher shows SQLite-projected confirmed nutrition");
                     check(TestTimelineUi.TITLE.contentEquals(title.getText())
                         && gaps.getText().toString().contains("пропуски 1; конфликт времени 1")
                         && facts.getChildCount()==2,"Actual launcher shows the deterministic samples, ignores extra inputs");
                     check(button.performClick()
                         && !gaps.getText().toString().contains("пропуски 1")
-                        && facts.getChildCount()==2,"Toggle hides unapproved CGM without clearing accounting rows");
+                        && facts.getChildCount()==2 && confirmed.contentEquals(nutrition.getText()),
+                        "Toggle hides unapproved CGM without changing confirmed facts or totals");
                     check(button.performClick()
                         && gaps.getText().toString().contains("пропуски 1; конфликт времени 1")
                         && facts.getChildCount()==2,"Toggle recovers deterministic fixture view without duplicate rows");
                 }catch(RuntimeException|AssertionError e){failure[0]=e;}
             });
             if(failure[0]!=null)throw new AssertionError("Activity entry-point scenario failed",failure[0]);
+            check(first.equals(launcherReceipts(context)),"Both UI toggles preserve exact SQLite receipts");
         }finally{runOnMainSync(screen::finish);}
+        waitForIdleSync();
+        var again=startActivitySync(launch);
+        try{
+            awaitLauncher(again);
+            check(first.equals(launcherReceipts(context)),"Activity relaunch reopens the same receipts and creates no duplicates");
+        }finally{runOnMainSync(again::finish);}
     }
 
     @Override public void onStart(){
@@ -538,7 +598,7 @@ public final class CgmProjectionInstrument extends Instrumentation {
             result.putString("nutrition","PASS: pinned confirmed food totals; explicit zero, missing, no meals, correction and CGM independence");
             result.putString("pagination","PASS: pinned real SQLite pages, sparse cursor, replay/scope/revision/correction rejection, exact cap");
             verifyTimelineLauncher(context);
-            result.putString("launcher","PASS: no permissions; actual TEST launcher ignored extras; synthetic CGM toggle preserved exactly two accounting rows");
+            result.putString("launcher","PASS: no permissions; TEST launcher seeds its own SQLite; repeat/relaunch retains two exact linked receipts; CGM toggle preserves totals");
             result.putString("result","PASS");
             result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval; same owner/window joins synthetic CGM with receipt-backed meal and linked injection without mutating CORE; native timeline renders gap reasons and no bridge");
             finish(Activity.RESULT_OK,result);
