@@ -18,6 +18,41 @@ final class BoundFactClient {
             return info.metaData!=null && info.metaData.getBoolean("org.glukopapa.v4.lite.internalAttemptV2");
         }catch(PackageManager.NameNotFoundException e){return false;}
     }
+    /** Synchronous TEST transport probe, never a mode switch or grant. */
+    static boolean capabilities(Context c,CoreEndpoint e){
+        var role=switch(c.getPackageName()){
+            case "org.glukopapa.v4.lite.m02" -> "M02";
+            case "org.glukopapa.v4.lite.m03" -> "M03";
+            default -> "";
+        };
+        if(role.isEmpty() || Looper.myLooper()==Looper.getMainLooper() || !enabled(c)
+            || android.os.Build.VERSION.SDK_INT!=36 || !"ranchu".equals(android.os.Build.HARDWARE)
+            || !"org.glukopapa.v4.lite.core.attempts".equals(e.authority())
+            || !"org.glukopapa.v4.lite.core".equals(e.packageName()))return false;
+        var pm=c.getPackageManager();
+        try{
+            var self=pm.getPackageInfo(c.getPackageName(),0);
+            var before=pm.getPackageInfo(e.packageName(),0);
+            if(before.applicationInfo==null
+                || (before.applicationInfo.flags&android.content.pm.ApplicationInfo.FLAG_TEST_ONLY)==0 || !trusted(pm,e))
+                return false;
+            var challenge=java.util.UUID.randomUUID().toString().replace("-","");
+            var request=new BoundCapabilities.Request(role,self.getLongVersionCode(),before.getLongVersionCode(),challenge);
+            try(var ipc=c.getContentResolver().acquireUnstableContentProviderClient(
+                new Uri.Builder().scheme("content").authority(e.authority()).build())){
+                if(ipc==null||!trusted(pm,e))return false;
+                var reply=ipc.call(BoundCapabilities.METHOD,null,BoundCapabilities.bundle(request));
+                var after=pm.getPackageInfo(e.packageName(),0);
+                return trusted(pm,e) && after.applicationInfo!=null
+                    && after.applicationInfo.uid==before.applicationInfo.uid
+                    && after.lastUpdateTime==before.lastUpdateTime
+                    && after.getLongVersionCode()==before.getLongVersionCode()
+                    && BoundCapabilities.matches(request,reply);
+            }
+        }catch(PackageManager.NameNotFoundException|SecurityException|RemoteException|BadParcelableException|IllegalArgumentException e1){
+            return false;
+        }
+    }
     static Draft issue(Context c,CoreEndpoint e,Draft draft) {
         if(draft.proof()!=null)return null;
         var response=call(c,e,draft,"issue.v2",data(draft));

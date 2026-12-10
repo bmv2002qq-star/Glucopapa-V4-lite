@@ -80,7 +80,10 @@ if [[ "${2:-}" == functional-bound ]]; then
     WORK_ENTRY_BOUND_TRIAL=true WORK_ENTRY_KEYSTORE="$tmp/$role.p12" WORK_ENTRY_VERSION_CODE=2 \
       bash tools/build-work-entry.sh "$role" "$1/functional-bound"
   done
-  PROBE_M03_KEY="$tmp/m03.p12" bash tests/work-apk/input-driver/build.sh "$1"
+  PROBE_M03_KEY="$tmp/m03.p12" PROBE_BOUND_CAPABILITIES="$first_restore_q" bash tests/work-apk/input-driver/build.sh "$1"
+  if [[ "$first_restore_q" == true ]]; then
+    PROBE_CORE_KEY="$tmp/core.p12" bash tests/work-apk/transfer/build-instrument.sh "$1/functional-bound" meal-picker
+  fi
   WORK_ENTRY_KEYSTORE="$tmp/m02.p12" WORK_ENTRY_VERSION_CODE=3 \
     bash tools/build-work-entry.sh m02 "$1/functional-unbound-control"
 fi

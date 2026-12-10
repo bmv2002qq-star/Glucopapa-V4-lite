@@ -334,7 +334,8 @@ JAVA
     trial_sources+=(core/attempt/src/main/java/org/glukopapa/v4/lite/attempt/WorkAttemptBinding.java
       core/attempt/src/main/java/org/glukopapa/v4/lite/attempt/WorkAttemptDraftFraming.java
       core/working/attempt/org/glukopapa/v4/lite/working/WorkingProtectedAttempts.java
-      core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java)
+      core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java
+      contracts/working/android/org/glukopapa/v4/lite/working/BoundCapabilities.java)
   fi
   xdrip_sha="${WORK_XDRIP_SIGNER_SHA256:-}"
   xdrip_version="${WORK_XDRIP_VERSION_CODE:-0}"

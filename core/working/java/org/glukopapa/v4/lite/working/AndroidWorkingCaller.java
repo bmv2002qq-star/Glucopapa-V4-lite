@@ -48,7 +48,7 @@ final class AndroidWorkingCaller {
         return new WorkingFactIntake.Lease(uid,profile,active.epoch(),role,active.grant());
     }
 
-    private static WorkingIpcGate.Peer observe(PackageManager pm, int uid) {
+    static WorkingIpcGate.Peer observe(PackageManager pm, int uid) {
         try {
             String[] names = pm.getPackagesForUid(uid);
             if (names == null || names.length != 1 || names[0] == null) return null;

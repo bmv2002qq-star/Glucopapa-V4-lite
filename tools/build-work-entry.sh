@@ -21,7 +21,9 @@ bound_trial="${WORK_ENTRY_BOUND_TRIAL:-false}"
 entry_sources=()
 bound_source=contracts/working/android/org/glukopapa/v4/lite/working/BoundFactClient.java
 for source in contracts/working/android/org/glukopapa/v4/lite/working/*.java; do
-  if [[ "$bound_trial" == true || "$source" != "$bound_source" ]]; then entry_sources+=("$source"); fi
+  if [[ "$bound_trial" == true || ( "$source" != "$bound_source" && "$source" != */BoundCapabilities.java ) ]]; then
+    entry_sources+=("$source")
+  fi
 done
 if [[ "$bound_trial" == true ]]; then
   cat > "$tmp/EntryAttemptPort.java" <<'JAVA'

@@ -35,8 +35,9 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
     }
     @Override public boolean onCreate() { return trial(); }
     @Override public Bundle call(String method,String arg,Bundle input) {
-        if(!trial() || method==null || arg!=null || input==null || !Set.of("issue.v2","offer.v2","lookup.v2").contains(method))
-            return code("DENIED");
+        if(!trial() || method==null || arg!=null || input==null)return code("DENIED");
+        if(BoundCapabilities.METHOD.equals(method))return capabilities(input);
+        if(!Set.of("issue.v2","offer.v2","lookup.v2").contains(method))return code("DENIED");
         var stage=WorkFactStageProvider.boundTrialService();
         if(stage==null)return code("UNAVAILABLE");
         try {
@@ -115,6 +116,45 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
         }catch(BadParcelableException|DateTimeException|IllegalArgumentException e){return code("INVALID");}
         catch(SQLiteException|java.security.ProviderException e){return code("UNAVAILABLE");}
     }
+    private record CapabilityPeer(WorkingIpcGate.Peer identity,long version){}
+    /** Identity only: never reads the owner registry, advances the database or issues a grant. */
+    private static CapabilityPeer observeCapabilityPeer(android.content.Context context){
+        int uid=android.os.Binder.getCallingUid();
+        if(uid<=0 || uid==android.os.Process.myUid())return null;
+        var pm=context.getPackageManager();
+        var peer=AndroidWorkingCaller.observe(pm,uid);
+        if(peer==null)return null;
+        try{
+            var pkg=pm.getPackageInfo(peer.packageName(),android.content.pm.PackageManager.PackageInfoFlags.of(0));
+            return pkg.applicationInfo!=null && pkg.applicationInfo.uid==uid && pkg.applicationInfo.enabled
+                && peer.equals(AndroidWorkingCaller.observe(pm,uid))?new CapabilityPeer(peer,pkg.getLongVersionCode()):null;
+        }catch(android.content.pm.PackageManager.NameNotFoundException|SecurityException denied){return null;}
+    }
+
+    // Transport evidence only. No stage service, owner state, database, attempt key or write grant.
+    private Bundle capabilities(Bundle input){
+        if(!WorkBuildFeatures.FIRST_RESTORE)return code("DENIED");
+        try{
+            var request=BoundCapabilities.parse(input);
+            if(request==null)return code("INVALID");
+            var caller=observeCapabilityPeer(getContext());
+            if(caller==null || caller.version()!=request.peerVersion())return code("DENIED");
+            var role=switch(caller.identity().packageName()){
+                case WorkingOwnerState.M02 -> ConfirmedFactWriter.Role.M02;
+                case WorkingOwnerState.M03 -> ConfirmedFactWriter.Role.M03;
+                default -> null;
+            };
+            if(role==null || !role.name().equals(request.role())
+                || !WorkFactStageProvider.pinned(role).equals(caller.identity().signerSha256()))return code("DENIED");
+            var pm=getContext().getPackageManager();
+            long coreVersion=pm.getPackageInfo(getContext().getPackageName(),0).getLongVersionCode();
+            if(coreVersion!=request.coreVersion() || !caller.equals(observeCapabilityPeer(getContext())))
+                return code("DENIED");
+            return BoundCapabilities.reply(request);
+        }catch(BadParcelableException|IllegalArgumentException e){return code("INVALID");}
+        catch(android.content.pm.PackageManager.NameNotFoundException|SecurityException e){return code("DENIED");}
+    }
+
     private WorkingFactIntake.Lease receiptScope(WorkFactStageProvider stage,String profile){
         return AndroidWorkingCaller.lookupScope(getContext(),stage.registry(),stage.boundTrialOwner(),profile,1);
     }
