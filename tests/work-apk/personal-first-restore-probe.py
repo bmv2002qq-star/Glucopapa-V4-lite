@@ -118,6 +118,17 @@ def main(folder):
         e.expect("core","Журнал V2 восстановлен. Поправок: 0. Оригинал зашифрован.")
         adb("shell","input","keyevent","KEYCODE_BACK")
         e.expect("core","Разрешить журнал")
+        # CORE keeps its previous scroll offset when returning from the restore screen.
+        # A clipped accessibility node can otherwise put the tap behind the status bar.
+        width,height=map(int,re.findall(r"(\d+)x(\d+)",adb("shell","wm","size"))[-1])
+        adb("shell","input","swipe",str(width//2),str(height//4),str(width//2),str(height*9//10),"400")
+        status=u.node(u.CORE,"Доступ к журналу отключён.")
+        grant=u.node(u.CORE,"Разрешить журнал",True)
+        top=int(re.findall(r"\d+",grant.get("bounds"))[1])
+        status_bottom=int(re.findall(r"\d+",status.get("bounds"))[3])
+        if not 0<status_bottom<=top:
+            raise AssertionError("CORE grant button is clipped; refusing a status-bar tap")
+        print("CHECK personal restore: grant button visible below CORE status",flush=True)
         for allow,deny in (("Разрешить журнал","Отключить журнал"),
                            ("Разрешить предложения еды","Отключить предложения еды"),
                            ("Разрешить предложения инъекций","Отключить предложения инъекций")):
