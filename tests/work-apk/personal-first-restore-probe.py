@@ -1,5 +1,6 @@
 """Ordinary signed personal first-empty recovery. Disposable Android 16 only; no QA APK modes."""
 import argparse
+import hashlib
 import importlib.util
 import pathlib
 import re
@@ -49,7 +50,44 @@ def close_attempt(role):
     u.adb("shell","am","force-stop",e.PKGS[role])
 
 
-def main(folder,update_core=False):
+def owner_pair(first, second, pins, build_tools):
+    tool=pathlib.Path(__file__).resolve().parents[2]/"tools"/"check-work-update.py"
+    spec=importlib.util.spec_from_file_location("owner_update",tool)
+    compare=importlib.util.module_from_spec(spec);spec.loader.exec_module(compare)
+    before=compare.read_set(first,pins,build_tools,personal_recovery=True)
+    after=compare.read_set(second,pins,build_tools,personal_recovery=True)
+    comparison=compare.compare_personal(before,after)
+    roles={"core","m01","m02","m03"}
+    if {item["role"] for item in comparison["changes"]}!=roles:
+        raise ValueError("Expected a newer owner-signed APK for every role")
+    return before,after
+
+
+def install_owner_update(adb, folder, before, after, roles, packages):
+    old={x["role"]:x for x in before["apk"]}
+    new={x["role"]:x for x in after["apk"]}
+
+    def require_version(role, expected):
+        rows=adb("shell","dumpsys","package",packages[role])
+        actual=set(re.findall(r"^[ \t]*versionCode=([0-9]+)\b",rows,re.M))
+        if actual!={str(expected)}:
+            raise AssertionError("Unexpected installed version for "+role)
+
+    for role in roles:
+        require_version(role,old[role]["versionCode"])
+        with (folder/(role+".apk")).open("rb") as apk:
+            if hashlib.file_digest(apk,"sha256").hexdigest()!=new[role]["sha256"]:
+                raise AssertionError("Candidate APK changed after verification: "+role)
+    for role in roles:
+        adb("shell","am","force-stop",packages[role])
+    for role in roles:
+        if "Success" not in adb("install","-r",str(folder/(role+".apk"))).splitlines():
+            raise AssertionError("Could not update owner-signed role: "+role)
+    for role in roles:
+        require_version(role,new[role]["versionCode"])
+
+
+def main(folder,update_core=False,owner_update=None):
     adb=u.adb
     roles=("core","m01","m02","m03")
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
@@ -58,11 +96,17 @@ def main(folder,update_core=False):
         raise RuntimeError("Refusing existing packages")
     if adb("shell","ls","-d",DEST,check=False)==DEST:
         raise RuntimeError("Refusing existing archive")
+    pair=owner_pair(folder,*owner_update) if owner_update is not None else None
     installed=[];own_archive=False
     try:
         adb("shell","input","keyevent","82")
         adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
         for role in roles:
+            if pair:
+                expected=next(x["sha256"] for x in pair[0]["apk"] if x["role"]==role)
+                with (folder/(role+".apk")).open("rb") as apk:
+                    if hashlib.file_digest(apk,"sha256").hexdigest()!=expected:
+                        raise AssertionError("Baseline APK changed after verification: "+role)
             if "Success" not in adb("install",str(folder/(role+".apk"))).splitlines():
                 raise AssertionError("Could not install ordinary personal APK: "+role)
             installed.append(e.PKGS[role])
@@ -155,6 +199,8 @@ def main(folder,update_core=False):
         close_attempt("m03")
         e.write_form("m03","DisposableFreshRecord","2","Базальный" if update_core else "Быстрый");e.approve();e.receipt("m03")
         e.journal("Показано записей: 4")
+        if pair:
+            install_owner_update(adb,owner_update[0],*pair,roles,e.PKGS)
         if update_core:
             # CI only: genuine Android update of the already restored disposable CORE.
             # Companion identities and data are untouched.
@@ -165,6 +211,7 @@ def main(folder,update_core=False):
                 raise AssertionError("Expected installed disposable CORE version 2 before update")
             if "Success" not in adb("install","-r",str(folder/"core-next.apk")).splitlines() or version()!={"3"}:
                 raise AssertionError("Expected same-disposable-signer native CORE update 2→3")
+        if update_core or pair:
             u.launch(u.CORE_ACTIVITY)
             e.expect("core","Отключить журнал")
             e.tap("core","Подробности записей")
@@ -181,6 +228,8 @@ def main(folder,update_core=False):
         print("PASS ordinary personal first-empty restore: both live peers, preview cancellation, explicit confirmation, exact link/source, stale draft denied, new bound receipts",flush=True)
         if update_core:
             print("PASS disposable native CORE 2→3 after first-empty restore: four facts, exact restored link, both previously issued receipts and source archive retained",flush=True)
+        if pair:
+            print("PASS owner-signed native four-APK update: four facts, exact restored link, both receipts and unchanged source archive",flush=True)
     except Exception:
         print(adb("logcat","-d","-b","crash","-t","40",check=False),flush=True)
         raise
@@ -194,5 +243,11 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("folder",type=pathlib.Path)
     parser.add_argument("--update-core-fixture",action="store_true")
+    parser.add_argument("--owner-update",type=pathlib.Path,metavar="SECOND_APK_DIRECTORY")
+    parser.add_argument("--owner-pins",type=pathlib.Path)
+    parser.add_argument("--build-tools",type=pathlib.Path)
     args=parser.parse_args()
-    main(args.folder,args.update_core_fixture)
+    options=(args.owner_update,args.owner_pins,args.build_tools)
+    if any(options) and (not all(options) or args.update_core_fixture):
+        parser.error("Use --owner-update, --owner-pins and --build-tools together, without --update-core-fixture")
+    main(args.folder,args.update_core_fixture,options if all(options) else None)
