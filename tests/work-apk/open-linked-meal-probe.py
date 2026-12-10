@@ -159,7 +159,13 @@ def main(folder,from_m01=False):
         e.tap("core","Подробности записей");e.tap("core",detail_button("Еда · "))
         code=exact_meal_code()
         e.tap("core","Закрыть")
-        adb("shell","input","keyevent","4")
+        if from_m01:
+            # Same deterministic fixture reset as the existing signed-injection correction test.
+            # The generic Back sent during dialog dismissal can leave the details Activity on top.
+            adb("shell","am","force-stop",u.CORE)
+            u.launch(u.CORE_ACTIVITY)
+        else:
+            adb("shell","input","keyevent","4")
         e.expect("core","Проверить предложение")
         u.launch(e.ACTS["m02"]);e.tap("m02","Закрыть попытку");e.tap("m02","Закрыть")
         e.expect("m02","Локальная попытка закрыта.")
