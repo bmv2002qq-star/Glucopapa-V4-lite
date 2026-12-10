@@ -160,7 +160,7 @@ def main(folder,update_core=False):
             # Companion identities and data are untouched.
             def version():
                 info=adb("shell","dumpsys","package",u.CORE)
-                return set(re.findall(r"^\\s*versionCode=(\\d+)\\b",info,re.M))
+                return set(re.findall(r"^[ \t]*versionCode=([0-9]+)\b",info,re.M))
             if version()!={"2"}:
                 raise AssertionError("Expected installed disposable CORE version 2 before update")
             if "Success" not in adb("install","-r",str(folder/"core-next.apk")).splitlines() or version()!={"3"}:
