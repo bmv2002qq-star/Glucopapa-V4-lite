@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import org.glukopapa.v4.lite.contract.FactCodec;
+import org.glukopapa.v4.lite.contract.FactIntent;
+import org.glukopapa.v4.lite.correction.CorrectionCodec;
 
 /** Launcher for the isolated emulator probe; reads only its own synthetic SQLite fixtures. */
 public final class TestTimelineUi {
@@ -34,7 +36,12 @@ public final class TestTimelineUi {
     });
     private final ScrollView scroll;
     private final WorkingJournalTimelineView timeline;
-    private final Button toggle;
+    private final Button toggle,correctionAction,cancelCorrection;
+    private final TextView portion;
+    private final Context fixture;
+    private Pending pending;
+    private boolean busy;
+    private static boolean v2Registered;
     private boolean showCgm,disposed;
     private Snapshots snapshots;
 
@@ -48,10 +55,22 @@ public final class TestTimelineUi {
         root.addView(headline);
         toggle=new Button(context);root.addView(toggle);
         timeline=new WorkingJournalTimelineView(context);root.addView(timeline);
+        portion=new TextView(context);root.addView(portion);
+        correctionAction=new Button(context);root.addView(correctionAction);correctionAction.setEnabled(false);
+        correctionAction.setText("Подготовить исправление порции");
+        cancelCorrection=new Button(context);root.addView(cancelCorrection);cancelCorrection.setEnabled(false);
+        cancelCorrection.setText("Отмена исправления");
         scroll.addView(root);
         toggle.setText("Загрузка испытательного журнала…");toggle.setEnabled(false);
         toggle.setOnClickListener(v->{if(snapshots!=null){this.showCgm=!this.showCgm;render();}});
-        var fixture=fixtureContext(context);
+        fixture=fixtureContext(context);
+        correctionAction.setOnClickListener(v->{if(pending==null)prepareCorrection();else confirmCorrection();});
+        cancelCorrection.setOnClickListener(v->{
+            if(pending==null)return;
+            var cancelled=pending;pending=null;
+            cancelled.ticket().close();IO.execute(cancelled::close);
+            render();
+        });
         IO.execute(()->{
             Snapshots result;
             try{result=readFixture(fixture);}catch(RuntimeException unavailable){result=null;}
@@ -70,13 +89,93 @@ public final class TestTimelineUi {
     public View view(){return scroll;}
     public boolean showsCgm(){return showCgm;}
 
-    public void dispose(){disposed=true;snapshots=null;}
+    public void dispose(){
+        disposed=true;snapshots=null;
+        if(pending!=null){var cancelled=pending;pending=null;cancelled.ticket().close();IO.execute(cancelled::close);}
+    }
 
     private void render(){
         toggle.setText(showCgm?"Показать без допуска CGM":"Вернуть испытательный CGM");
         var result=showCgm?snapshots.allowed():snapshots.denied();
         var request=new WorkingCgmProjection.Request(PROFILE,showCgm?Optional.of(PIN):Optional.empty(),START,END);
         timeline.show(result,request);
+        var meal=meal(result);
+        var payload=((WorkingFactPayload.MealFact)meal.payload()).meal();
+        var line=payload.items().stream().filter(r->r.rowId().equals("manual-row")).findFirst().orElseThrow();
+        var label=payload.items().stream().filter(r->r.rowId().equals("catalog-row")).findFirst().orElseThrow();
+        portion.setText((meal.amended()?"Исправленная пробная порция: ":"Пробная порция: ")
+            +line.portion().toPlainString()+" г. Каталог (не итог): "+label.nutrients().carbsG().toPlainString()+" г углеводов.");
+        correctionAction.setText(pending==null?(meal.amended()?"Порция уже исправлена":"Подготовить исправление порции")
+            :"Подтвердить пробную порцию 2 г");
+        correctionAction.setEnabled(!busy&&!meal.amended());
+        cancelCorrection.setEnabled(!busy&&pending!=null);
+    }
+
+    private static WorkingJournalReader.Fact meal(WorkingJournalTimeline.Result timeline){
+        return timeline.rows().stream().filter(r->r.lane()==WorkingJournalTimeline.Lane.CONFIRMED_MEAL)
+            .findFirst().orElseThrow().fact().orElseThrow();
+    }
+    private record Pending(CoreFactLedger ledger,WorkingCorrectionWriter writer,WorkingCorrectionPreview.Ticket ticket)
+            implements AutoCloseable {
+        @Override public void close(){ticket.close();ledger.close();}
+    }
+    private void prepareCorrection(){
+        if(busy||snapshots==null||meal(snapshots.denied()).amended())return;
+        busy=true;render();
+        var selected=meal(snapshots.denied());
+        IO.execute(()->{
+            Pending ready=null;
+            var ledger=new CoreFactLedger(fixture);
+            try{
+                var preview=new WorkingCorrectionPreview(ledger,()->PROFILE,android.os.SystemClock::elapsedRealtime);
+                var request=correctionRequest(selected.id());
+                var prepared=preview.prepare(request,new CoreFactLedger.Head(0,2),0);
+                if(prepared.status()==WorkingCorrectionPreview.Status.MATCHED_FOR_PREVIEW_ONLY)
+                    ready=new Pending(ledger,new WorkingCorrectionWriter(ledger::getWritableDatabase,preview),prepared.ticket());
+            }catch(RuntimeException unavailable){ /* Fail closed: no ticket or write. */ }
+            if(ready==null)ledger.close();
+            var prepared=ready;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                if(disposed){if(prepared!=null)IO.execute(prepared::close);return;}
+                busy=false;pending=prepared;render();
+                if(prepared==null)correctionAction.setText("Проверка исправления не пройдена");
+            });
+        });
+    }
+    private void confirmCorrection(){
+        if(busy||pending==null)return;
+        var selected=pending;pending=null;busy=true;render();
+        IO.execute(()->{
+            Snapshots ready=null;
+            try(selected){
+                var outcome=selected.writer().confirmed(selected.ticket());
+                if(outcome.code()==WorkingCorrectionWriter.Code.SAVED)ready=readFixture(fixture);
+            }catch(RuntimeException unavailable){ /* No new result is reported without a fresh verified snapshot. */ }
+            var refreshed=ready;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                if(disposed)return;
+                busy=false;
+                if(refreshed==null){
+                    correctionAction.setEnabled(false);toggle.setEnabled(false);
+                    correctionAction.setText("Результат исправления не подтверждён. Откройте TEST заново.");
+                    return;
+                }
+                snapshots=refreshed;render();
+            });
+        });
+    }
+
+    static CorrectionCodec.Request correctionRequest(String mealId){
+        return new CorrectionCodec.Request(new CorrectionCodec.Key(PROFILE,CorrectionCodec.Actor.M01,"test-amount-once",0),
+            mealId,CorrectionCodec.Actor.M02,FactIntent.Kind.MEAL,1,CorrectionCodec.State.CONFIRMED,
+            START.plusSeconds(60),START.plusSeconds(25),new CorrectionCodec.Meal(fixtureMeal(new BigDecimal("2"))));
+    }
+    private static FactCodec.Meal fixtureMeal(BigDecimal amount){
+        return new FactCodec.Meal(List.of(
+            new FactCodec.MealLine("catalog-row","fixture-catalog","USER_CATALOG:fixture","v1",FactCodec.Unit.G,
+                BigDecimal.ONE,new FactCodec.Nutrients(new BigDecimal("3.25"),BigDecimal.ZERO,null,null)),
+            new FactCodec.MealLine("manual-row","fixture-manual","manual","v1",FactCodec.Unit.G,amount,
+                new FactCodec.Nutrients(null,null,null,null))),null);
     }
 
     private record Snapshots(WorkingJournalTimeline.Result allowed,WorkingJournalTimeline.Result denied){}
@@ -88,8 +187,7 @@ public final class TestTimelineUi {
             var m02=new ConfirmedFactWriter.VerifiedScope(PROFILE,0,ConfirmedFactWriter.Role.M02);
             var m03=new ConfirmedFactWriter.VerifiedScope(PROFILE,0,ConfirmedFactWriter.Role.M03);
             var mealTime=START.plusSeconds(25);
-            var food=new FactCodec.Meal(List.of(new FactCodec.MealLine("fixture-row","fixture-food","fixture","v1",
-                FactCodec.Unit.G,BigDecimal.ONE,new FactCodec.Nutrients(new BigDecimal("3.25"),BigDecimal.ZERO,null,null))),null);
+            var food=fixtureMeal(BigDecimal.ONE);
             var meal=writer.confirmMeal(m02,MEAL_REQUEST,mealTime,mealTime,food);
             if(meal.status()!=CoreFactLedger.Status.COMMITTED)throw new IllegalStateException("Synthetic meal receipt unavailable");
             var shotTime=START.plusSeconds(40);
@@ -107,7 +205,7 @@ public final class TestTimelineUi {
             cgm.rememberBatch(PROFILE,PIN,rows);
             var query=new WorkingJournalReader.Query(START,END,1);
             var scope=new WorkingJournalReader.ReadScope(PROFILE,0);
-            var reader=new WorkingJournalReader(ledger);
+            var reader=new WorkingJournalReader(ledger,new WorkingCorrectionJournalProjection(()->PROFILE));
             var allowed=WorkingJournalTimeline.read(reader,scope,query,cgm,Optional.of(PIN),END,
                 Duration.ofSeconds(15),Duration.ofMinutes(2),16);
             var denied=WorkingJournalTimeline.read(reader,scope,query,cgm,Optional.empty(),END,
@@ -123,15 +221,23 @@ public final class TestTimelineUi {
     }
 
     /** Keep the launcher's two DB names separate even from other ledger-probe test fixtures. */
-    static Context fixtureContext(Context supplied){
+    static synchronized Context fixtureContext(Context supplied){
         var context=supplied.getApplicationContext();
         if(!"org.glukopapa.v4.lite.core.ledgerprobe".equals(context.getPackageName())
             || (context.getApplicationInfo().flags & ApplicationInfo.FLAG_TEST_ONLY)==0
             || Build.VERSION.SDK_INT!=36 || !"ranchu".equals(Build.HARDWARE))
             throw new SecurityException("Only the isolated Android 16 test probe may open fixtures");
+        if(!v2Registered){
+            CoreFactLedger.registerFreshFunctionalV2((c,db)->{
+                try(var schema=c.getAssets().open(WorkingCorrectionMigration.ASSET)){
+                    WorkingCorrectionMigration.apply(db,schema);
+                }
+            });
+            v2Registered=true;
+        }
         return new ContextWrapper(context){
             private String fixtureName(String name){
-                if(CoreFactLedger.DB.equals(name))return "m01-launcher-facts-v1.db";
+                if(CoreFactLedger.DB.equals(name))return "m01-launcher-facts-v2.db";
                 if(WorkingCgmStore.DB.equals(name))return "m01-launcher-cgm-v1.db";
                 throw new SecurityException("Unrecognized launcher fixture DB");
             }

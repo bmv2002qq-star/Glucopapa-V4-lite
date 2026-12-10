@@ -484,6 +484,112 @@ public final class CgmProjectionInstrument extends Instrumentation {
         }
     }
 
+    private static android.widget.LinearLayout launcherBody(android.app.Activity screen){
+        var content=(android.view.ViewGroup)screen.findViewById(android.R.id.content);
+        return (android.widget.LinearLayout)((android.widget.ScrollView)content.getChildAt(0)).getChildAt(0);
+    }
+
+    private void awaitCorrectionText(android.app.Activity screen,String text){
+        for(int attempt=0;attempt<100;attempt++){
+            final boolean[] ready={false};
+            runOnMainSync(()->ready[0]=((android.widget.TextView)launcherBody(screen).getChildAt(3))
+                .getText().toString().contains(text));
+            if(ready[0])return;
+            android.os.SystemClock.sleep(50);
+        }
+        throw new AssertionError("Correction did not render expected TEST portion: "+text);
+    }
+
+    private void clickCorrection(android.app.Activity screen,int child){
+        final boolean[] clicked={false};
+        runOnMainSync(()->{
+            var button=(android.widget.Button)launcherBody(screen).getChildAt(child);
+            clicked[0]=button.isEnabled()&&button.performClick();
+        });
+        check(clicked[0],"Expected enabled TEST correction button");
+    }
+
+    private void awaitConfirmButton(android.app.Activity screen){
+        for(int attempt=0;attempt<100;attempt++){
+            final boolean[] ready={false};
+            runOnMainSync(()->{
+                var button=(android.widget.Button)launcherBody(screen).getChildAt(4);
+                ready[0]=button.isEnabled()&&button.getText().toString().contains("Подтвердить");
+            });
+            if(ready[0])return;
+            android.os.SystemClock.sleep(50);
+        }
+        throw new AssertionError("Native correction preview ticket did not become ready");
+    }
+
+    private static void verifyEffectivePortion(CoreFactLedger ledger,java.util.List<CoreFactLedger.Receipt> receipts,
+                                               long sequence,String amount){
+        var scope=new WorkingJournalReader.ReadScope(TestTimelineUi.PROFILE,0);
+        var reader=new WorkingJournalReader(ledger,new WorkingCorrectionJournalProjection(()->TestTimelineUi.PROFILE));
+        var query=new WorkingJournalReader.Query(TestTimelineUi.START,TestTimelineUi.END,2);
+        var page=reader.page(scope,query,null);
+        check(page.status()==WorkingJournalReader.Status.OK && page.correctionSequence()==sequence
+            && page.revision()==2 && page.facts().size()==2
+            && page.facts().get(0).id().equals(receipts.get(0).factId())
+            && page.facts().get(0).occurred().equals(TestTimelineUi.START.plusSeconds(25))
+            && page.facts().get(0).amended()==(sequence==1)
+            && page.facts().get(1).id().equals(receipts.get(1).factId())
+            && page.facts().get(1).occurred().equals(TestTimelineUi.START.plusSeconds(40)),
+            "Native owner scope retains exact original IDs, occurrence times and a single correction sequence");
+        var meal=((WorkingFactPayload.MealFact)page.facts().get(0).payload()).meal();
+        var shot=((WorkingFactPayload.InjectionFact)page.facts().get(1).payload()).injection();
+        check(meal.items().get(0).nutrients().carbsG().compareTo(new BigDecimal("3.25"))==0
+            && meal.items().get(1).portion().compareTo(new BigDecimal(amount))==0
+            && meal.items().get(1).nutrients().carbsG()==null
+            && receipts.get(0).factId().equals(shot.mealFactId()),
+            "Frozen catalogue value, manual unknown nutrient, effective portion and injection link");
+    }
+
+    private void verifyLauncherCorrection(android.app.Activity screen,android.content.Context fixture,
+                                          java.util.List<CoreFactLedger.Receipt> receipts,boolean coldReopen){
+        try(var ledger=new CoreFactLedger(fixture)){
+            if(coldReopen){
+                awaitCorrectionText(screen,"Исправленная пробная порция: 2 г");
+                verifyEffectivePortion(ledger,receipts,1,"2");
+                return;
+            }
+            verifyEffectivePortion(ledger,receipts,0,"1");
+            var request=TestTimelineUi.correctionRequest(receipts.get(0).factId());
+            var preview=new WorkingCorrectionPreview(ledger,()->TestTimelineUi.PROFILE,android.os.SystemClock::elapsedRealtime);
+            var writer=new WorkingCorrectionWriter(ledger::getWritableDatabase,preview);
+            clickCorrection(screen,4);
+            awaitConfirmButton(screen);
+            clickCorrection(screen,5);
+            verifyEffectivePortion(ledger,receipts,0,"1");
+            check(writer.lookup(request).code()==WorkingCorrectionWriter.Code.NOT_FOUND,
+                "Cancel closes the preview without event or correction receipt");
+            var older=preview.prepare(request,new CoreFactLedger.Head(0,2),0);
+            check(older.status()==WorkingCorrectionPreview.Status.MATCHED_FOR_PREVIEW_ONLY,"Held older ticket before confirmation");
+            try(var stale=older.ticket()){
+                clickCorrection(screen,4);
+                awaitConfirmButton(screen);
+                clickCorrection(screen,4);
+                awaitCorrectionText(screen,"Исправленная пробная порция: 2 г");
+                check(writer.confirmed(stale).code()==WorkingCorrectionWriter.Code.DENIED
+                    && writer.confirmed(stale).code()==WorkingCorrectionWriter.Code.DENIED,
+                    "Older and repeated native preview cannot append a second event");
+            }
+            verifyEffectivePortion(ledger,receipts,1,"2");
+            check(writer.lookup(request).code()==WorkingCorrectionWriter.Code.EXISTING,"Exactly one verified correction receipt");
+            final boolean[] rendering={false};
+            runOnMainSync(()->{
+                var body=launcherBody(screen);
+                var timeline=(WorkingJournalTimelineView)body.getChildAt(2);
+                var gaps=(android.widget.TextView)timeline.getChildAt(2);
+                var summary=(android.widget.TextView)timeline.getChildAt(4);
+                rendering[0]=gaps.getText().toString().contains("пропуски 1; конфликт времени 1")
+                    && summary.getText().toString().contains("Углеводы: неизвестно в 1 из 1")
+                    && !body.getChildAt(4).isEnabled();
+            });
+            check(rendering[0],"Graph and incomplete nutrition remain; public control refuses repeat");
+        }
+    }
+
     private java.util.List<CoreFactLedger.Receipt> verifyTimelineLauncher(android.content.Context context,boolean coldReopen) throws Exception {
         var pkg=context.getPackageName();
         var manager=context.getPackageManager();
@@ -522,7 +628,8 @@ public final class CgmProjectionInstrument extends Instrumentation {
                     var facts=(android.widget.LinearLayout)nativeTimeline.getChildAt(3);
                     var nutrition=(android.widget.TextView)nativeTimeline.getChildAt(4);
                     var confirmed=nutrition.getText().toString();
-                    check(confirmed.contains("Углеводы: 3.25 г"),"Launcher shows SQLite-projected confirmed nutrition");
+                    check(confirmed.contains("Углеводы: неизвестно в 1 из 1"),
+                        "Launcher does not promote a known catalogue field to a complete total");
                     check(TestTimelineUi.TITLE.contentEquals(title.getText())
                         && gaps.getText().toString().contains("пропуски 1; конфликт времени 1")
                         && facts.getChildCount()==2,"Actual launcher shows the deterministic samples, ignores extra inputs");
@@ -537,6 +644,8 @@ public final class CgmProjectionInstrument extends Instrumentation {
             });
             if(failure[0]!=null)throw new AssertionError("Activity entry-point scenario failed",failure[0]);
             check(first.equals(launcherReceipts(context)),"Both UI toggles preserve exact SQLite receipts");
+            verifyLauncherCorrection(screen,fixture,first,coldReopen);
+            check(first.equals(launcherReceipts(context)),"A synthetic correction leaves original receipts unchanged");
         }finally{runOnMainSync(screen::finish);}
         return first;
     }
@@ -630,7 +739,8 @@ public final class CgmProjectionInstrument extends Instrumentation {
             var receipts=verifyTimelineLauncher(context,false);
             result.putString("launcher_pid",Integer.toString(runningPid));
             result.putString("launcher_fingerprint",launcherFingerprint(receipts));
-            result.putString("launcher","PASS: no permissions; TEST launcher seeded its own SQLite; both toggles retained the exact linked receipts and confirmed totals");
+            result.putString("launcher","PASS: no permissions; TEST launcher seeded its own SQLite; both toggles retained exact original linked receipts");
+            result.putString("correction","PASS: cancel no-op; native preview/confirm changed only one synthetic manual portion once; stale/replay denied; original receipts and CGM unchanged");
             result.putString("result","PASS");
             result.putString("detail","SQLite to graph: exact scope and units, half-open window, gaps and stale report, 256 exact; 257 no chart after truncation or without independent history approval; same owner/window joins synthetic CGM with receipt-backed meal and linked injection without mutating CORE; native timeline renders gap reasons and no bridge");
             finish(Activity.RESULT_OK,result);
