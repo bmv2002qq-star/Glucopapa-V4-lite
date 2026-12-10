@@ -68,7 +68,7 @@ public final class JournalScreenInstrument extends Instrumentation {
                 runOnMainSync(more::performClick);
                 await(()->rows.getChildCount()==1 && !more.isEnabled()
                     && status.getText().toString().equals("Показано записей: 1")
-                    && ((TextView)rows.getChildAt(0)).getText().toString().equals("00:01:40 · Еда"),
+                    && ((TextView)rows.getChildAt(0)).getText().toString().equals(ProbeServerPin.MIDNIGHT?"00:00:00 · Еда":"00:01:40 · Еда"),
                     "Valid record beyond the raw scan limit");
                 if(ProbeServerPin.HOME){
                     await(()->{var action=coreButton(root);return action!=null && action.isShown() && action.isEnabled()

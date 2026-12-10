@@ -1,7 +1,7 @@
 name: V4 Lite pinned CORE navigation after sparse journal page
 on:
   push:
-    branches: [integration/v4-lite]
+    branches: [fix/v4-m01-midnight]
     paths:
       - '.github/workflows/v4-work-journal-sparse-home.yml'
 
@@ -32,7 +32,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
       - name: Build isolated sparse journal navigation
-        run: bash tests/working-journal-binder/run.sh build artifacts sparsehome
+        run: bash tests/working-journal-binder/run.sh build artifacts midnighthome
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -45,7 +45,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash tests/working-journal-binder/run.sh test artifacts sparsehome
+          script: bash tests/working-journal-binder/run.sh test artifacts midnighthome
       - uses: actions/upload-artifact@v4
         with:
           name: v4-work-journal-sparse-home-api36-evidence

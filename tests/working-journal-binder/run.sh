@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 base=tests/working-journal-binder
 variant="${3:-binder}"
+midnight=false
+if [[ "$variant" == midnighthome ]]; then variant=sparsehome; midnight=true; fi
 [[ "$variant" == binder || "$variant" == ui || "$variant" == largeui || "$variant" == rangeui || "$variant" == sparseui || "$variant" == sparsehome ]]
 mkdir -p "$2"; out="$(realpath "$2")"
 if [[ "$1" == test ]]; then
@@ -54,7 +56,7 @@ if [[ "$variant" == sparseui || "$variant" == sparsehome ]]; then sparse=true; f
 home=false
 if [[ "$variant" == sparsehome ]]; then home=true; fi
 if [[ "$variant" == rangeui ]]; then range=true; fi
-printf 'package org.glukopapa.v4.lite.working; final class ProbePin { static final String SHA="%s"; static final boolean LARGE=%s; static final boolean RANGE=%s; static final boolean SPARSE=%s; static final boolean HOME=%s; }\n' "$pin" "$large" "$range" "$sparse" "$home" > "$tmp/ProbePin.java"
+printf 'package org.glukopapa.v4.lite.working; final class ProbePin { static final String SHA="%s"; static final boolean LARGE=%s; static final boolean RANGE=%s; static final boolean SPARSE=%s; static final boolean HOME=%s; static final boolean MIDNIGHT=%s; }\n' "$pin" "$large" "$range" "$sparse" "$home" "$midnight" > "$tmp/ProbePin.java"
 compile() {
   local name="$1" manifest="$2" source_assets="$3"; shift 3
   mkdir -p "$tmp/$name/classes" "$tmp/$name/dex"
@@ -80,15 +82,19 @@ if [[ "$variant" == sparsehome ]]; then
   sed 's/org.glukopapa.v4.lite.core.portprobe.journal/org.glukopapa.v4.lite.core.journal/' "$base/client-ui.xml" > "$client_manifest"
   launcher+=("$base/WorkCoreActivity.java")
 fi
-compile server "$server_manifest" core/working/assets \
+mkdir "$tmp/ledger-assets"
+cp core/working/assets/*.sql core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$tmp/ledger-assets/"
+compile server "$server_manifest" "$tmp/ledger-assets" \
   contracts/src/main/java/org/glukopapa/v4/lite/contract/{FactCodec,FactIntent}.java \
+  core/correction/src/main/java/org/glukopapa/v4/lite/correction/CorrectionCodec.java \
+  core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrection{Migration,Preview,Writer,Projection,JournalProjection}.java \
   core/logic/src/main/java/org/glukopapa/v4/lite/security/AccessPolicy.java \
   core/working/java/org/glukopapa/v4/lite/working/*.java "$base/ProbeJournalProvider.java" "$tmp/ProbePin.java" "${launcher[@]}"
 sign server core core
 if [[ "$variant" == ui || "$variant" == largeui || "$variant" == rangeui || "$variant" == sparseui || "$variant" == sparsehome ]]; then
   core_pin="$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$tmp/core.p12" -storepass:env JOURNAL_TEST_PASS -alias probe | sha256sum | cut -d ' ' -f 1)"
   [[ "$core_pin" =~ ^[0-9a-f]{64}$ ]]
-  printf 'package org.glukopapa.v4.lite.m01; final class ProbeServerPin { static final String SHA="%s"; static final boolean LARGE=%s; static final boolean RANGE=%s; static final boolean SPARSE=%s; static final boolean HOME=%s; }\n' "$core_pin" "$large" "$range" "$sparse" "$home" > "$tmp/ProbeServerPin.java"
+  printf 'package org.glukopapa.v4.lite.m01; final class ProbeServerPin { static final String SHA="%s"; static final boolean LARGE=%s; static final boolean RANGE=%s; static final boolean SPARSE=%s; static final boolean HOME=%s; static final boolean MIDNIGHT=%s; }\n' "$core_pin" "$large" "$range" "$sparse" "$home" "$midnight" > "$tmp/ProbeServerPin.java"
   compile client "$client_manifest" "" modules/m01/working/android/org/glukopapa/v4/lite/m01/*.java     "$base/ProbeJournalActivity.java" "$base/JournalScreenInstrument.java" "$tmp/ProbeServerPin.java"
   sign client allowed client-ui
 else

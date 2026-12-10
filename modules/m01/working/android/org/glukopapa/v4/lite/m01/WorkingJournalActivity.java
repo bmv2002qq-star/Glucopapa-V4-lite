@@ -415,9 +415,10 @@ public abstract class WorkingJournalActivity extends Activity {
             var first=WorkingJournalClient.read(this,paired.core(),paired.profile(),window.start(),window.end(),pageSize(),null);
             // A projected page can be empty and still have more raw rows. Prove current
             // access to data with one fresh bounded read from the last displayed match.
-            boolean seek=first.state()==WorkingJournalClient.State.OK && first.rows().isEmpty() && first.next()!=null
-                && anchor!=null && anchor.isAfter(window.start()) && anchor.isBefore(window.end());
-            var page=seek?WorkingJournalClient.read(this,paired.core(),paired.profile(),anchor,window.end(),pageSize(),null):first;
+            boolean sparse=first.state()==WorkingJournalClient.State.OK && first.rows().isEmpty() && first.next()!=null
+                && anchor!=null && !anchor.isBefore(window.start()) && anchor.isBefore(window.end());
+            var page=sparse?WorkingJournalClient.read(this,paired.core(),paired.profile(),anchor,window.end(),
+                pageSize(),anchor.equals(window.start())?first.next():null):first;
             runOnUiThread(()->{
                 if (!visible || isFinishing() || request!=generation) return;
                 busy=false;
