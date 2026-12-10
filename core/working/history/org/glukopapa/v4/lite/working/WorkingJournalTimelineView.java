@@ -42,7 +42,8 @@ final class WorkingJournalTimelineView extends LinearLayout {
             var counts=cg.qualityCounts();
             var prefix=cg.graph().isEmpty()?"Все локальные точки CGM непригодны. ":"";
             gapSummary.setText(prefix+"Разрывы CGM: пропуски "+counts.missing()+"; конфликт времени "
-                +counts.conflicting()+"; непригодные точки "+counts.unusable()+".");
+                +counts.conflicting()+"; непригодные точки "+counts.unusable()+"."
+                +(cg.elapsedEnd().isPresent()?" Проверена только прошедшая часть периода.":""));
         }else{
             gapSummary.setText(chart.getContentDescription());
         }

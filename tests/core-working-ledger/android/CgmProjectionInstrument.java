@@ -332,6 +332,74 @@ public final class CgmProjectionInstrument extends Instrumentation {
         }
     }
 
+    private void verifyElapsedCalendarTimeline(android.content.Context context){
+        var zone=java.time.ZoneOffset.ofHours(3);
+        var date=java.time.LocalDate.parse("2026-06-01");
+        var start=date.atStartOfDay(zone).toInstant();
+        var end=date.plusDays(1).atStartOfDay(zone).toInstant();
+        check(start.equals(Instant.parse("2026-05-31T21:00:00Z")),"Local +03 midnight is not UTC midnight");
+        var observed=start.plus(Duration.ofHours(12));
+        var scope=new WorkingJournalReader.ReadScope("timeline-elapsed",0);
+        var query=new WorkingJournalReader.Query(start,end,1);
+        var source=new WorkingCgmStore.Source("fixture.source","fixture.data","e".repeat(64),10,
+            "fixture-release-10","4".repeat(64));
+        try(var ledger=new CoreFactLedger(context);var store=new WorkingCgmStore(context)){
+            check(ledger.initializeProfile(scope.profile()),"Calendar fixture owner initialized");
+            var writer=new ConfirmedFactWriter(ledger);
+            var m02=new ConfirmedFactWriter.VerifiedScope(scope.profile(),0,ConfirmedFactWriter.Role.M02);
+            var m03=new ConfirmedFactWriter.VerifiedScope(scope.profile(),0,ConfirmedFactWriter.Role.M03);
+            var meal=writer.confirmMeal(m02,"local-midnight",start,start,
+                fixtureMeal(new BigDecimal("3.25"),BigDecimal.ZERO,null,null));
+            var shotTime=observed.plusSeconds(1);
+            var shot=writer.confirmInjection(m03,"outside-elapsed",shotTime,shotTime,
+                new FactCodec.Injection("fixture-medication",FactCodec.InsulinClass.RAPID,BigDecimal.ONE,meal.factId()));
+            for(int delta=-1;delta<=1;delta++){
+                long timestamp=observed.toEpochMilli()+delta;
+                store.remember(scope.profile(),source,new WorkingCgmStore.Sample("cutoff-"+delta,new BigDecimal("108"),
+                    WorkingCgmStore.Unit.MG_DL,timestamp,timestamp));
+            }
+            var reader=new WorkingJournalReader(ledger);
+            var today=WorkingJournalTimeline.read(reader,scope,query,store,Optional.of(source),observed,
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            var cgm=today.cgmProjection().orElseThrow();
+            check(today.status()==WorkingJournalTimeline.Status.OK
+                && cgm.request().equals(new WorkingCgmProjection.Request(scope.profile(),Optional.of(source),start,end))
+                && cgm.elapsedEnd().equals(Optional.of(observed)) && !cgm.graph().orElseThrow().historyProven()
+                && ids(today).equals(java.util.List.of("CONFIRMED_MEAL:"+meal.factId(),"LOCAL_CGM:cutoff--1",
+                    "CONFIRMED_INJECTION:"+shot.factId()))
+                && today.foodTotals().reported().orElseThrow().carbs().compareTo(new BigDecimal("3.25"))==0,
+                "Today's full accounting and nutrition remain, CGM excludes exact and later observation timestamps");
+            var fractional=WorkingJournalTimeline.read(reader,scope,query,store,Optional.of(source),
+                observed.plusNanos(1),Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            check(ids(fractional).contains("LOCAL_CGM:cutoff-0") && !ids(fractional).contains("LOCAL_CGM:cutoff-1"),
+                "Fractional observation preserves only any whole-millisecond sample strictly before it");
+            var future=WorkingJournalTimeline.read(reader,scope,query,store,Optional.of(source),start,
+                Duration.ofSeconds(15),Duration.ofMinutes(2),10);
+            check(future.cgmStatus().equals(Optional.of(WorkingCgmProjection.Status.NO_ELAPSED_WINDOW))
+                && future.cgmProjection().orElseThrow().graph().isEmpty()
+                && future.foodTotals().equals(today.foodTotals())
+                && ids(future).equals(java.util.List.of("CONFIRMED_MEAL:"+meal.factId(),"CONFIRMED_INJECTION:"+shot.factId())),
+                "A period with zero elapsed time returns accounting without reading future CGM");
+            final Throwable[] failure={null};
+            runOnMainSync(()->{
+                try{
+                    var view=new WorkingJournalTimelineView(context);
+                    view.show(today,cgm.request());
+                    var facts=(android.widget.LinearLayout)view.getChildAt(3);
+                    var details=(android.widget.TextView)view.getChildAt(2);
+                    check(facts.getChildCount()==2 && details.getText().toString().contains("только прошедшая часть"),
+                        "Native TEST timeline labels the elapsed subset while displaying both facts");
+                    view.show(today,new WorkingCgmProjection.Request(scope.profile(),Optional.of(source),start,end.plusSeconds(1)));
+                    check(facts.getChildCount()==0 && details.getText().length()==0,"Alternate period clears the stale response");
+                    view.show(future,future.cgmProjection().orElseThrow().request());
+                    check(facts.getChildCount()==2 && details.getText().toString().contains("ещё нет прошедшего времени"),
+                        "Future-only CGM hint leaves both accounting rows available");
+                }catch(RuntimeException|AssertionError e){failure[0]=e;}
+            });
+            if(failure[0]!=null)throw new AssertionError("Elapsed native timeline failed",failure[0]);
+        }
+    }
+
     private static void verifyTimelineView(android.content.Context context,WorkingJournalTimeline.Result joined,
                                            WorkingCgmProjection.Request request) {
         var preserved=joined.cgmProjection().orElseThrow().graph().orElseThrow();
@@ -464,6 +532,8 @@ public final class CgmProjectionInstrument extends Instrumentation {
             verifyJournalJoin(context);
             verifyPinnedFoodTotals(context);
             verifyAllUnusableTimeline(context);
+            verifyElapsedCalendarTimeline(context);
+            result.putString("elapsed","PASS: calendar accounting fence, exact/fractional elapsed CGM cutoff and native future-window state");
             result.putString("unusable","PASS: all-unusable SQLite CGM; conflict/invalid counts only; no readings; confirmed rows remain");
             result.putString("nutrition","PASS: pinned confirmed food totals; explicit zero, missing, no meals, correction and CGM independence");
             result.putString("pagination","PASS: pinned real SQLite pages, sparse cursor, replay/scope/revision/correction rejection, exact cap");

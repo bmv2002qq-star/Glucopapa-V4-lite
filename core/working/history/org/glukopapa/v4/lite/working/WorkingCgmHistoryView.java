@@ -42,6 +42,7 @@ final class WorkingCgmHistoryView extends View {
             return;
         }
         switch(result.status()){
+            case NO_ELAPSED_WINDOW -> setContentDescription(TITLE+". В выбранном периоде ещё нет прошедшего времени.");
             case SOURCE_NOT_APPROVED -> setContentDescription(TITLE+". Источник истории не подтверждён.");
             case NO_LOCAL_ROWS -> setContentDescription(TITLE+". Нет локальных записей за период.");
             case LOCAL_ROWS_UNUSABLE -> setContentDescription(TITLE+". Записи есть, но ни одна не пригодна для отображения.");
@@ -58,6 +59,8 @@ final class WorkingCgmHistoryView extends View {
                     +". Полнота истории не подтверждена."+latestStatus);
             }
         }
+        if(result.elapsedEnd().isPresent())
+            setContentDescription(getContentDescription()+ " Проверена только прошедшая часть периода.");
         invalidate();
     }
 

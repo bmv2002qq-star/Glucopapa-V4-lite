@@ -121,7 +121,7 @@ final class WorkingJournalTimeline {
             // Corrected/voided journal pages may be empty with a valid advancing raw SQL cursor.
         }while(cursor!=null);
 
-        var cgm=WorkingCgmProjection.read(store,scope.profile(),approvedHistory,query.fromInclusive(),
+        var cgm=WorkingCgmProjection.readElapsed(store,scope.profile(),approvedHistory,query.fromInclusive(),
             query.toExclusive(),observedAt,chartGap,maximumAge,cgmLimit);
         var nutrition=journal.nutrition(scope,new CoreFactLedger.Head(scope.epoch(),revision),correctionSequence,query);
         var head=journal.changeHead(scope);
