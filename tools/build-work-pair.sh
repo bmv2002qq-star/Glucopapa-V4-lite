@@ -19,6 +19,8 @@ functional_bound_qa="${WORK_FUNCTIONAL_BOUND_QA:-false}"
 [[ "$functional_bound_qa" == false || "$functional_bound_qa" == true ]]
 functional_restore_qa="${WORK_FUNCTIONAL_BOUND_RESTORE_QA:-false}"
 [[ "$functional_restore_qa" == false || "$functional_restore_qa" == true ]]
+personal_recovery="${WORK_PERSONAL_RECOVERY_CORE:-false}"
+[[ "$personal_recovery" == false || "$personal_recovery" == true ]]
 first_restore_qa="${WORK_FUNCTIONAL_FIRST_RESTORE_QA:-false}"
 [[ "$first_restore_qa" == false || "$first_restore_qa" == true ]]
 if [[ "$first_restore_qa" == true ]]; then [[ "$functional_restore_qa" == true ]]; fi
@@ -42,8 +44,17 @@ restore_ui_expression="$restore_probe"
 if [[ "$bound_v1_mode" == saf ]]; then
   restore_ui_expression='("ranchu".equals(android.os.Build.HARDWARE) && android.os.Build.VERSION.SDK_INT == 36)'
 fi
+if [[ "$personal_recovery" == true ]]; then
+  if [[ "$component" != core || "$ledger_functional" != true || "$ledger_trial" != false ||
+        "$bound_v1_probe" != false || "$functional_bound_qa" != false || "$functional_restore_qa" != false ||
+        "$first_restore_qa" != false || "$restore_probe" != false || "$update_probe" != false || "$install_probe" != false ]]; then
+    echo "Personal recovery requires ordinary V2 CORE with all QA and installer modes off." >&2; exit 2
+  fi
+  [[ "${WORK_CORE_VERSION_CODE:-}" =~ ^[1-9][0-9]{0,8}$ && "$WORK_CORE_VERSION_CODE" -ge 2 ]]
+  [[ "${WORK_M02_SIGNER_SHA256:-}" =~ ^[0-9a-f]{64}$ && "${WORK_M03_SIGNER_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]
+fi
 bound_attempts=false
-if [[ "$ledger_trial" == true || "$bound_v1_probe" == true || "$functional_bound_qa" == true ]]; then bound_attempts=true; fi
+if [[ "$ledger_trial" == true || "$bound_v1_probe" == true || "$functional_bound_qa" == true || "$personal_recovery" == true ]]; then bound_attempts=true; fi
 if [[ "$ledger_trial" == true ]]; then
   [[ "$component" == core && "$restore_probe" == false && "$update_probe" == false && "$install_probe" == false ]]
 fi
@@ -87,8 +98,8 @@ m03_pin="${WORK_M03_SIGNER_SHA256:-}"
 [[ -z "$m03_pin" || "$m03_pin" =~ ^[0-9a-f]{64}$ ]]
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
   "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
-printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; static final boolean BOUND_ATTEMPTS = %s; static final boolean FIRST_RESTORE = %s; }\n' \
-  "$restore_ui_expression" "$update_probe" "$install_probe" "$bound_attempts" "$first_restore_qa" > "$t/WorkBuildFeatures.java"
+printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; static final boolean BOUND_ATTEMPTS = %s; static final boolean FIRST_RESTORE = %s; static final boolean PERSONAL_RECOVERY = %s; }\n' \
+  "$restore_ui_expression" "$update_probe" "$install_probe" "$bound_attempts" "$first_restore_qa" "$personal_recovery" > "$t/WorkBuildFeatures.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 
@@ -118,6 +129,7 @@ sign_and_verify() {
     qa_gate+=(--functional-bound-qa)
     if [[ "$functional_restore_qa" == true ]]; then qa_gate+=(--functional-bound-restore-qa); fi
   fi
+  if [[ "$personal_recovery" == true && "$1" == core ]]; then qa_gate+=(--personal-recovery); fi
   python3 tests/work-apk/check.py "$1" "$t/$1.apk" --signer "$5" --build-tools "$tools" "${qa_gate[@]}"
 }
 files=()
@@ -204,6 +216,13 @@ JAVA
       local_manifest="$t/FunctionalBoundQA.xml"
       sed -e 's/<application /<application android:testOnly="true" /' \
         -e '/<\/application>/i\        <provider android:name="org.glukopapa.v4.lite.working.WorkBoundAttemptProvider" android:authorities="org.glukopapa.v4.lite.core.attempts" android:exported="true" android:grantUriPermissions="false"/>' \
+        "$core_manifest" > "$local_manifest"
+      core_manifest="$local_manifest"
+    fi
+    if [[ "$personal_recovery" == true ]]; then
+      local_manifest="$t/PersonalRecoveryCore.xml"
+      sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.personalRecoveryCoreV1" android:value="true"/>' \
+        -e '/<\/application>/i\        <provider android:name="org.glukopapa.v4.lite.working.PersonalRecoveryAttemptProvider" android:authorities="org.glukopapa.v4.lite.core.attempts" android:exported="true" android:grantUriPermissions="false"/>' \
         "$core_manifest" > "$local_manifest"
       core_manifest="$local_manifest"
     fi
@@ -334,8 +353,14 @@ JAVA
     trial_sources+=(core/attempt/src/main/java/org/glukopapa/v4/lite/attempt/WorkAttemptBinding.java
       core/attempt/src/main/java/org/glukopapa/v4/lite/attempt/WorkAttemptDraftFraming.java
       core/working/attempt/org/glukopapa/v4/lite/working/WorkingProtectedAttempts.java
-      core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java
-      contracts/working/android/org/glukopapa/v4/lite/working/BoundCapabilities.java)
+      core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundRecordingPort.java)
+    if [[ "$personal_recovery" == true ]]; then
+      trial_sources+=(core/working/attempt/org/glukopapa/v4/lite/working/PersonalRecovery{AttemptProvider,Pair}.java
+        contracts/working/android/org/glukopapa/v4/lite/working/PersonalRecoveryPeerContract.java)
+    else
+      trial_sources+=(core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java
+        contracts/working/android/org/glukopapa/v4/lite/working/BoundCapabilities.java)
+    fi
   fi
   xdrip_sha="${WORK_XDRIP_SIGNER_SHA256:-}"
   xdrip_version="${WORK_XDRIP_VERSION_CODE:-0}"

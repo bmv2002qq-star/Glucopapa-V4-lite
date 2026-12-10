@@ -63,58 +63,7 @@ final class BoundFactClient {
             return false;
         }
     }
-    static Draft issue(Context c,CoreEndpoint e,Draft draft) {
-        if(draft.proof()!=null)return null;
-        var response=call(c,e,draft,"issue.v2",data(draft));
-        if(response==null || response.size()!=4 || !"ISSUED".equals(response.getString("code")))return null;
-        return draft.checkedProof(response.getString("request"),response.getString("draftDigest"),response.getString("proof"));
-    }
-    static State offer(Context c,CoreEndpoint e,Draft draft){
-        if(draft.proof()==null)return State.RESTART;
-        var input=data(draft);attach(input,draft);
-        var r=call(c,e,draft,"offer.v2",input);
-        if(r==null || r.size()!=1)return State.UNAVAILABLE;
-        return switch(r.getString("code","")){
-            case "STAGED" -> State.STAGED;case "DENIED" -> State.DENIED;case "INVALID" -> State.INVALID;
-            case "BUSY" -> State.BUSY;case "RESTART" -> State.RESTART;default -> State.UNAVAILABLE;
-        };
-    }
-    static Receipt lookup(Context c,CoreEndpoint e,Draft draft){
-        if(draft.proof()==null)return Receipt.absent(ReceiptState.RESTART);
-        var input=new Bundle();input.putString("profile",draft.profile());attach(input,draft);
-        var r=call(c,e,draft,"lookup.v2",input);
-        if(r==null)return Receipt.absent(ReceiptState.UNAVAILABLE);
-        if(r.size()==1)return Receipt.absent(switch(r.getString("code","")){
-            case "NOT_FOUND" -> ReceiptState.NOT_CONFIRMED;case "DENIED" -> ReceiptState.DENIED;
-            case "RESTART" -> ReceiptState.RESTART;default -> ReceiptState.UNAVAILABLE;
-        });
-        String id=r.getString("id"),digest=r.getString("digest");long revision=r.getLong("revision",0);
-        if(r.size()!=4 || !"OK".equals(r.getString("code")) ||
-            id==null || !id.matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}") ||
-            digest==null || !digest.matches("[a-f0-9]{64}") || revision<=0 || revision>9_007_199_254_740_991L)
-            return Receipt.absent(ReceiptState.UNAVAILABLE);
-        return new Receipt(ReceiptState.RECEIPT_FOUND,id,revision,digest);
-    }
-    private static Bundle data(Draft d){
-        var b=new Bundle();b.putString("profile",d.profile());b.putString("kind",d.kind().name());
-        b.putString("occurred",d.occurred().toString());b.putByteArray("fact",d.canonicalCopy());return b;
-    }
-    private static void attach(Bundle b,Draft d){
-        b.putString("request",d.requestId());b.putString("draftDigest",d.proof().digest());b.putString("proof",d.proof().tag());
-    }
-    private static Bundle call(Context c,CoreEndpoint e,Draft d,String method,Bundle request){
-        var packageName=d.kind()==Kind.MEAL?"org.glukopapa.v4.lite.m02":"org.glukopapa.v4.lite.m03";
-        if(!packageName.equals(c.getPackageName()) || Looper.myLooper()==Looper.getMainLooper()
-            || !enabled(c) || !"org.glukopapa.v4.lite.core.attempts".equals(e.authority())
-            || !"org.glukopapa.v4.lite.core".equals(e.packageName()))return null;
-        try{
-            if(!trusted(c.getPackageManager(),e))return null;
-            try(var ipc=c.getContentResolver().acquireUnstableContentProviderClient(
-                new Uri.Builder().scheme("content").authority(e.authority()).build())){
-                if(ipc==null || !trusted(c.getPackageManager(),e))return null;
-                var response=ipc.call(method,null,request);
-                return trusted(c.getPackageManager(),e)?response:null;
-            }
-        }catch(SecurityException|RemoteException|BadParcelableException|IllegalArgumentException x){return null;}
-    }
+    static Draft issue(Context c,CoreEndpoint e,Draft d){return WorkBoundRecordingClient.issue(c,e,d,()->enabled(c));}
+    static State offer(Context c,CoreEndpoint e,Draft d){return WorkBoundRecordingClient.offer(c,e,d,()->enabled(c));}
+    static Receipt lookup(Context c,CoreEndpoint e,Draft d){return WorkBoundRecordingClient.lookup(c,e,d,()->enabled(c));}
 }

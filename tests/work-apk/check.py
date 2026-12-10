@@ -24,7 +24,7 @@ def cmd(tool, *args):
     return completed.stdout
 
 
-def check(apk, comp, expected, tools, *, functional_bound_qa=False, functional_bound_restore_qa=False):
+def check(apk, comp, expected, tools, *, functional_bound_qa=False, functional_bound_restore_qa=False, personal_recovery=False):
     if not SHA.fullmatch(expected):
         raise ValueError("expected a pinned SHA-256 certificate")
     if not apk.is_file() or apk.stat().st_size > 256 * 1024 * 1024:
@@ -43,6 +43,23 @@ def check(apk, comp, expected, tools, *, functional_bound_qa=False, functional_b
         raise ValueError("test or demo manifest marker")
     if not re.search(r"allowBackup\([^)]*\)=false\s*$", manifest, re.M):
         raise ValueError("WORK backup must use app-controlled export")
+    # Personal recording is neither a QA surface nor evidence of a finished restore flow.
+    core_marker="org.glukopapa.v4.lite.personalRecoveryCoreV1"
+    entry_marker="org.glukopapa.v4.lite.personalRecoveryEntryV1"
+    personal_marked=core_marker in manifest or entry_marker in manifest
+    if personal_marked != personal_recovery:
+        raise ValueError("personal recording mode mismatch")
+    if personal_recovery:
+        if functional_bound_qa or functional_bound_restore_qa or comp not in ("core","m02","m03"):
+            raise ValueError("personal recording cannot combine with QA")
+        marker=core_marker if comp=="core" else entry_marker
+        forbidden=entry_marker if comp=="core" else core_marker
+        provider="PersonalRecoveryAttemptProvider" if comp=="core" else "PersonalRecoveryEntryProvider"
+        authority=PACKAGE[comp]+(".attempts" if comp=="core" else ".recovery")
+        if (marker not in manifest or forbidden in manifest or provider not in manifest or authority not in manifest
+                or "internalAttemptV2" in manifest or "protectedFirstRestoreTest" in manifest
+                or "WorkFunctionalBoundRestoreHost" in manifest):
+            raise ValueError("unexpected personal recording manifest")
     if functional_bound_restore_qa and not functional_bound_qa:
         raise ValueError("Functional restore proof requires separately marked QA CORE")
     if functional_bound_qa:
@@ -75,6 +92,13 @@ def check(apk, comp, expected, tools, *, functional_bound_qa=False, functional_b
                 if z.getinfo(name).file_size > 64 * 1024 * 1024:
                     raise ValueError("DEX exceeds inspection bound")
                 dex=z.read(name)
+                if personal_recovery and any(marker in dex for marker in (
+                        b"BoundCapabilities", b"WorkBoundAttemptProvider", b"BoundFactClient",
+                        b"pair.capabilities.v2", b"pair.begin.v2", b"pair.status.v2", b"gp4-v2-trial-attempt-hmac-v1",
+                        b"WorkFunctionalBoundRestoreHost")):
+                    raise ValueError("TEST attempt capability entered personal recording DEX")
+                if not personal_recovery and b"/PersonalRecovery" in dex:
+                    raise ValueError("personal recovery class entered a different WORK mode")
                 if b"qa_restore_receipt" in dex:
                     raise ValueError("QA restore receipt table marker is forbidden in WORK DEX")
                 for m in DEX_CLASS.finditer(dex):
@@ -98,9 +122,10 @@ def main():
     a.add_argument("--build-tools", type=pathlib.Path, required=True)
     a.add_argument("--functional-bound-qa",action="store_true",help="Require isolated testOnly CORE")
     a.add_argument("--functional-bound-restore-qa",action="store_true",help="Require the isolated V2-only restore surface")
+    a.add_argument("--personal-recovery",action="store_true",help="Inspect opt-in ordinary personal recording")
     args = a.parse_args()
     try:
-        print(f"PASS {args.component} sha256={check(args.apk, args.component, args.signer, args.build_tools,functional_bound_qa=args.functional_bound_qa,functional_bound_restore_qa=args.functional_bound_restore_qa)}")
+        print(f"PASS {args.component} sha256={check(args.apk, args.component, args.signer, args.build_tools,functional_bound_qa=args.functional_bound_qa,functional_bound_restore_qa=args.functional_bound_restore_qa,personal_recovery=args.personal_recovery)}")
     except (ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         print(f"REJECTED: {exc}", file=sys.stderr)
         return 1
