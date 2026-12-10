@@ -20,6 +20,10 @@ final class BoundFactClient {
     }
     /** Synchronous TEST transport probe, never a mode switch or grant. */
     static boolean capabilities(Context c,CoreEndpoint e){
+        return capabilities(c,e,null);
+    }
+    static boolean capabilities(Context c,CoreEndpoint e,String session){
+        if(session!=null&&!session.matches("[a-f0-9]{32}"))return false;
         var role=switch(c.getPackageName()){
             case "org.glukopapa.v4.lite.m02" -> "M02";
             case "org.glukopapa.v4.lite.m03" -> "M03";
@@ -41,7 +45,13 @@ final class BoundFactClient {
             try(var ipc=c.getContentResolver().acquireUnstableContentProviderClient(
                 new Uri.Builder().scheme("content").authority(e.authority()).build())){
                 if(ipc==null||!trusted(pm,e))return false;
-                var reply=ipc.call(BoundCapabilities.METHOD,null,BoundCapabilities.bundle(request));
+                var input=BoundCapabilities.bundle(request);
+                if(session!=null)input.putString("session",session);
+                var reply=ipc.call(session==null?BoundCapabilities.METHOD:"pair.capabilities.v2",null,input);
+                if(session!=null){
+                    if(reply==null||!session.equals(reply.getString("session")))return false;
+                    reply=new Bundle(reply);reply.remove("session");
+                }
                 var after=pm.getPackageInfo(e.packageName(),0);
                 return trusted(pm,e) && after.applicationInfo!=null
                     && after.applicationInfo.uid==before.applicationInfo.uid

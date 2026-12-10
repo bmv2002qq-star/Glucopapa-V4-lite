@@ -13,9 +13,9 @@ public class CapabilityPeerProbe extends Instrumentation {
     private static final String M02="org.glukopapa.v4.lite.m02";
     private static final String M03="org.glukopapa.v4.lite.m03";
     private static final String CHALLENGE="1".repeat(32);
-    private String corePin,mode;
+    private String corePin,mode,session;
     public static final class WrongPeer extends CapabilityPeerProbe {}
-    @Override public void onCreate(Bundle a){super.onCreate(a);corePin=a.getString("core_pin");mode=a.getString("fixture_mode","");start();}
+    @Override public void onCreate(Bundle a){super.onCreate(a);corePin=a.getString("core_pin");mode=a.getString("fixture_mode","");session=a.getString("session");start();}
     private static void require(boolean yes,String what){if(!yes)throw new IllegalStateException(what);}
     private static Bundle ask(int generation,String role){
         var b=new Bundle();
@@ -43,7 +43,7 @@ public class CapabilityPeerProbe extends Instrumentation {
                     require("DENIED".equals(ipc.call("capabilities.v2",null,request).getString("code")),
                         "Same-signer ordinary M02 rejected despite correct role and installed version");
                 }else{
-                    var role="m02".equals(mode)?"M02":"M03";
+                    var role=("m02".equals(mode)||"m02-duplicate".equals(mode))?"M02":"M03";
                     require((role.equals("M02")?M02:M03).equals(ctx.getPackageName())
                         && corePin!=null && corePin.matches("[a-f0-9]{64}"),"Exact role fixture signer setup");
                     var loader=ctx.getClassLoader();
@@ -53,6 +53,15 @@ public class CapabilityPeerProbe extends Instrumentation {
                         .getDeclaredMethod("capabilities",android.content.Context.class,endpoint);
                     client.setAccessible(true);
                     require(Boolean.TRUE.equals(client.invoke(null,ctx,core)),"Packaged peer client did not accept authenticated transport");
+                    if(session!=null){
+                        var bound=loader.loadClass("org.glukopapa.v4.lite.working.BoundFactClient")
+                            .getDeclaredMethod("capabilities",android.content.Context.class,endpoint,String.class);
+                        bound.setAccessible(true);
+                        boolean acceptedSession=Boolean.TRUE.equals(bound.invoke(null,ctx,core,session));
+                        boolean valid=!"stale".equals(mode)&&!"m02-duplicate".equals(mode);
+                        require(acceptedSession==valid,"Unexpected per-session acceptance");
+                        out.putString("capability_transport","PASS");finish(Activity.RESULT_OK,out);return;
+                    }
                     var accepted=ipc.call("capabilities.v2",null,ask(2,role));
                     require("TRANSPORT_ONLY".equals(accepted.getString("code"))&&role.equals(accepted.getString("role")),
                         "Real Binder response is bound to this peer role");

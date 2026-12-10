@@ -11,25 +11,58 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** Same-signer, separately installed test instrumentation; no classes bundled in CORE. */
 public final class FixtureMealPicker extends Instrumentation {
-    private boolean returnJournal,revokeJournal,appendJournal,checkCapabilityState;
+    private boolean returnJournal,revokeJournal,appendJournal,checkCapabilityState,pairRehearsal;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         String mode=args==null?"":args.getString("fixture","");
         checkCapabilityState="GP4CAPBASELINE".equals(mode);
+        pairRehearsal="GP4CAPPAIR".equals(mode);
         returnJournal="GP4JOURNALRETURN".equals(mode);
         revokeJournal="GP4JOURNALREVOKE".equals(mode);
         appendJournal="GP4JOURNALAPPEND".equals(mode);
-        if (!checkCapabilityState && !returnJournal && !revokeJournal && !appendJournal && !"GP4MEALPICKER".equals(mode)) {
+        if (!pairRehearsal && !checkCapabilityState && !returnJournal && !revokeJournal && !appendJournal && !"GP4MEALPICKER".equals(mode)) {
             finish(Activity.RESULT_CANCELED, new Bundle());
             return;
         }
         start();
     }
 
+    private void phase(String step){
+        var update=new Bundle();update.putString("rehearsal",step);sendStatus(0,update);
+    }
+
+    private void rehearsePair(android.content.Context core){
+        try(var ipc=core.getContentResolver().acquireUnstableContentProviderClient(
+                android.net.Uri.parse("content://org.glukopapa.v4.lite.core.attempts"))){
+            if(ipc==null)throw new IllegalStateException("TEST provider not found");
+            var began=ipc.call("pair.begin.v2",null,new Bundle());
+            String token=began==null?null:began.getString("session");
+            if(token==null||!token.matches("[a-f0-9]{32}"))throw new IllegalStateException("No local rehearsal");
+            phase("TOKEN:"+token);
+            var query=new Bundle();query.putString("session",token);
+            String previous="";
+            long limit=android.os.SystemClock.elapsedRealtime()+88_000;
+            while(android.os.SystemClock.elapsedRealtime()<limit){
+                var state=ipc.call("pair.status.v2",null,query);
+                if(state==null)throw new IllegalStateException("No local rehearsal state");
+                var code=state.getString("code","");
+                String step=code.equals("WAITING")?code+"_"+state.getInt("peers",-1):code;
+                if(!step.equals(previous)){phase(step);previous=step;}
+                if("INVALID_SESSION".equals(step)){
+                    var result=new Bundle();result.putString("capability_pair","PASS");
+                    finish(Activity.RESULT_OK,result);return;
+                }
+                if(!java.util.Set.of("WAITING_0","WAITING_1","READY_DRY_RUN").contains(step))throw new IllegalStateException("Unexpected rehearsal state: "+step);
+                android.os.SystemClock.sleep(100);
+            }
+            throw new IllegalStateException("Rehearsal did not observe disposable replacement");
+        }catch(android.os.RemoteException stopped){throw new IllegalStateException("TEST provider died",stopped);}
+    }
+
     @Override public void onStart() {
         var core = getTargetContext();
         try {
-            if(checkCapabilityState){
+            if(checkCapabilityState||pairRehearsal){
                 if(Build.VERSION.SDK_INT!=36 || !"ranchu".equals(Build.HARDWARE)
                     || !"org.glukopapa.v4.lite.core".equals(core.getPackageName())
                     || (core.getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_TEST_ONLY)==0)
@@ -49,6 +82,7 @@ public final class FixtureMealPicker extends Instrumentation {
                         || profile.getLong(1)!=0||profile.getLong(2)!=0||profile.moveToNext())
                         throw new IllegalStateException("Expected one unchanged fresh V2 TEST profile and no facts");
                 }
+                if(pairRehearsal){rehearsePair(core);return;}
                 var result=new Bundle();result.putString("capability_state","PASS");
                 finish(Activity.RESULT_OK,result);return;
             }

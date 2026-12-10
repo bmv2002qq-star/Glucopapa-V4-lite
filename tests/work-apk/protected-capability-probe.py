@@ -5,6 +5,9 @@ import pathlib
 import re
 import subprocess
 import sys
+import queue
+import threading
+import time
 
 root=pathlib.Path(sys.argv[1])
 core="org.glukopapa.v4.lite.core"
@@ -57,8 +60,48 @@ result(baseline,"capability_state","-e","fixture","GP4CAPBASELINE")
 result(m02_component,"capability_transport","-e","core_pin",fingerprint(core_apk),"-e","fixture_mode","m02")
 result(driver+"/.CapabilityPeerProbe","capability_transport","-e","core_pin",fingerprint(core_apk))
 result(driver+"/.CapabilityPeerProbe\\$WrongPeer","capability_transport")
-if "Success" not in adb("install","-r",str(ordinary)).splitlines():
-    raise RuntimeError("Disposable same-signer ordinary control did not install")
+events=queue.Queue()
+worker=subprocess.Popen(("adb","shell","am","instrument","-w","-e","fixture","GP4CAPPAIR",baseline),
+                        stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+def collect():
+    for line in worker.stdout:
+        line=line.rstrip("\n")
+        print(re.sub(r"TOKEN:[a-f0-9]{32}","TOKEN:[ephemeral]",line),flush=True)
+        events.put(line)
+    events.put(None)
+threading.Thread(target=collect,daemon=True).start()
+def expect(pattern):
+    limit=time.monotonic()+45
+    while time.monotonic()<limit:
+        line=events.get(timeout=max(.01,limit-time.monotonic()))
+        if line is None:raise RuntimeError("CORE coordinator stopped before "+pattern)
+        match=re.fullmatch(pattern,line)
+        if match:return match
+    raise RuntimeError("No rehearsal phase: "+pattern)
+
+try:
+    token=expect(r"INSTRUMENTATION_STATUS: rehearsal=TOKEN:([a-f0-9]{32})").group(1)
+    expect(r"INSTRUMENTATION_STATUS: rehearsal=WAITING_0")
+    result(m02_component,"capability_transport","-e","core_pin",fingerprint(core_apk),
+           "-e","fixture_mode","m02","-e","session",token)
+    expect(r"INSTRUMENTATION_STATUS: rehearsal=WAITING_1")
+    result(m02_component,"capability_transport","-e","core_pin",fingerprint(core_apk),
+           "-e","fixture_mode","m02-duplicate","-e","session",token)
+    wrong="0"*32 if token!="0"*32 else "1"*32
+    result(driver+"/.CapabilityPeerProbe","capability_transport","-e","core_pin",fingerprint(core_apk),
+           "-e","fixture_mode","stale","-e","session",wrong)
+    result(driver+"/.CapabilityPeerProbe","capability_transport","-e","core_pin",fingerprint(core_apk),"-e","session",token)
+    expect(r"INSTRUMENTATION_STATUS: rehearsal=READY_DRY_RUN")
+    if "Success" not in adb("install","-r",str(ordinary)).splitlines():
+        raise RuntimeError("Disposable same-signer ordinary control did not install")
+    expect(r"INSTRUMENTATION_STATUS: rehearsal=INVALID_SESSION")
+    expect(r"INSTRUMENTATION_RESULT: capability_pair=PASS")
+    if worker.wait(timeout=10)!=0:raise RuntimeError("Coordinator instrumentation did not finish")
+finally:
+    if worker.poll() is None:worker.terminate()
+
 result(m02_component,"capability_transport","-e","fixture_mode","ordinary-m02")
+result(driver+"/.CapabilityPeerProbe","capability_transport","-e","core_pin",fingerprint(core_apk),
+       "-e","fixture_mode","stale","-e","session",token)
 result(baseline,"capability_state","-e","fixture","GP4CAPBASELINE")
-print("PASS M02 and M03 transport in one fresh TEST profile, same-signer ordinary M02 denied, no facts or grants issued")
+print("PASS one role waiting, two roles one protected session ready dry run only, replacement invalidates; facts/grants unchanged")

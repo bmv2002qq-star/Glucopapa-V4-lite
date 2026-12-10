@@ -36,7 +36,9 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
     @Override public boolean onCreate() { return trial(); }
     @Override public Bundle call(String method,String arg,Bundle input) {
         if(!trial() || method==null || arg!=null || input==null)return code("DENIED");
-        if(BoundCapabilities.METHOD.equals(method))return capabilities(input);
+        if(BoundCapabilities.METHOD.equals(method))return capabilities(input,false);
+        if("pair.capabilities.v2".equals(method))return capabilities(input,true);
+        if("pair.begin.v2".equals(method)||"pair.status.v2".equals(method))return localPair(method,input);
         if(!Set.of("issue.v2","offer.v2","lookup.v2").contains(method))return code("DENIED");
         var stage=WorkFactStageProvider.boundTrialService();
         if(stage==null)return code("UNAVAILABLE");
@@ -116,31 +118,97 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
         }catch(BadParcelableException|DateTimeException|IllegalArgumentException e){return code("INVALID");}
         catch(SQLiteException|java.security.ProviderException e){return code("UNAVAILABLE");}
     }
-    private record CapabilityPeer(WorkingIpcGate.Peer identity,long version,long lastUpdated){}
+    private record CapabilityPeer(WorkingIpcGate.Peer identity,long version,long lastUpdated,String apkPath){}
+    private static final long REHEARSAL_TTL_MS=90_000;
+    private PairRehearsal rehearsal;
+    private record PairRehearsal(String token,long expires,CapabilityPeer meal,CapabilityPeer shot,
+                                 java.util.Map<ConfirmedFactWriter.Role,String> confirmations){}
+
+    // Local protected TEST coordinator only. There is no restore or write consumer of this state.
+    private synchronized Bundle localPair(String method,Bundle input){
+        if(!WorkBuildFeatures.FIRST_RESTORE || android.os.Binder.getCallingUid()!=android.os.Process.myUid())
+            return code("DENIED");
+        try{
+            if("pair.begin.v2".equals(method)){
+                if(!input.isEmpty())return code("INVALID");
+                rehearsal=null;
+                var meal=installedCapabilityPeer(ConfirmedFactWriter.Role.M02);
+                var shot=installedCapabilityPeer(ConfirmedFactWriter.Role.M03);
+                if(meal==null||shot==null||meal.identity().uid()==shot.identity().uid())return code("UNAVAILABLE");
+                var token=UUID.randomUUID().toString().replace("-","");
+                rehearsal=new PairRehearsal(token,android.os.SystemClock.elapsedRealtime()+REHEARSAL_TTL_MS,
+                    meal,shot,new java.util.EnumMap<>(ConfirmedFactWriter.Role.class));
+                var reply=code("WAITING");reply.putString("session",token);reply.putInt("peers",0);return reply;
+            }
+            if(!input.keySet().equals(Set.of("session")))return code("INVALID");
+            var current=livePair(input.getString("session"));
+            if(current==null)return code("INVALID_SESSION");
+            int confirmed=current.confirmations().size();
+            var reply=code(confirmed==2?"READY_DRY_RUN":"WAITING");reply.putInt("peers",confirmed);return reply;
+        }catch(BadParcelableException|IllegalArgumentException e){return code("INVALID");}
+    }
+
+    private PairRehearsal livePair(String token){
+        var current=rehearsal;
+        if(current==null || !current.token().equals(token))return null;
+        if(android.os.SystemClock.elapsedRealtime()>=current.expires()
+            || !current.meal().equals(installedCapabilityPeer(ConfirmedFactWriter.Role.M02))
+            || !current.shot().equals(installedCapabilityPeer(ConfirmedFactWriter.Role.M03))){
+            rehearsal=null;return null;
+        }
+        return current;
+    }
+
+    private synchronized boolean confirmPair(String token,ConfirmedFactWriter.Role role,CapabilityPeer caller,String nonce){
+        var current=livePair(token);
+        if(current==null || !caller.equals(role==ConfirmedFactWriter.Role.M02?current.meal():current.shot())
+            || current.confirmations().containsKey(role)||current.confirmations().containsValue(nonce))return false;
+        current.confirmations().put(role,nonce);return true;
+    }
+
+    private CapabilityPeer installedCapabilityPeer(ConfirmedFactWriter.Role role){
+        var name=role==ConfirmedFactWriter.Role.M02?WorkingOwnerState.M02:WorkingOwnerState.M03;
+        var pm=getContext().getPackageManager();
+        try{
+            var app=pm.getApplicationInfo(name,0);
+            var peer=snapshotCapabilityPeer(pm,app.uid);
+            return peer!=null && peer.identity().packageName().equals(name)
+                && WorkFactStageProvider.pinned(role).equals(peer.identity().signerSha256())?peer:null;
+        }catch(android.content.pm.PackageManager.NameNotFoundException|SecurityException denied){return null;}
+    }
     /** Identity only: never reads the owner registry, advances the database or issues a grant. */
     private static CapabilityPeer observeCapabilityPeer(android.content.Context context){
         int uid=android.os.Binder.getCallingUid();
         if(uid<=0 || uid==android.os.Process.myUid())return null;
-        var pm=context.getPackageManager();
+        return snapshotCapabilityPeer(context.getPackageManager(),uid);
+    }
+    private static CapabilityPeer snapshotCapabilityPeer(android.content.pm.PackageManager pm,int uid){
         var peer=AndroidWorkingCaller.observe(pm,uid);
         if(peer==null)return null;
         try{
             var pkg=pm.getPackageInfo(peer.packageName(),android.content.pm.PackageManager.PackageInfoFlags.of(
                 android.content.pm.PackageManager.GET_META_DATA));
-            if(pkg.applicationInfo==null || pkg.applicationInfo.uid!=uid || !pkg.applicationInfo.enabled)return null;
+            if(pkg.applicationInfo==null || pkg.applicationInfo.uid!=uid || !pkg.applicationInfo.enabled
+                || pkg.applicationInfo.sourceDir==null)return null;
             // Absence of the isolated bound mode vetoes an ordinary substitute. Presence is not
             // capability evidence: the role, real Binder UID, pinned signer and request must still match.
             var mode=pkg.applicationInfo.metaData;
             if(mode==null || !mode.getBoolean("org.glukopapa.v4.lite.internalAttemptV2"))return null;
             return peer.equals(AndroidWorkingCaller.observe(pm,uid))
-                ?new CapabilityPeer(peer,pkg.getLongVersionCode(),pkg.lastUpdateTime):null;
+                ?new CapabilityPeer(peer,pkg.getLongVersionCode(),pkg.lastUpdateTime,pkg.applicationInfo.sourceDir):null;
         }catch(android.content.pm.PackageManager.NameNotFoundException|SecurityException denied){return null;}
     }
 
     // Transport evidence only. No stage service, owner state, database, attempt key or write grant.
-    private Bundle capabilities(Bundle input){
+    private Bundle capabilities(Bundle input,boolean pairing){
         if(!WorkBuildFeatures.FIRST_RESTORE)return code("DENIED");
         try{
+            String session=null;
+            if(pairing){
+                session=input.getString("session");
+                if(session==null||!session.matches("[a-f0-9]{32}"))return code("INVALID");
+                input=new Bundle(input);input.remove("session");
+            }
             var request=BoundCapabilities.parse(input);
             if(request==null)return code("INVALID");
             var caller=observeCapabilityPeer(getContext());
@@ -156,7 +224,10 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
             long coreVersion=pm.getPackageInfo(getContext().getPackageName(),0).getLongVersionCode();
             if(coreVersion!=request.coreVersion() || !caller.equals(observeCapabilityPeer(getContext())))
                 return code("DENIED");
-            return BoundCapabilities.reply(request);
+            if(pairing&&!confirmPair(session,role,caller,request.challenge()))return code("DENIED");
+            var reply=BoundCapabilities.reply(request);
+            if(pairing)reply.putString("session",session);
+            return reply;
         }catch(BadParcelableException|IllegalArgumentException e){return code("INVALID");}
         catch(android.content.pm.PackageManager.NameNotFoundException|SecurityException e){return code("DENIED");}
     }
