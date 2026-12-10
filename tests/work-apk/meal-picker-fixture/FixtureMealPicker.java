@@ -165,6 +165,11 @@ public final class FixtureMealPicker extends Instrumentation {
             var result=new Bundle();
             if(pairRehearsal||checkOldSession){
                 result.putString("rehearsal_error",unavailable.getClass().getSimpleName());
+                var frames=unavailable.getStackTrace();
+                if(frames.length>0){
+                    var frame=frames[0];
+                    result.putString("rehearsal_frame",frame.getClassName()+"#"+frame.getMethodName()+":"+frame.getLineNumber());
+                }
                 result.putString("rehearsal_pid",Integer.toString(android.os.Process.myPid()));
             }
             finish(Activity.RESULT_CANCELED,result);

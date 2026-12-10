@@ -151,9 +151,13 @@ public final class WorkBoundAttemptProvider extends ContentProvider {
     private PairRehearsal livePair(String token){
         var current=rehearsal;
         if(current==null || !current.token().equals(token))return null;
-        if(android.os.SystemClock.elapsedRealtime()>=current.expires()
-            || !current.meal().equals(installedCapabilityPeer(ConfirmedFactWriter.Role.M02))
-            || !current.shot().equals(installedCapabilityPeer(ConfirmedFactWriter.Role.M03))){
+        if(android.os.SystemClock.elapsedRealtime()>=current.expires()){
+            rehearsal=null;return null;
+        }
+        var seenMeal=installedCapabilityPeer(ConfirmedFactWriter.Role.M02);
+        var seenShot=installedCapabilityPeer(ConfirmedFactWriter.Role.M03);
+        if(seenMeal==null || seenShot==null
+            || !current.meal().equals(seenMeal) || !current.shot().equals(seenShot)){
             rehearsal=null;return null;
         }
         return current;
