@@ -40,7 +40,12 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
       - name: Build the opt-in ordinary four-APK cohort with disposable keys
-        run: bash tests/work-apk/build-personal-recording-probe.sh artifacts
+        env:
+          UPDATE_CORE_FIXTURE: ${{ contains(github.event.head_commit.message, '[personal-core-bump]') }}
+        run: |
+          args=()
+          if [[ "$UPDATE_CORE_FIXTURE" == true ]]; then args+=(--core-update-fixture); fi
+          bash tests/work-apk/build-personal-recording-probe.sh artifacts "${args[@]}"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -48,12 +53,14 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Android 16 actual personal recovery, no TEST authority
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          UPDATE_CORE_FIXTURE: ${{ contains(github.event.head_commit.message, '[personal-core-bump]') }}
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash -o pipefail -c 'python3 tests/work-apk/personal-first-restore-probe.py artifacts 2>&1 | tee artifacts/personal-first-restore.txt'
+          script: bash -o pipefail -c 'args=(); if [[ "$UPDATE_CORE_FIXTURE" == true ]]; then args+=(--update-core-fixture); fi; python3 tests/work-apk/personal-first-restore-probe.py artifacts "${args[@]}" 2>&1 | tee artifacts/personal-first-restore.txt'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

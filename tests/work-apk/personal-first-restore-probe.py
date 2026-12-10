@@ -1,8 +1,8 @@
 """Ordinary signed personal first-empty recovery. Disposable Android 16 only; no QA APK modes."""
+import argparse
 import importlib.util
 import pathlib
 import re
-import sys
 
 
 def load(name):
@@ -49,7 +49,7 @@ def close_attempt(role):
     u.adb("shell","am","force-stop",e.PKGS[role])
 
 
-def main(folder):
+def main(folder,update_core=False):
     adb=u.adb
     roles=("core","m01","m02","m03")
     if adb("shell","getprop","ro.kernel.qemu")!="1" or adb("shell","getprop","ro.build.version.sdk")!="36":
@@ -153,11 +153,34 @@ def main(folder):
         close_attempt("m02")
         e.write_form("m02","DisposableFreshMeal","6","Граммы");e.approve();e.receipt("m02")
         close_attempt("m03")
-        e.write_form("m03","DisposableFreshRecord","2","Быстрый");e.approve();e.receipt("m03")
+        e.write_form("m03","DisposableFreshRecord","2","Базальный" if update_core else "Быстрый");e.approve();e.receipt("m03")
         e.journal("Показано записей: 4")
+        if update_core:
+            # CI only: genuine Android update of the already restored disposable CORE.
+            # Companion identities and data are untouched.
+            def version():
+                info=adb("shell","dumpsys","package",u.CORE)
+                return set(re.findall(r"^\\s*versionCode=(\\d+)\\b",info,re.M))
+            if version()!={"2"}:
+                raise AssertionError("Expected installed disposable CORE version 2 before update")
+            if "Success" not in adb("install","-r",str(folder/"core-next.apk")).splitlines() or version()!={"3"}:
+                raise AssertionError("Expected same-disposable-signer native CORE update 2→3")
+            u.launch(u.CORE_ACTIVITY)
+            e.expect("core","Отключить журнал")
+            e.tap("core","Подробности записей")
+            e.tap("core",link.detail_button("Инъекция · быстрый · "))
+            e.expect("core","Код связанной еды: "+code)
+            e.tap("core","Открыть связанную запись еды")
+            e.expect("core","Код записи еды: "+code)
+            e.tap("core","Закрыть")
+            adb("shell","am","force-stop",u.CORE);u.launch(u.CORE_ACTIVITY)
+            e.receipt("m02");e.receipt("m03")
+            e.journal("Показано записей: 4")
         if adb("shell","sha256sum",DEST).split()[0]!=original_hash:
             raise AssertionError("Restore modified original archive")
         print("PASS ordinary personal first-empty restore: both live peers, preview cancellation, explicit confirmation, exact link/source, stale draft denied, new bound receipts",flush=True)
+        if update_core:
+            print("PASS disposable native CORE 2→3 after first-empty restore: four facts, exact restored link, both previously issued receipts and source archive retained",flush=True)
     except Exception:
         print(adb("logcat","-d","-b","crash","-t","40",check=False),flush=True)
         raise
@@ -168,4 +191,8 @@ def main(folder):
 
 
 if __name__=="__main__":
-    main(pathlib.Path(sys.argv[1]))
+    parser=argparse.ArgumentParser()
+    parser.add_argument("folder",type=pathlib.Path)
+    parser.add_argument("--update-core-fixture",action="store_true")
+    args=parser.parse_args()
+    main(args.folder,args.update_core_fixture)
