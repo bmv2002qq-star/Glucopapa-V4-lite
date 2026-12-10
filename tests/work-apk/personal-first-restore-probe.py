@@ -118,8 +118,16 @@ def main(folder):
         e.expect("core","Журнал V2 восстановлен. Поправок: 0. Оригинал зашифрован.")
         adb("shell","input","keyevent","KEYCODE_BACK")
         e.expect("core","Разрешить журнал")
-        for label in ("Разрешить журнал","Разрешить предложения еды","Разрешить предложения инъекций"):e.tap("core",label)
-        e.journal("Показано записей: 2")
+        for allow,deny in (("Разрешить журнал","Отключить журнал"),
+                           ("Разрешить предложения еды","Отключить предложения еды"),
+                           ("Разрешить предложения инъекций","Отключить предложения инъекций")):
+            e.tap("core",allow);e.expect("core",deny)
+        e.expect("core","Доступ к журналу разрешён.")
+        print("CHECK personal restore: all three owner grants visibly enabled; opening journal from CORE",flush=True)
+        adb("shell","am","force-stop",e.PKGS["m01"])
+        e.tap("core","Открыть журнал")
+        e.expect("m01","Показано записей: 2")
+        print("CHECK personal restore: native CORE launch and exact restored journal count",flush=True)
         u.launch(u.CORE_ACTIVITY);e.tap("core","Подробности записей")
         e.tap("core",link.detail_button("Инъекция · быстрый · "))
         e.expect("core","Код связанной еды: "+code);e.tap("core","Закрыть")
