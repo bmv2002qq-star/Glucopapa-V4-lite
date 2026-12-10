@@ -139,7 +139,10 @@ def main(folder):
         e.tap("core","Открыть журнал")
         e.expect("m01","Показано записей: 2")
         print("CHECK personal restore: native CORE launch and exact restored journal count",flush=True)
-        u.launch(u.CORE_ACTIVITY);e.tap("core","Подробности записей")
+        # M01 was started inside the CORE task. Back returns to its actual parent;
+        # am start from shell can only foreground that same task with M01 on top.
+        adb("shell","input","keyevent","KEYCODE_BACK")
+        e.tap("core","Подробности записей")
         e.tap("core",link.detail_button("Инъекция · быстрый · "))
         e.expect("core","Код связанной еды: "+code);e.tap("core","Закрыть")
         adb("shell","am","force-stop",u.CORE);u.launch(u.CORE_ACTIVITY)
