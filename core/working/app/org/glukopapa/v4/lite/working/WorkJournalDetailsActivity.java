@@ -18,6 +18,7 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** Local owner only: read-only details and a private handoff to the functional V2 editor. */
 public final class WorkJournalDetailsActivity extends Activity {
+    static final String READ_ONLY="org.glukopapa.v4.lite.core.EMBEDDED_JOURNAL";
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout records;
     private TextView status;
@@ -59,7 +60,7 @@ public final class WorkJournalDetailsActivity extends Activity {
             setContentView(sc);root.requestApplyInsets();
             return;
         }
-        var title=line(root,"Подробности журнала");title.setTextSize(24);
+        var title=line(root,READ_ONLY.equals(getIntent().getAction())?"Журнал":"Подробности журнала");title.setTextSize(24);
         status=line(root,"");
         var nav=new LinearLayout(this);root.addView(nav);
         older=button(nav,"Предыдущий день",()->stepDay(-1));
@@ -374,7 +375,8 @@ public final class WorkJournalDetailsActivity extends Activity {
         detailDialog(fact,original,head,sequence,canCorrect,null);
     }
     private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original,
-                              CoreFactLedger.Head head,long sequence,boolean canCorrect,Runnable returnToInjection) {
+                              CoreFactLedger.Head head,long sequence,boolean correctionAllowed,Runnable returnToInjection) {
+        boolean canCorrect=correctionAllowed && !READ_ONLY.equals(getIntent().getAction());
         if(active!=null && active.isShowing())return;
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         if(fact.amended())line(body,"Запись исправлена. Показаны значения с учётом поправки.");

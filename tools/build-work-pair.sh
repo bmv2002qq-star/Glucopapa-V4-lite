@@ -53,6 +53,10 @@ if [[ "$personal_recovery" == true ]]; then
   [[ "${WORK_CORE_VERSION_CODE:-}" =~ ^[1-9][0-9]{0,8}$ && "$WORK_CORE_VERSION_CODE" -ge 2 ]]
   [[ "${WORK_M02_SIGNER_SHA256:-}" =~ ^[0-9a-f]{64}$ && "${WORK_M03_SIGNER_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]
 fi
+file_install="${WORK_M01_FILE_INSTALL:-false}"
+[[ "$file_install" == false || ( "$file_install" == true && "$personal_recovery" == true ) ]]
+installer_enabled=$install_probe
+if [[ "$file_install" == true ]]; then installer_enabled=true; fi
 bound_attempts=false
 if [[ "$ledger_trial" == true || "$bound_v1_probe" == true || "$functional_bound_qa" == true || "$personal_recovery" == true ]]; then bound_attempts=true; fi
 if [[ "$ledger_trial" == true ]]; then
@@ -99,7 +103,7 @@ m03_pin="${WORK_M03_SIGNER_SHA256:-}"
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
   "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
 printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; static final boolean BOUND_ATTEMPTS = %s; static final boolean FIRST_RESTORE = %s; static final boolean PERSONAL_RECOVERY = %s; }\n' \
-  "$restore_ui_expression" "$update_probe" "$install_probe" "$bound_attempts" "$first_restore_qa" "$personal_recovery" > "$t/WorkBuildFeatures.java"
+  "$restore_ui_expression" "$update_probe" "$installer_enabled" "$bound_attempts" "$first_restore_qa" "$personal_recovery" > "$t/WorkBuildFeatures.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 
@@ -212,6 +216,11 @@ JAVA
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkMealLinkPickerActivity" android:exported="true"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkJournalLinkActivity" android:exported="true"/>' \
       core/working/AndroidManifest.xml > "$core_manifest"
+    if [[ "$file_install" == true ]]; then
+      sed -i -e '/<uses-sdk/a\    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>' \
+        -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkModuleInspectionActivity" android:exported="false"/>' \
+        -e '/<\/application>/i\        <receiver android:name="org.glukopapa.v4.lite.working.WorkModuleInstallResult" android:exported="false"/>' "$core_manifest"
+    fi
     if [[ "$functional_bound_qa" == true ]]; then
       local_manifest="$t/FunctionalBoundQA.xml"
       sed -e 's/<application /<application android:testOnly="true" /' \
@@ -395,7 +404,8 @@ JAVA
   for source in core/working/app/org/glukopapa/v4/lite/working/*.java; do
     if [[ "$ledger_functional" == true ]]; then
       case "${source##*/}" in
-        WorkBackupActivity.java|WorkModuleInspectionActivity.java|WorkModuleInstallResult.java|WorkModuleArchive.java) continue ;;
+        WorkBackupActivity.java) continue ;;
+        WorkModuleInspectionActivity.java|WorkModuleInstallResult.java|WorkModuleArchive.java) if [[ "$file_install" == false ]]; then continue; fi ;;
       esac
     fi
     app_sources+=("$source")
@@ -414,6 +424,10 @@ final class WorkCorePeripheralMode {
     }
 }
 JAVA
+    if [[ "$file_install" == true ]]; then
+      sed -i -e 's/installBlocked(android.content.Context context){return false;}/installBlocked(android.content.Context context){return WorkModuleInstallResult.blocked(context);}/' \
+        -e '/if(!readOnly ||/i\        if(!readOnly && WorkLedgerMode.canStart(activity) && new WorkingOwnerState(activity).ready()){activity.startActivity(new android.content.Intent(activity,WorkModuleInspectionActivity.class));return;}' "$t/WorkCorePeripheralMode.java"
+    fi
   else
     cat > "$t/WorkCorePeripheralMode.java" <<'JAVA'
 package org.glukopapa.v4.lite.working;

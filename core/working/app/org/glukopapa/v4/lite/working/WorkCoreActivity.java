@@ -51,7 +51,11 @@ public final class WorkCoreActivity extends Activity {
             refresh();
         });
         open=button(panel,"Открыть журнал",()->{
-            if (!owner.enabled() || !trusted()) { refresh(); return; }
+            if(!owner.ready())return;
+            if(!owner.enabled() || !trusted()){
+                startActivity(new Intent(this,WorkJournalDetailsActivity.class).setAction(WorkJournalDetailsActivity.READ_ONLY));
+                return;
+            }
             try {
                 startActivity(new Intent().setClassName(WorkingOwnerState.M01,
                     "org.glukopapa.v4.lite.m01.WorkJournalActivity"));
@@ -135,7 +139,7 @@ public final class WorkCoreActivity extends Activity {
             trialLegacyNotice.setVisibility(freezeLegacy?android.view.View.VISIBLE:android.view.View.GONE);
         }
         access.setText(enabled?"Отключить журнал":"Разрешить журнал");
-        open.setEnabled(enabled && trusted());
+        open.setEnabled(ready);
         boolean mealPinned=!WorkPairPins.M02.isEmpty(), injectionPinned=!WorkPairPins.M03.isEmpty();
         mealAccess.setVisibility(mealPinned?android.view.View.VISIBLE:android.view.View.GONE);
         injectionAccess.setVisibility(injectionPinned?android.view.View.VISIBLE:android.view.View.GONE);
@@ -178,7 +182,11 @@ public final class WorkCoreActivity extends Activity {
         super.onStop();
     }
     @Override protected void onDestroy() { factExecutor.shutdownNow();super.onDestroy(); }
-    private boolean trusted() { return !WorkCorePeripheralMode.installBlocked(this) && trusted(WorkingOwnerState.M01,WorkPairPins.M01); }
+    private boolean trusted() { try {
+            return !WorkCorePeripheralMode.installBlocked(this) && trusted(WorkingOwnerState.M01,WorkPairPins.M01)
+                && WorkInstalledModule.compatible(WorkInstalledModule.identity(getPackageManager().getPackageInfo(
+                    WorkingOwnerState.M01,WorkInstalledModule.FLAGS)));
+        } catch(PackageManager.NameNotFoundException | RuntimeException unavailable){return false;} }
     private boolean trusted(String packageName,String pin) {
         try {
             var p=getPackageManager().getPackageInfo(packageName,

@@ -58,6 +58,14 @@ public final class WorkModuleStatusActivity extends Activity {
             });
             panel.addView(verify);
         }
+        if(WorkLedgerMode.functional() && WorkBuildFeatures.INSTALL_UI){
+            var install=new Button(this);install.setText("Установить или обновить М01 из файла");
+            install.setEnabled(owner.ready());install.setFilterTouchesWhenObscured(true);
+            install.setOnClickListener(v->{
+                if(resumed && hasWindowFocus() && owner.ready())WorkCorePeripheralMode.openFileInspector(this,false);
+            });
+            panel.addView(install);
+        }
         var view=new ScrollView(this);view.addView(panel);setContentView(view);panel.requestApplyInsets();
     }
     private TextView label(LinearLayout panel,String text){
