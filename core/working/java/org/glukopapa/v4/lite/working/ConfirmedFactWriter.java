@@ -31,11 +31,15 @@ final class ConfirmedFactWriter {
     }
     CoreFactLedger.Receipt confirmInjection(VerifiedScope scope, String requestId, Instant occurred,
                                              Instant confirmed, FactCodec.Injection injection) {
+        return confirmInjection(scope,requestId,occurred,confirmed,injection,null);
+    }
+    CoreFactLedger.Receipt confirmInjection(VerifiedScope scope,String requestId,Instant occurred,
+            Instant confirmed,FactCodec.Injection injection,CoreFactLedger.MealLinkFence fence){
         require(scope, Role.M03);
         chronology(occurred, confirmed);
         return ledger.append(new CoreFactLedger.Command(scope.key(requestId), CoreFactLedger.Kind.INJECTION,
             occurred, confirmed, Objects.requireNonNull(injection).mealFactId(),
-            WorkingFactPayload.encode(new WorkingFactPayload.InjectionFact(injection))));
+            WorkingFactPayload.encode(new WorkingFactPayload.InjectionFact(injection))),fence);
     }
     CoreFactLedger.Receipt receipt(VerifiedScope scope, String requestId) {
         return ledger.lookup(scope.key(requestId));

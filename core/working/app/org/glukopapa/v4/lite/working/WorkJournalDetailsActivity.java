@@ -3,6 +3,7 @@ package org.glukopapa.v4.lite.working;
 import android.app.Activity;
 import android.app.DatePickerDialog;
 import android.os.Bundle;
+import android.content.Intent;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -610,6 +611,14 @@ public final class WorkJournalDetailsActivity extends Activity {
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(fact.confirmed().atZone(zone)));
         if(fact.payload() instanceof WorkingFactPayload.MealFact f) {
             line(body,"Код записи еды: "+fact.id()).setTextIsSelectable(true);
+            if(WorkLedgerMode.functional() && !READ_ONLY.equals(getIntent().getAction())
+                && linked==null && !recentOnly && returnToInjection==null && head!=null)
+                button(body,"Связать с уже сделанной инъекцией",()->{
+                    if(!foreground || !owner.ready() || !Objects.equals(head,visibleHead) || sequence!=visibleSequence)return;
+                    startActivity(new Intent(this,CoreLocalInjectionActivity.class).setAction("local-linked-injection")
+                        .putExtra("meal-id",fact.id()).putExtra("meal-epoch",head.epoch())
+                        .putExtra("meal-revision",head.revision()).putExtra("meal-sequence",sequence));
+                });
             long linkedPlan=PlanFactContext.linkedRevision(f.meal().planId());
             if(linkedPlan>0)line(body,"Контекст черновика: ревизия "+linkedPlan+". Записана фактическая порция.");
             if(!recentOnly && returnToInjection==null && (linked==null || linked.id().equals(fact.id()))){

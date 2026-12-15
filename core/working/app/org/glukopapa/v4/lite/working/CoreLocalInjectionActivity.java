@@ -34,15 +34,24 @@ public final class CoreLocalInjectionActivity extends Activity {
     private Attempt reviewed;
     private AlertDialog activeConfirmation;
 
-    private record Attempt(String id,long epoch,String medication,BigDecimal units,FactCodec.InsulinClass type,Instant at,Instant confirmed,String zone){
+    private record MealLink(String id,long epoch,long revision,long sequence){
+        MealLink {
+            if(id==null || !id.matches("[a-f0-9-]{36}") || epoch<0 || revision<1 || sequence<0)
+                throw new IllegalArgumentException("Invalid saved meal link");
+        }
+        CoreFactLedger.MealLinkFence fence(){return new CoreFactLedger.MealLinkFence(new CoreFactLedger.Head(epoch,revision),sequence);}
+    }
+    private MealLink selectedMeal;
+    private record Attempt(String id,long epoch,String medication,BigDecimal units,FactCodec.InsulinClass type,Instant at,Instant confirmed,String zone,MealLink link){
         Attempt{
             if(id==null || !id.matches("[a-f0-9-]{36}") || epoch<0 || medication==null || medication.isBlank()
                 || medication.length()>120 || units==null || units.signum()<=0 || type==null || at==null || zone==null)
                 throw new IllegalArgumentException("Invalid local injection");
+            if(link!=null && link.epoch()!=epoch)throw new IllegalArgumentException("Changed journal epoch");
             units=new BigDecimal(units.toPlainString());java.time.ZoneId.of(zone);
             if(confirmed!=null && confirmed.isBefore(at))throw new IllegalArgumentException("Confirmation before event");
         }
-        FactCodec.Injection injection(){return new FactCodec.Injection(medication,type,units,null);}
+        FactCodec.Injection injection(){return new FactCodec.Injection(medication,type,units,link==null?null:link.id());}
     }
     private boolean ownerReady(){
         return WorkLedgerMode.functional() && WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready();
@@ -50,6 +59,13 @@ public final class CoreLocalInjectionActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         if(!ownerReady()){finish();return;}
+        try{
+            var i=getIntent();
+            if("local-linked-injection".equals(i.getAction()))
+                selectedMeal=new MealLink(i.getStringExtra("meal-id"),i.getLongExtra("meal-epoch",-1),
+                    i.getLongExtra("meal-revision",-1),i.getLongExtra("meal-sequence",-1));
+            else if(i.getAction()!=null || i.getExtras()!=null){finish();return;}
+        }catch(RuntimeException malformed){finish();return;}
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         pending=getSharedPreferences("private-local-injection-attempt",MODE_PRIVATE);
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
@@ -60,6 +76,9 @@ public final class CoreLocalInjectionActivity extends Activity {
         });
         var heading=new TextView(this);heading.setText("Записать сделанную инъекцию");heading.setTextSize(23);body.addView(heading);
         var note=new TextView(this);note.setText("Только запись уже сделанной инъекции. Доза не рассчитывается.");body.addView(note);
+        if(selectedMeal!=null){
+            var linked=new TextView(this);linked.setText("Код выбранной записи еды: "+selectedMeal.id());body.addView(linked);
+        }
         name=field(body,"Название уже введённого препарата",120,false);amount=field(body,"Количество уже введённого, ЕД",15,true);
         unit=new Spinner(this);unit.setContentDescription("Тип введённого инсулина");
         var choices=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"Тип не выбран","Быстрый","Базальный"});
@@ -127,19 +146,29 @@ public final class CoreLocalInjectionActivity extends Activity {
     }
     private Attempt loadPending(){
         if(!pending.contains("id"))return null;
+        MealLink link=null;
+        if(pending.contains("meal-id")||pending.contains("meal-epoch")||pending.contains("meal-revision")||pending.contains("meal-sequence"))
+            link=new MealLink(pending.getString("meal-id",null),pending.getLong("meal-epoch",-1),
+                pending.getLong("meal-revision",-1),pending.getLong("meal-sequence",-1));
         return new Attempt(pending.getString("id",""),pending.getLong("epoch",-1),pending.getString("medication",""),
             new BigDecimal(pending.getString("units","")),FactCodec.InsulinClass.valueOf(pending.getString("class","")),
-            Instant.parse(pending.getString("at","")),Instant.parse(pending.getString("confirmed","")),pending.getString("zone",""));
+            Instant.parse(pending.getString("at","")),Instant.parse(pending.getString("confirmed","")),pending.getString("zone",""),link);
     }
     private boolean store(Attempt a){
-        return pending.edit().putString("id",a.id()).putLong("epoch",a.epoch()).putString("medication",a.medication())
+        var edit=pending.edit().putString("id",a.id()).putLong("epoch",a.epoch()).putString("medication",a.medication())
             .putString("units",a.units().toPlainString()).putString("class",a.type().name()).putString("at",a.at().toString())
-            .putString("confirmed",a.confirmed().toString()).putString("zone",a.zone()).commit();
+            .putString("confirmed",a.confirmed().toString()).putString("zone",a.zone());
+        if(a.link()!=null)edit.putString("meal-id",a.link().id()).putLong("meal-epoch",a.link().epoch())
+            .putLong("meal-revision",a.link().revision()).putLong("meal-sequence",a.link().sequence());
+        return edit.commit();
     }
     private CoreFactLedger.Status readState(CoreFactLedger ledger,Attempt a){
         var head=ledger.head(WorkingOwnerState.PROFILE);
         if(head==null || head.epoch()!=a.epoch())return CoreFactLedger.Status.STALE_EPOCH;
-        return ledger.lookup(new CoreFactLedger.Scope(WorkingOwnerState.PROFILE,"M03",a.epoch(),a.id())).status();
+        var state=ledger.lookup(new CoreFactLedger.Scope(WorkingOwnerState.PROFILE,"M03",a.epoch(),a.id())).status();
+        return state==CoreFactLedger.Status.NOT_FOUND && a.link()!=null &&
+            !ledger.mealLinkStillCurrent(WorkingOwnerState.PROFILE,a.link().id(),a.link().fence())
+            ?CoreFactLedger.Status.INVALID_MEAL_LINK:state;
     }
     private void controls(boolean free,boolean mayRetry,boolean mayClear){
         name.setEnabled(free);amount.setEnabled(free);unit.setEnabled(free);timePick.setEnabled(free);preview.setEnabled(free);
@@ -153,7 +182,8 @@ public final class CoreLocalInjectionActivity extends Activity {
             synchronized(PENDING_LOCK){
                 try(var ledger=new CoreFactLedger(this)){
                     a=loadPending();
-                    st=a==null?null:readState(ledger,a);
+                    st=a==null?(selectedMeal!=null && !ledger.mealLinkStillCurrent(WorkingOwnerState.PROFILE,selectedMeal.id(),selectedMeal.fence())
+                        ?CoreFactLedger.Status.INVALID_MEAL_LINK:null):readState(ledger,a);
                     ok=true;
                 }catch(RuntimeException refused){}
             }
@@ -164,9 +194,13 @@ public final class CoreLocalInjectionActivity extends Activity {
     private void render(Attempt a,CoreFactLedger.Status st,boolean ok){
         busy=false;reviewed=a;
         if(!ok){controls(false,false,false);status.setText("Запись не подтверждена. Проверьте журнал. Не повторяйте инъекцию из-за статуса приложения.");return;}
-        if(a==null){controls(true,false,false);status.setText("");return;}
+        if(a==null){
+            boolean stale=st==CoreFactLedger.Status.INVALID_MEAL_LINK;
+            controls(!stale,false,false);status.setText(stale?"Связанная запись еды изменилась. Вернитесь в журнал.":"");return;
+        }
         if(st==CoreFactLedger.Status.COMMITTED){controls(false,false,true);status.setText("Запись сохранена в журнале.");}
         else if(st==CoreFactLedger.Status.NOT_FOUND){controls(false,true,false);status.setText("Сохранение не найдено в журнале. Повтор касается записи, не инъекции.");}
+        else if(st==CoreFactLedger.Status.INVALID_MEAL_LINK){controls(false,false,true);status.setText("Связанная запись еды изменилась. Инъекция не записана.");}
         else if(st==CoreFactLedger.Status.STALE_EPOCH){controls(false,false,true);status.setText("Журнал изменился. Старая попытка не будет записана. Проверьте журнал.");}
         else{controls(false,false,false);status.setText("Не удалось подтвердить состояние записи. Проверьте журнал.");}
     }
@@ -185,13 +219,14 @@ public final class CoreLocalInjectionActivity extends Activity {
                     throw new IllegalArgumentException();
                 a=new Attempt(UUID.randomUUID().toString(),epoch,name.getText().toString().strip(),
                     new BigDecimal(amount.getText().toString().strip().replace(',','.')).stripTrailingZeros(),
-                    chosen==1?FactCodec.InsulinClass.RAPID:FactCodec.InsulinClass.BASAL,selectedAt,null,selectedZone.getId());
+                    chosen==1?FactCodec.InsulinClass.RAPID:FactCodec.InsulinClass.BASAL,selectedAt,null,selectedZone.getId(),selectedMeal);
             }
             a.injection();
         }catch(RuntimeException invalid){status.setText("Укажите уже введённый препарат, тип, количество и фактическое время.");return;}
         var at=wall(a.at(),java.time.ZoneId.of(a.zone()));
         var dialog=new AlertDialog.Builder(this).setTitle("Подтвердить запись сделанной инъекции")
             .setMessage(a.medication()+" · "+(a.type()==FactCodec.InsulinClass.RAPID?"быстрый":"базальный")+" · "+a.units().toPlainString()+" ЕД"
+                 +(a.link()==null?"":"\nКод связанной еды: "+a.link().id())
                  +"\nФактическое время: "+at+"\nДоза не рассчитывается. Записывается только уже сделанная инъекция.")
             .setNegativeButton("Отмена",null).setPositiveButton("Записать факт",null).create();
         activeConfirmation=dialog;
@@ -206,7 +241,7 @@ public final class CoreLocalInjectionActivity extends Activity {
             try{
                 var now=LocalMealConfirmationClock.checked(reviewedWall,reviewedElapsed,Instant.now(),android.os.SystemClock.elapsedRealtime());
                 if(prior==null&&!java.time.ZoneId.systemDefault().getId().equals(a.zone()))throw new IllegalArgumentException();
-                var confirmed=prior==null?new Attempt(a.id(),a.epoch(),a.medication(),a.units(),a.type(),a.at(),now,a.zone()):a;
+                var confirmed=prior==null?new Attempt(a.id(),a.epoch(),a.medication(),a.units(),a.type(),a.at(),now,a.zone(),a.link()):a;
                 dialog.dismiss();submit(confirmed,prior!=null);
             }catch(IllegalArgumentException changed){dialog.dismiss();status.setText("Подтверждение устарело или время изменилось. Проверьте запись заново.");}
         });
@@ -222,7 +257,7 @@ public final class CoreLocalInjectionActivity extends Activity {
                             && (retrying?a.equals(present):(present==null&&store(a)))){
                             if(ticket==generation&&foreground&&ownerReady()){
                                 var scope=new ConfirmedFactWriter.VerifiedScope(WorkingOwnerState.PROFILE,a.epoch(),ConfirmedFactWriter.Role.M03);
-                                new ConfirmedFactWriter(ledger).confirmInjection(scope,a.id(),a.at(),a.confirmed(),a.injection());
+                                new ConfirmedFactWriter(ledger).confirmInjection(scope,a.id(),a.at(),a.confirmed(),a.injection(),a.link()==null?null:a.link().fence());
                             }
                         }
                     }catch(RuntimeException refused){}
@@ -241,11 +276,12 @@ public final class CoreLocalInjectionActivity extends Activity {
                     var a=loadPending();
                     if(ticket==generation && foreground && ownerReady() && expected.equals(a)){
                         var st=readState(ledger,a);
-                        if(st==CoreFactLedger.Status.COMMITTED||st==CoreFactLedger.Status.STALE_EPOCH)pending.edit().clear().commit();
+                        if(st==CoreFactLedger.Status.COMMITTED||st==CoreFactLedger.Status.STALE_EPOCH||st==CoreFactLedger.Status.INVALID_MEAL_LINK)pending.edit().clear().commit();
                     }
                 }catch(RuntimeException refused){}
             }
             runOnUiThread(()->{if(ticket==generation&&foreground&&!isFinishing()){
+                if(selectedMeal!=null){finish();return;}
                 name.setText("");amount.setText("");unit.setSelection(0);selectedAt=null;selectedZone=null;
                 timePick.setText("Указать фактическое время");readLatest();
             }});

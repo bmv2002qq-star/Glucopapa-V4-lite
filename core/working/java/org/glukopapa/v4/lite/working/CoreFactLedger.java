@@ -129,7 +129,24 @@ final class CoreFactLedger extends SQLiteOpenHelper {
                                   : Receipt.absent(Status.NOT_FOUND);
         }
     }
-    Receipt append(Command cmd) {
+    record MealLinkFence(Head head,long sequence) {}
+    boolean mealLinkStillCurrent(String profile,String id,MealLinkFence fence){
+        var d=getReadableDatabase();d.beginTransactionNonExclusive();
+        try{
+            if(!matchesMealFence(d,profile,head(d,profile),fence))return false;
+            try(var q=d.rawQuery("SELECT 1 FROM core_fact f WHERE f.profile_id=? AND f.fact_id=? AND f.kind='MEAL' AND NOT EXISTS (SELECT 1 FROM core_correction_event c WHERE c.profile_id=f.profile_id AND c.fact_id=f.fact_id AND c.state='VOIDED')",new String[]{profile,id})){
+                return q.moveToFirst();
+            }
+        }finally{d.endTransaction();}
+    }
+    private static boolean matchesMealFence(SQLiteDatabase d,String profile,Head head,MealLinkFence fence){
+        if(fence==null||!fence.head().equals(head)||d.getVersion()!=2)return false;
+        try(var q=d.rawQuery("SELECT COALESCE(MAX(sequence),0) FROM core_correction_event WHERE profile_id=?",new String[]{profile})){
+            return q.moveToFirst() && q.getLong(0)==fence.sequence();
+        }
+    }
+    Receipt append(Command cmd) {return append(cmd,null);}
+    Receipt append(Command cmd,MealLinkFence fence) {
         var k = cmd.scope();
         var hash = digest(cmd);
         var d = getWritableDatabase();
@@ -141,6 +158,8 @@ final class CoreFactLedger extends SQLiteOpenHelper {
             var prior = find(d, k);
             if (prior.status() == Status.COMMITTED)
                 return prior.digest().equals(hash) ? prior : Receipt.absent(Status.CONFLICT);
+            if(fence!=null && (cmd.mealFactId()==null || !matchesMealFence(d,k.profile(),h,fence)))
+                return Receipt.absent(Status.INVALID_MEAL_LINK);
             if (cmd.mealFactId() != null) {
                 // The original meal is retained for audit. Reject a voided target in the same
                 // write transaction as the new link, without changing repeat receipt lookup.
