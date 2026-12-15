@@ -108,12 +108,15 @@ public final class CoreOwnedCatalogActivity extends Activity {
         for(int i=0;i<Math.min(shown,matched.size());i++){
             var card=matched.get(i);var p=card.version();
             var row=new LinearLayout(this);list.addView(row);
-            var b=new Button(this);b.setText(p.displayName());
+            // Distinguish same-name cards before editing, hiding or moving either into a plan.
+            String identity=cardBasis(p)+" · "+p.declaredSource();
+            var b=new Button(this);b.setText(p.displayName()+"\n"+identity);b.setAllCaps(false);
+            b.setFilterTouchesWhenObscured(true);
             row.addView(b,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
             b.setOnClickListener(v->details(p));
             if(!hiddenView){
                 var star=new Button(this);star.setText(card.favorite()?"★":"☆");
-                star.setContentDescription((card.favorite()?"Убрать из избранного: ":"В избранное: ")+p.displayName());
+                star.setContentDescription((card.favorite()?"Убрать из избранного: ":"В избранное: ")+p.displayName()+" · "+identity);
                 star.setFilterTouchesWhenObscured(true);row.addView(star);
                 star.setOnClickListener(v->saveFavorite(p,!card.favorite()));
             }
@@ -132,14 +135,18 @@ public final class CoreOwnedCatalogActivity extends Activity {
             }catch(RuntimeException e){runOnUiThread(()->load("Не удалось сохранить избранное."));}
         });
     }
+    private static String cardBasis(ManualCatalog.Version item){
+        return item.product().basis()==Unit.G?"100 г":"100 мл";
+    }
     private void details(ManualCatalog.Version item){
         if(!ready()||busy)return;
         var n=item.product().per100();
-        String basis=item.product().basis()==Unit.G?"100 г":"100 мл";
+        String basis=cardBasis(item);
         boolean unhide=hiddenView;
         var builder=new AlertDialog.Builder(this).setTitle(item.displayName())
             .setMessage("Источник: "+item.declaredSource()+"\nВерсия: "+item.revision()+"\nНа "+basis+"\n"
-              +"Углеводы: "+value(n.carbsG())+"\nБелки: "+value(n.proteinG())+"\nЖиры: "+value(n.fatG())+"\nКалории: "+value(n.kcal()))
+              +"Углеводы: "+value(n.carbsG())+"\nБелки: "+value(n.proteinG())+"\nЖиры: "+value(n.fatG())+"\nКалории: "+value(n.kcal())
+              +"\nИсточник указан вручную. Состав и аллергены не проверены приложением.")
             .setNeutralButton(unhide?"Вернуть в каталог":"Изменить",null)
             .setNegativeButton(unhide?null:"Скрыть",null).setPositiveButton("Закрыть",null);
         Button toPlan=null;
