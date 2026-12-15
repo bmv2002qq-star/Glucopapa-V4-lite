@@ -41,21 +41,24 @@ def scroll():
     width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
     adb("shell", "input", "swipe", str(width//2), str(height*4//5), str(width//2), str(height//3), "350")
 
-def find_home(label):
+def find_home(label, prefix=False):
     wanted=label.casefold()
-    for _ in range(7):
+    for attempt in range(14):
         adb("shell","uiautomator","dump",u.DUMP)
         xml=adb("shell","cat",u.DUMP)
         try:
             view=u.ElementTree.fromstring(xml)
             for node in view.iter("node"):
-                if node.get("package")==pkg and any(node.get(k,"").casefold()==wanted for k in ("text","content-desc")):
+                if node.get("package")==pkg and any((node.get(k,"").casefold().startswith(wanted) if prefix
+                    else node.get(k,"").casefold()==wanted) for k in ("text","content-desc")):
                     files.tap(node)
                     return
         except u.ElementTree.ParseError:
             pass
-        scroll()
-    raise AssertionError("Home control missing: "+label)
+        if attempt>=3 and attempt % 2 == 1:
+            scroll()
+        time.sleep(.35)
+    raise AssertionError("Native control missing: "+label)
 
 def copies():
     core()
@@ -72,13 +75,32 @@ def preview():
     files.secret("Фраза копии", phrase)
     click("Проверить")
 
-def history():
+def open_journal():
     core()
     find_home("Открыть журнал")
     show("Все события")
-    # The label is assembled dynamically; record existence is checked from the native UI.
-    adb("shell", "uiautomator", "dump", u.DUMP)
-    return adb("shell", "cat", u.DUMP)
+
+def read_text(prefix):
+    for _ in range(14):
+        adb("shell","uiautomator","dump",u.DUMP)
+        try:
+            view=u.ElementTree.fromstring(adb("shell","cat",u.DUMP))
+            for node in view.iter("node"):
+                text=node.get("text","")
+                if node.get("package")==pkg and prefix in text:
+                    return text
+        except u.ElementTree.ParseError:
+            pass
+        time.sleep(.35)
+    raise AssertionError("Expected journal text: "+prefix)
+
+def linked_meal_id():
+    open_journal()
+    find_home("Инъекция · быстрый · ",prefix=True)
+    text=read_text("Код связанной еды: ")
+    linked=text.split("Код связанной еды: ",1)[1].splitlines()[0].strip()
+    require(re.fullmatch(r"[A-Za-z0-9_-]+",linked),"Missing exact synthetic food link")
+    return linked
 
 for prop, value in (("ro.build.version.sdk","36"),("ro.hardware","ranchu"),("ro.kernel.qemu","1"),("sys.boot_completed","1")):
     require(adb("shell", "getprop", prop) == value, "Not a clean API36 fixture")
@@ -97,8 +119,7 @@ click("Создать локальный профиль")
 find_home("GP70 synthetic seed")
 show("GP70_SEED_READY")
 require("Success" in adb("install","-r",str(candidate)),"Preview candidate not installed")
-before=history()
-require("Инъекция · " in before and "Еда · " in before,"Nonempty fixture missing from native journal")
+before=linked_meal_id()
 copies()
 click("Сохранить зашифрованную копию")
 for label in ("Фраза копии","Повторите фразу копии"):
@@ -110,8 +131,7 @@ show("Зашифрованная копия сохранена и провере
 archive_hash=adb("shell","sha256sum",files.PATH).split()[0]
 preview()
 show("Копия проверена. Журнал не изменён. Текущий журнал содержит записи.")
-after=history()
-require("Инъекция · " in after and "Еда · " in after,"Read-only preview changed the visible records")
+require(linked_meal_id()==before,"Read-only preview changed the linked record")
 # Only the two synthetic APKs installed above on the verified throwaway emulator are removed.
 require("Success" in adb("uninstall",pkg),"Could not replace isolated fixture with fresh profile")
 require("Success" in adb("uninstall",u.M01),"Could not remove isolated legacy journal")
@@ -121,8 +141,8 @@ click("Создать локальный профиль")
 copies()
 preview()
 show("Копия проверена. Журнал не изменён. Текущий журнал пуст.")
-empty=history()
-require("Инъекция · " not in empty and "Еда · " not in empty,"Preview imported records into the fresh profile")
+open_journal()
+read_text("За этот день нет записей.")
 require(adb("shell","sha256sum",files.PATH).split()[0]==archive_hash,"Preview changed archive bytes")
 require(adb("shell","pm","list","packages","org.glukopapa.v4.lite.").splitlines()==["package:"+pkg],
         "Fresh preview used a companion APK")
