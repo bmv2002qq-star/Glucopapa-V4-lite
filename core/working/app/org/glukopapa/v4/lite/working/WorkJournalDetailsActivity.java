@@ -610,6 +610,8 @@ public final class WorkJournalDetailsActivity extends Activity {
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(fact.confirmed().atZone(zone)));
         if(fact.payload() instanceof WorkingFactPayload.MealFact f) {
             line(body,"Код записи еды: "+fact.id()).setTextIsSelectable(true);
+            long linkedPlan=PlanFactContext.linkedRevision(f.meal().planId());
+            if(linkedPlan>0)line(body,"Контекст черновика: ревизия "+linkedPlan+". Записана фактическая порция.");
             if(!recentOnly && returnToInjection==null && (linked==null || linked.id().equals(fact.id()))){
                 var related=new LinearLayout(this);related.setOrientation(LinearLayout.VERTICAL);
                 button(body,"Связанные инъекции за день записи",

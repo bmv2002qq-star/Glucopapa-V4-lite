@@ -12,7 +12,8 @@ public final class CoreMealWorkflowActivity extends Activity {
     private final java.util.concurrent.ExecutorService io=Executors.newSingleThreadExecutor();
     private TextView status;
     private LinearLayout rows;
-    private Button clearSelection, openReview;
+    private Button clearSelection, openReview, openFact;
+    private PlanFactContext reviewedPlan;
     private LinearLayout review;
     private boolean reviewRequested;
     private boolean selectionCleared;
@@ -77,6 +78,15 @@ public final class CoreMealWorkflowActivity extends Activity {
         openReview.setEnabled(false);
         openReview.setOnClickListener(v->{reviewRequested=true; refreshSelection();});
         box.addView(openReview);
+        openFact=new Button(this);
+        openFact.setText("Записать съеденное по этому плану");
+        openFact.setFilterTouchesWhenObscured(true);
+        openFact.setEnabled(false);
+        openFact.setOnClickListener(v->{
+            var context=reviewedPlan;
+            if(hasWindowFocus() && context!=null && activeEpoch(this)==context.epoch())startActivity(context.launch(this));
+        });
+        box.addView(openFact);
         review=new LinearLayout(this);review.setOrientation(LinearLayout.VERTICAL);box.addView(review);
         rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);box.addView(rows);
         var edit=new Button(this);edit.setText("Открыть черновик плана");box.addView(edit);
@@ -98,6 +108,7 @@ public final class CoreMealWorkflowActivity extends Activity {
         rows.removeAllViews();
         review.removeAllViews();
         openReview.setEnabled(false);
+        reviewedPlan=null;if(openFact!=null)openFact.setEnabled(false);
         boolean hasSelection=getIntent().hasExtra("draft-revision") || getIntent().hasExtra("draft-digest") || getIntent().hasExtra("draft-epoch");
         clearSelection.setEnabled(hasSelection);
         if(!hasSelection){
@@ -133,6 +144,8 @@ public final class CoreMealWorkflowActivity extends Activity {
                 for(var r:view.rows())line(rows,r.caption());
                 openReview.setEnabled(true);
                 if(reviewRequested){
+                    reviewedPlan=new PlanFactContext(epoch,rev,java.util.HexFormat.of().formatHex(expected));
+                    openFact.setEnabled(true);
                     line(review,"Данные перед расчётом").setTextSize(19);
                     line(review,"Ревизия плана: "+view.revision()+" · строк: "+view.rows().size());
                     line(review,verifiedComposition);
@@ -146,6 +159,7 @@ public final class CoreMealWorkflowActivity extends Activity {
         reviewRequested=false;
         review.removeAllViews();
         openReview.setEnabled(false);
+        reviewedPlan=null;if(openFact!=null)openFact.setEnabled(false);
         generation++; // An already queued verification must not repaint cancelled rows.
         getIntent().removeExtra("draft-revision");
         getIntent().removeExtra("draft-digest");
@@ -158,7 +172,7 @@ public final class CoreMealWorkflowActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putBoolean("q17-selection-cleared",selectionCleared);
     }
-    @Override protected void onStop(){generation++;reviewRequested=false;super.onStop();}
+    @Override protected void onStop(){generation++;reviewRequested=false;reviewedPlan=null;openFact.setEnabled(false);super.onStop();}
     @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
     private TextView line(LinearLayout parent,String text){var v=new TextView(this);v.setText(text);parent.addView(v);return v;}
 }

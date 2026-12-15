@@ -31,20 +31,23 @@ public final class CoreLocalMealActivity extends Activity {
     private volatile boolean foreground;
     private boolean busy;
     private Attempt reviewed;
+    private PlanFactContext planContext;
+    private TextView planNote;
     private AlertDialog activeConfirmation;
 
-    private record Attempt(String id,long epoch,String food,BigDecimal portion,FactCodec.Unit unit,Instant at,Instant confirmed){
+    private record Attempt(String id,long epoch,String food,BigDecimal portion,FactCodec.Unit unit,Instant at,Instant confirmed,String planLink){
         Attempt{
             if(id==null || !id.matches("[a-f0-9-]{36}") || epoch<0 || food==null || food.isBlank()
                 || food.length()>120 || portion==null || portion.signum()<=0 || unit==null || at==null)
                 throw new IllegalArgumentException("Invalid local meal");
             portion=new BigDecimal(portion.toPlainString());
             if(confirmed!=null && confirmed.isBefore(at))throw new IllegalArgumentException("Confirmation before event");
+            if(planLink!=null && PlanFactContext.linkedRevision(planLink)<1)throw new IllegalArgumentException("Invalid plan link");
         }
         FactCodec.Meal meal(){
             var unknown=new FactCodec.Nutrients(null,null,null,null);
             return new FactCodec.Meal(List.of(new FactCodec.MealLine("local-row",food,"manual-record","1",
-                unit,portion,unknown)),null);
+                unit,portion,unknown)),planLink);
         }
     }
     private boolean ownerReady(){
@@ -53,6 +56,7 @@ public final class CoreLocalMealActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         if(!ownerReady()){finish();return;}
+        try{planContext=PlanFactContext.from(getIntent());}catch(IllegalArgumentException invalid){finish();return;}
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         pending=getSharedPreferences("private-local-meal-attempt",MODE_PRIVATE);
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
@@ -63,6 +67,7 @@ public final class CoreLocalMealActivity extends Activity {
         });
         var heading=new TextView(this);heading.setText("Записать съеденное");heading.setTextSize(23);body.addView(heading);
         var note=new TextView(this);note.setText("Введите фактически съеденную порцию. Черновик плана не изменится.");body.addView(note);
+        planNote=new TextView(this);body.addView(planNote);
         name=field(body,"Что съели",120,false);amount=field(body,"Сколько съели",15,true);
         unit=new Spinner(this);unit.setContentDescription("Единица съеденной порции");
         var choices=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"Единица порции","Граммы","Миллилитры"});
@@ -95,12 +100,12 @@ public final class CoreLocalMealActivity extends Activity {
         if(!pending.contains("id"))return null;
         return new Attempt(pending.getString("id",""),pending.getLong("epoch",-1),pending.getString("food",""),
             new BigDecimal(pending.getString("portion","")),FactCodec.Unit.valueOf(pending.getString("unit","")),
-            Instant.parse(pending.getString("at","")),Instant.parse(pending.getString("confirmed","")));
+            Instant.parse(pending.getString("at","")),Instant.parse(pending.getString("confirmed","")),pending.getString("plan-link",null));
     }
     private boolean store(Attempt a){
         return pending.edit().putString("id",a.id()).putLong("epoch",a.epoch()).putString("food",a.food())
             .putString("portion",a.portion().toPlainString()).putString("unit",a.unit().name()).putString("at",a.at().toString())
-            .putString("confirmed",a.confirmed().toString()).commit();
+            .putString("confirmed",a.confirmed().toString()).putString("plan-link",a.planLink()).commit();
     }
     private CoreFactLedger.Status readState(CoreFactLedger ledger,Attempt a){
         var head=ledger.head(WorkingOwnerState.PROFILE);
@@ -115,22 +120,27 @@ public final class CoreLocalMealActivity extends Activity {
     private void readLatest(){
         long ticket=++generation;busy=true;controls(false,false,false);
         io.execute(()->{
-            Attempt a=null;CoreFactLedger.Status st=null;boolean ok=false;
+            Attempt a=null;CoreFactLedger.Status st=null;boolean ok=false;boolean current=false;
             synchronized(PENDING_LOCK){
                 try(var ledger=new CoreFactLedger(this)){
                     a=loadPending();
                     st=a==null?null:readState(ledger,a);
+                    current=a!=null || planContext==null || planContext.matches(this);
                     ok=true;
                 }catch(RuntimeException refused){}
             }
-            var found=a;var state=st;var confirmed=ok;
-            runOnUiThread(()->{if(ticket==generation&&foreground&&!isFinishing())render(found,state,confirmed);});
+            var found=a;var state=st;var confirmed=ok;var accepted=current;
+            runOnUiThread(()->{if(ticket==generation&&foreground&&!isFinishing())render(found,state,confirmed,accepted);});
         });
     }
-    private void render(Attempt a,CoreFactLedger.Status st,boolean ok){
+    private void render(Attempt a,CoreFactLedger.Status st,boolean ok,boolean current){
         busy=false;reviewed=a;
+        long revision=a==null?(planContext==null?-1:planContext.revision()):PlanFactContext.linkedRevision(a.planLink());
+        planNote.setText(ok&&current&&revision>0?"Контекст черновика: ревизия "+revision+". Порция вводится отдельно.":"");
         if(!ok){controls(false,false,false);status.setText("Не удалось подтвердить состояние записи. Проверьте журнал.");return;}
-        if(a==null){controls(true,false,false);status.setText("");return;}
+        if(a==null){
+            controls(current,false,false);status.setText(current?"":"Сохранённый план изменился. Запись не создана.");return;
+        }
         if(st==CoreFactLedger.Status.COMMITTED){controls(false,false,true);status.setText("Запись сохранена в журнале.");}
         else if(st==CoreFactLedger.Status.NOT_FOUND){controls(false,true,false);status.setText("Факт ещё не записан. Проверьте попытку перед повтором.");}
         else if(st==CoreFactLedger.Status.STALE_EPOCH){controls(false,false,true);status.setText("Журнал изменился. Старая попытка не будет записана. Проверьте журнал.");}
@@ -150,7 +160,7 @@ public final class CoreLocalMealActivity extends Activity {
                 if(chosen<1)throw new IllegalArgumentException();
                 a=new Attempt(UUID.randomUUID().toString(),epoch,name.getText().toString().strip(),
                     new BigDecimal(amount.getText().toString().strip().replace(',','.')).stripTrailingZeros(),
-                    chosen==1?FactCodec.Unit.G:FactCodec.Unit.ML,reviewedWall,null);
+                    chosen==1?FactCodec.Unit.G:FactCodec.Unit.ML,reviewedWall,null,planContext==null?null:planContext.factualLink());
             }
             a.meal();
         }catch(RuntimeException invalid){status.setText("Укажите название, положительное количество и единицу.");return;}
@@ -172,7 +182,7 @@ public final class CoreLocalMealActivity extends Activity {
                 ||!dialog.getWindow().getDecorView().hasWindowFocus())return;
             try{
                 var now=LocalMealConfirmationClock.checked(reviewedWall,reviewedElapsed,Instant.now(),android.os.SystemClock.elapsedRealtime());
-                var confirmed=prior==null?new Attempt(a.id(),a.epoch(),a.food(),a.portion(),a.unit(),a.at(),now):a;
+                var confirmed=prior==null?new Attempt(a.id(),a.epoch(),a.food(),a.portion(),a.unit(),a.at(),now,a.planLink()):a;
                 dialog.dismiss();submit(confirmed,prior!=null);
             }catch(IllegalArgumentException changed){dialog.dismiss();status.setText("Подтверждение устарело или время изменилось. Проверьте запись заново.");}
         });
@@ -182,16 +192,21 @@ public final class CoreLocalMealActivity extends Activity {
         io.execute(()->{
             synchronized(PENDING_LOCK){
                 synchronized(WorkingOwnerState.RECORD_GRANTS_LOCK){
+                  synchronized(PrivateMealPlan.FACT_CONTEXT_FENCE){
                     try(var ledger=new CoreFactLedger(this)){
                         var present=loadPending();
                         if(ticket==generation&&foreground&&ownerReady()&&readState(ledger,a)==CoreFactLedger.Status.NOT_FOUND
-                            && (retrying?a.equals(present):(present==null&&store(a)))){
+                            && (retrying?a.equals(present):(present==null
+                                && (planContext==null?a.planLink()==null:planContext.factualLink().equals(a.planLink())
+                                    && planContext.matches(this))
+                                && store(a)))){
                             if(ticket==generation&&foreground&&ownerReady()){
                                 var scope=new ConfirmedFactWriter.VerifiedScope(WorkingOwnerState.PROFILE,a.epoch(),ConfirmedFactWriter.Role.M02);
                                 new ConfirmedFactWriter(ledger).confirmMeal(scope,a.id(),a.at(),a.confirmed(),a.meal());
                             }
                         }
                     }catch(RuntimeException refused){}
+                  }
                 }
             }
             runOnUiThread(()->{if(ticket==generation&&foreground&&!isFinishing())readLatest();});

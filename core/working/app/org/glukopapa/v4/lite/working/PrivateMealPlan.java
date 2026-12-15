@@ -125,7 +125,12 @@ final class PrivateMealPlan extends SQLiteOpenHelper {
         }
         return new WholePortionPlan.Snapshot(new PortablePlan.Snapshot(new PlanTransfer.Snapshot(plan.revision(),legacy),origins),direct);
     }
+    static final Object FACT_CONTEXT_FENCE=new Object();
+
     void importMixedPlan(WholePortionPlan.Snapshot candidate){
+        synchronized(FACT_CONTEXT_FENCE){importMixedPlanLocked(candidate);}
+    }
+    private void importMixedPlanLocked(WholePortionPlan.Snapshot candidate){
         var legacy=java.util.Objects.requireNonNull(candidate).legacy();
         if(legacy.plan().absent())throw new IllegalArgumentException("Missing saved plan");
         var extras=new java.util.HashMap<Integer,WholePortionPlan.WholePortion>();
@@ -181,6 +186,9 @@ final class PrivateMealPlan extends SQLiteOpenHelper {
     }
 
     void importPortablePlan(org.glukopapa.v4.lite.plate.PortablePlan.Snapshot candidate) {
+        synchronized(FACT_CONTEXT_FENCE){importPortablePlanLocked(candidate);}
+    }
+    private void importPortablePlanLocked(org.glukopapa.v4.lite.plate.PortablePlan.Snapshot candidate) {
         if(candidate==null||candidate.plan().absent())throw new IllegalArgumentException("Missing saved plan");
         var db=getWritableDatabase();db.beginTransaction();
         try {
@@ -208,6 +216,9 @@ final class PrivateMealPlan extends SQLiteOpenHelper {
     }
 
     Snapshot store(long expected,List<Row> rows) {
+        synchronized(FACT_CONTEXT_FENCE){return storeLocked(expected,rows);}
+    }
+    private Snapshot storeLocked(long expected,List<Row> rows) {
         var stable=List.copyOf(rows);
         if(stable.size()>LIMIT) throw new IllegalArgumentException("Plan capacity");
         var db=getWritableDatabase();db.beginTransaction();
