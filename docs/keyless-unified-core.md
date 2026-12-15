@@ -1,3 +1,9 @@
 # Keyless standalone CORE
 
 The opt-in `WORK_UNSIGNED_CORE=true` mode compiles a single ordinary functional CORE without signing variables, aligns it and produces only `core-unsigned.apk` and `SHA256SUMS`. It deliberately does not trust separately installed legacy companions and rejects attempts to configure companion pins. The exact module SPKI remains optional and independently pinned; the public structural check supplies no trusted module or CGM identity. A resulting file is not installable, not a release, and never sent to the owner as one. Private owner signing, selection of applicable source/module identities, separately preserved companion data, and acceptance of the signed APK are separate gates.
+
+### Opt-in first journal restore
+
+`WORK_STANDALONE_RESTORE_CORE_CERT_SHA256` is an optional, nonzero lowercase SHA-256 of the independently approved current CORE signing certificate. It is not a key. It is only accepted by the keyless single-CORE build. Leave it unset to omit the Activity and writer. The opt-in build embeds the pin and exact version; the internal Android 16 route checks the actual current single installed signer, package, UID, version, ordinary flags, and local profile state before native confirmation and during the existing write fence. It does not activate a companion route or merge journals.
+
+Before private signing, compare the unsigned digest with its independently approved value. Sign outside public CI. Verify the signed APK against the independently approved signer and unchanged unsigned payload with `tools/verify-signed-core-payload.py`; pass the same approved signer pin as the build input. CI exercises this option only with disposable certificates, and must not stage, publish, or sign a personal release. Enrollment, clinical readiness, and owner acceptance remain separate.

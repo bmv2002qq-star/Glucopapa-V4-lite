@@ -67,6 +67,14 @@ if [[ "$ledger_functional" == true ]]; then
     exit 2
   fi
 fi
+standalone_restore_pin="${WORK_STANDALONE_RESTORE_CORE_CERT_SHA256:-}"
+standalone_restore=false
+if [[ -v WORK_STANDALONE_RESTORE_CORE_CERT_SHA256 ]]; then
+  if ! [[ "$unsigned_core" == true && "$standalone_restore_pin" =~ ^[0-9a-f]{64}$ && "$standalone_restore_pin" =~ [1-9a-f] ]]; then
+    echo "Standalone first restore requires a nonzero certificate SHA-256 and the keyless CORE lane." >&2; exit 2
+  fi
+  standalone_restore=true
+fi
 case "$component" in
   core|m01|pair) ;;
   *) echo "Component must be core, m01 or pair" >&2; exit 2 ;;
@@ -123,8 +131,8 @@ m03_pin="${WORK_M03_SIGNER_SHA256:-}"
 [[ -z "$m03_pin" || "$m03_pin" =~ ^[0-9a-f]{64}$ ]]
 printf 'package org.glukopapa.v4.lite.working; final class WorkPairPins { static final String M01="%s", M02="%s", M03="%s"; }\n' \
   "$m01_pin" "$m02_pin" "$m03_pin" > "$t/WorkPairPins.java"
-printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; static final boolean BOUND_ATTEMPTS = %s; static final boolean FIRST_RESTORE = %s; static final boolean PERSONAL_RECOVERY = %s; }\n' \
-  "$restore_ui_expression" "$update_probe" "$install_probe" "$bound_attempts" "$first_restore_qa" "$personal_recovery" > "$t/WorkBuildFeatures.java"
+printf 'package org.glukopapa.v4.lite.working; final class WorkBuildFeatures { static final boolean RESTORE_UI = %s; static final boolean UPDATE_UI = %s; static final boolean INSTALL_UI = %s; static final boolean BOUND_ATTEMPTS = %s; static final boolean FIRST_RESTORE = %s; static final boolean PERSONAL_RECOVERY = %s; static final boolean STANDALONE_RESTORE = %s; }\n' \
+  "$restore_ui_expression" "$update_probe" "$install_probe" "$bound_attempts" "$first_restore_qa" "$personal_recovery" "$standalone_restore" > "$t/WorkBuildFeatures.java"
 mkdir "$t/client"
 printf 'package org.glukopapa.v4.lite.m01; final class WorkPairPins { static final String CORE="%s"; }\n' "$core_pin" > "$t/client/WorkPairPins.java"
 
@@ -264,6 +272,16 @@ JAVA
         "$core_manifest" > "$first_manifest"
       core_manifest="$first_manifest"
     fi
+    if [[ "$standalone_restore" == true ]]; then
+      standalone_manifest="$t/StandaloneOwnerRestore.xml"
+      sed -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.standaloneOwnerRestore" android:value="true"/>' \
+        -e "/<application /a\\        <meta-data android:name=\"org.glukopapa.v4.lite.standaloneOwnerRestoreCert\" android:value=\"sha256:$standalone_restore_pin\"/>" \
+        -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkStandaloneOwnerRestoreActivity" android:exported="false"/>' \
+        "$core_manifest" > "$standalone_manifest"
+      core_manifest="$standalone_manifest"
+      printf 'package org.glukopapa.v4.lite.working; final class WorkStandaloneOwnerRestorePin { static final String CERT_SHA256="%s"; static final long VERSION=%sL; }\n' \
+        "$standalone_restore_pin" "$WORK_CORE_VERSION_CODE" > "$t/WorkStandaloneOwnerRestorePin.java"
+    fi
     core_assets="$t/functional-v2-assets"
     mkdir "$core_assets"
     cp core/working/assets/* core/working/correction/assets/v4-correction-migrate-v1-v2.sql "$core_assets/"
@@ -276,6 +294,14 @@ JAVA
       core/working/functional/org/glukopapa/v4/lite/working/WorkMealLinkPickerActivity.java
       core/working/functional/org/glukopapa/v4/lite/working/WorkJournalLinkActivity.java
       "$t/WorkCoreV2DetailsActivity.java")
+    if [[ "$standalone_restore" == true ]]; then
+      trial_sources+=(
+        core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrection{Archive,Restore}.java
+        core/working/correction/org/glukopapa/v4/lite/working/WorkingV2FilesActivity.java
+        core/working/java/org/glukopapa/v4/lite/working/ProtectedOriginalFile.java
+        core/working/functional/org/glukopapa/v4/lite/working/WorkStandaloneOwnerRestoreActivity.java
+        "$t/WorkStandaloneOwnerRestorePin.java")
+    fi
     if [[ "$functional_restore_qa" == true || "$personal_recovery" == true ]]; then
       trial_sources+=(
         core/working/correction/org/glukopapa/v4/lite/working/WorkingCorrection{Archive,Restore}.java
@@ -365,7 +391,11 @@ final class WorkLedgerMode {
     }
 }
 JAVA
-    if [[ "$functional_restore_qa" == true ]]; then
+    if [[ "$standalone_restore" == true ]]; then
+      sed -i -e 's/static final boolean FILES=false;/static final boolean FILES=true;/' \
+        -e 's/static void openFiles(android.app.Activity a){}/static void openFiles(android.app.Activity a){if(WorkStandaloneOwnerRestoreActivity.mayOpen(a))a.startActivity(new android.content.Intent(a,WorkStandaloneOwnerRestoreActivity.class));}/' \
+        "$t/WorkLedgerMode.java"
+    elif [[ "$functional_restore_qa" == true ]]; then
       sed -i -e 's/static final boolean FILES=false;/static final boolean FILES=true;/' \
         -e 's/static void openFiles(android.app.Activity a){}/static void openFiles(android.app.Activity a){if(canStart(a))a.startActivity(new android.content.Intent(a,WorkFunctionalBoundRestoreHost.class));}/' \
         "$t/WorkLedgerMode.java"
