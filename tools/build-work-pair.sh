@@ -439,6 +439,13 @@ JAVA
   xdrip_version="${WORK_XDRIP_VERSION_CODE:-0}"
   xdrip_name="${WORK_XDRIP_VERSION_NAME:-}"
   xdrip_apk_sha="${WORK_XDRIP_APK_SHA256:-}"
+  if [[ "$unsigned_core" == true && ( -n "$xdrip_sha" || "$xdrip_version" != 0 || -n "$xdrip_name" || -n "$xdrip_apk_sha" ) ]]; then
+    if ! [[ "$xdrip_sha" =~ ^[0-9a-f]{64}$ && "$xdrip_sha" =~ [1-9a-f] &&
+            "$xdrip_apk_sha" =~ ^[0-9a-f]{64}$ && "$xdrip_apk_sha" =~ [1-9a-f] &&
+            "$xdrip_version" =~ ^[1-9][0-9]{0,17}$ && "$xdrip_name" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$ ]]; then
+      echo "Keyless xDrip admission requires the exact signer, version code, version name and APK SHA-256." >&2; exit 2
+    fi
+  fi
   if [[ -n "$xdrip_apk_sha" ]]; then [[ "$xdrip_apk_sha" =~ ^[0-9a-f]{64}$ && -n "$xdrip_sha" ]]; fi
   if [[ -n "$xdrip_sha" || "$xdrip_version" != 0 || -n "$xdrip_name" ]]; then
     [[ "$xdrip_sha" =~ ^[0-9a-f]{64}$ && "$xdrip_version" =~ ^[1-9][0-9]{0,17}$ && "$xdrip_name" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$ ]]
