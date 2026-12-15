@@ -1,0 +1,74 @@
+name: V4 original CORE certificate and possession proof
+on:
+  push:
+    branches: [migration/public-v4-core-certificate-proof]
+    paths: ['.github/workflows/public-v4-core-certificate-proof.yml']
+permissions: {}
+jobs:
+  prove-core:
+    if: ${{ github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.event.repository.private == false && github.ref == 'refs/heads/migration/public-v4-core-certificate-proof' && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify CORE only against the historical public certificate fingerprint
+        shell: bash
+        env:
+          V4_ANDROID_SIGNING_BUNDLE: ${{ secrets.V4_ANDROID_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import base64, hashlib, hmac, json, os, pathlib, re, subprocess, tempfile
+
+          # Public pin committed unchanged in release/signing-pins.json
+          # at historical source 9ff99edbb91dc12bf8f29cb5a664bfd0c11e57e1.
+          expected = "929f5562a88131b30a01cd10dd783442a293cfaa1ab0b82ec92026d76c30649b"
+
+          def require(ok):
+              if not ok:
+                  raise ValueError()
+
+          def unique(pairs):
+              items = {}
+              for k, v in pairs:
+                  require(k not in items)
+                  items[k] = v
+              return items
+
+          try:
+              os.umask(0o077)
+              raw = os.environ.pop("V4_ANDROID_SIGNING_BUNDLE", "")
+              require(0 < len(raw) < 48 * 1024)
+              bundle = json.loads(raw, object_pairs_hook=unique)
+              del raw
+              require(isinstance(bundle, dict) and set(bundle) == {"schema", "keys", "password"} and bundle["schema"] == 1)
+              password = bundle["password"]
+              require(isinstance(password, str) and re.fullmatch(r"[A-Za-z0-9_-]{24,160}", password))
+              require(isinstance(bundle["keys"], dict) and set(bundle["keys"]) == {"core", "m01", "m02", "m03"})
+              core = base64.b64decode(bundle["keys"]["core"], validate=True)
+              del bundle
+              require(500 <= len(core) <= 8192)
+              public_env = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}
+              key_env = dict(public_env, GP_CORE_PASS=password)
+              del password
+              with tempfile.TemporaryDirectory(prefix="gp-core-", dir="/dev/shm") as d:
+                  store = pathlib.Path(d) / "core.p12"
+                  store.write_bytes(core)
+                  del core
+                  keyargs = ["-storetype", "PKCS12", "-keystore", str(store), "-alias", "glucopapa", "-storepass:env", "GP_CORE_PASS"]
+                  def run(args, env=public_env, data=None):
+                      proc = subprocess.run(args, env=env, input=data, capture_output=True, check=True, timeout=25)
+                      return proc.stdout
+                  der = run(["/usr/bin/keytool", "-exportcert", *keyargs], key_env)
+                  require(hmac.compare_digest(hashlib.sha256(der).hexdigest(), expected))
+                  csr = run(["/usr/bin/keytool", "-certreq", *keyargs], key_env)
+                  key_env.clear()
+                  verified = subprocess.run(["/usr/bin/openssl", "req", "-verify", "-noout"], env=public_env, input=csr, capture_output=True, check=True, timeout=25)
+                  require(b"verify OK" in verified.stderr + verified.stdout)
+                  from_csr = run(["/usr/bin/openssl", "req", "-pubkey", "-noout"], data=csr)
+                  from_cert = run(["/usr/bin/openssl", "x509", "-inform", "DER", "-pubkey", "-noout"], data=der)
+                  require(hmac.compare_digest(from_csr.strip(), from_cert.strip()))
+              print("V4_ORIGINAL_CORE_CERT_AND_KEY_MATCH")
+          except Exception:
+              print("V4_ORIGINAL_CORE_PROOF_FAILED")
+              raise SystemExit(1) from None
+          PY
