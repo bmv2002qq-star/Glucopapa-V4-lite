@@ -7,6 +7,8 @@ import android.view.WindowInsets;
 import android.widget.*;
 
 public final class CorePlateActivity extends Activity {
+    static final String OPEN_FOOD_CATALOG="org.glukopapa.v4.lite.core.OPEN_FOOD_CATALOG";
+    static final String OPEN_RESTAURANTS="org.glukopapa.v4.lite.core.OPEN_RESTAURANTS";
     private static final String[] TABS={"Каталог продуктов","Рестораны и кулинарии Гомеля","Свои БЖУ и калории"};
     private final Button[] tabs=new Button[TABS.length];
     private LinearLayout content;
@@ -42,8 +44,18 @@ public final class CorePlateActivity extends Activity {
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);panel.addView(content);
         entry(panel,"Что есть в холодильнике дома",CorePantryActivity.class,null);
         setContentView(root);root.requestApplyInsets();
-        int restored=saved==null?0:saved.getInt("plate-tab",0);
+        int restored=saved==null?tabFor(getIntent()):saved.getInt("plate-tab",0);
         render(restored>=0&&restored<TABS.length?restored:0);
+    }
+    private static int tabFor(Intent intent){
+        return OPEN_RESTAURANTS.equals(intent.getAction())?1:0;
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(!ready()){finish();return;}
+        if(!OPEN_FOOD_CATALOG.equals(intent.getAction())&&!OPEN_RESTAURANTS.equals(intent.getAction()))return;
+        setIntent(intent);
+        render(tabFor(intent));
     }
     private void render(int next){
         selected=next;content.removeAllViews();

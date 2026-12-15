@@ -2,6 +2,7 @@ package org.glukopapa.v4.lite.working;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputFilter;
 import android.view.WindowInsets;
@@ -65,7 +66,19 @@ public final class CoreMealPlanActivity extends Activity {
         });
         plannedNutrition=new TextView(this);box.addView(plannedNutrition);
         rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);box.addView(rows);
+        addPlateLink(box,"Каталог продуктов",CorePlateActivity.OPEN_FOOD_CATALOG);
+        addPlateLink(box,"Рестораны",CorePlateActivity.OPEN_RESTAURANTS);
         var scroll=new ScrollView(this);scroll.addView(box);setContentView(scroll);box.requestApplyInsets();
+    }
+    private void addPlateLink(LinearLayout box,String title,String action){
+        var link=new Button(this);link.setText(title);link.setFilterTouchesWhenObscured(true);box.addView(link);
+        link.setOnClickListener(v->{
+            if(busy||!foreground||!alive()||!WorkLedgerMode.canStart(this)||!new WorkingOwnerState(this).ready())return;
+            var intent=new Intent(this,CorePlateActivity.class).setAction(action);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
+            finish();
+        });
     }
     @Override protected void onResume(){super.onResume();foreground=true;if(add!=null && alive())load();}
     @Override protected void onPause(){foreground=false;super.onPause();}
