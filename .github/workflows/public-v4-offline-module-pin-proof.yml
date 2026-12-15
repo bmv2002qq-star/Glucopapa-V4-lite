@@ -1,4 +1,4 @@
-name: V4 offline module pin actual D8 and dexdump
+name: V4 combined offline release preflight
 on:
   push:
     branches: [migration/public-v4-offline-module-pin-preflight]
@@ -18,7 +18,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Actual keyless CORE and D8 module pin (no emulator)
+      - name: Combined CORE payload, signature and module pin (no emulator)
         shell: bash
         run: |
           set -euo pipefail
@@ -42,28 +42,31 @@ jobs:
           WORK_PLAN_SUMMARY_SPKI_SHA256="$(sha256sum "$tmp/approved.der" | cut -d ' ' -f1)"
           export WORK_PLAN_SUMMARY_SPKI_SHA256
           bash tools/build-work-pair.sh "$tmp/core" core
-          python3 tests/public-unified-core/test-offline-module-pin.py
-          python3 - "$tmp/core/core-unsigned.apk" "$tmp/other.der" "$sdk/build-tools/34.0.0/dexdump" <<'PY'
-          import hashlib,pathlib,runpy,sys,zipfile
-          apk,other,tool=pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2]),sys.argv[3]
-          ns=runpy.run_path('tools/verify-signed-core-upgrade.py')
-          check,member=ns['module_material'],ns['MODULE_SPKI']
-          second=other.read_bytes()
-          with zipfile.ZipFile(apk) as z:
-              first_sha=hashlib.sha256(z.read(member)).hexdigest()
-              second_sha=hashlib.sha256(second).hexdigest()
-              assert first_sha!=second_sha
-              mutant=other.parent/'synthetic-pin-mismatch.apk'
-              with zipfile.ZipFile(mutant,'w') as m:
-                  for entry in z.infolist():
-                      m.writestr(entry,second if entry.filename==member else z.read(entry))
-          def require_rejection(apk,pin,reason):
-              try: check(apk,pin,tool)
-              except ValueError as failure:
-                  assert reason in str(failure),str(failure)
-              else: raise AssertionError("Expected pin rejection")
-          check(apk,first_sha,tool)
-          require_rejection(apk,second_sha,"Embedded module public key fingerprint")
-          require_rejection(mutant,second_sha,"Compiled module key function")
-          print("V4 ACTUAL D8 MODULE PIN PASS: canonical pin, wrong approval refused, DER/runtime mismatch refused")
-          PY
+          # Build both APK payloads keyless; signing is a separate offline command.
+          WORK_CORE_VERSION_CODE=1016 bash tools/build-work-pair.sh "$tmp/baseline" core
+          signer="$sdk/build-tools/34.0.0/apksigner"
+          export DISPOSABLE_PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$DISPOSABLE_PASS"
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$tmp/disposable.p12" \
+            -storepass:env DISPOSABLE_PASS -keypass:env DISPOSABLE_PASS -alias disposable \
+            -keyalg RSA -keysize 2048 -dname 'CN=Disposable offline compatibility proof' -validity 2
+          signer_cert="$(keytool -exportcert -keystore "$tmp/disposable.p12" -storepass:env DISPOSABLE_PASS -alias disposable | sha256sum | cut -d ' ' -f1)"
+          for role in baseline core; do
+            "$signer" sign --ks "$tmp/disposable.p12" --ks-key-alias disposable --ks-pass env:DISPOSABLE_PASS \
+              --key-pass env:DISPOSABLE_PASS --min-sdk-version 36 --v1-signing-enabled false --v2-signing-enabled false --v3-signing-enabled true --v4-signing-enabled false --out "$tmp/$role-signed.apk" "$tmp/$role/core-unsigned.apk"
+          done
+          old="$(sha256sum "$tmp/baseline-signed.apk" | cut -d ' ' -f1)"
+          unsigned="$(sha256sum "$tmp/core/core-unsigned.apk" | cut -d ' ' -f1)"
+          flags=(--apksigner "$signer" --aapt2 "$sdk/build-tools/34.0.0/aapt2"
+            --baseline "$tmp/baseline-signed.apk" --baseline-sha256 "$old" --baseline-version 1016
+            --unsigned "$tmp/core/core-unsigned.apk" --unsigned-sha256 "$unsigned"
+            --candidate "$tmp/core-signed.apk" --candidate-version 1017 --approved-cert "$signer_cert")
+          python3 tools/verify-signed-core-upgrade.py "${flags[@]}" \
+             --approved-module-spki-sha256 "$WORK_PLAN_SUMMARY_SPKI_SHA256" --dexdump "$sdk/build-tools/34.0.0/dexdump" | tee "$tmp/preflight.txt"
+          grep -Fx 'V4 EMBEDDED MODULE SPKI AND COMPILED PIN PASS' "$tmp/preflight.txt"
+          grep -E '^V4 SIGNED CORE UPGRADE FILE PREFLIGHT PASS 1016 1017 ' "$tmp/preflight.txt"
+          if python3 tools/verify-signed-core-upgrade.py "${flags[@]}" --dexdump "$sdk/build-tools/34.0.0/dexdump" > "$tmp/refusal.txt" 2>&1; then
+            echo 'Missing approval unexpectedly passed' >&2; exit 1
+          fi
+          grep -Fx 'Module preflight requires both the independent SPKI pin and dexdump' "$tmp/refusal.txt"
+          echo 'V4 COMBINED OFFLINE RELEASE PREFLIGHT PASS (synthetic same-cert pair; no install)'
