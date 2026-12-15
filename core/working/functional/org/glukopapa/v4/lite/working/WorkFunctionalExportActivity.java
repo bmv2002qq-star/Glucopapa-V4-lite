@@ -172,7 +172,7 @@ public final class WorkFunctionalExportActivity extends Activity {
         String message;byte[] packed=null;
         try(var db=openExisting(requireExisting(ticket),SQLiteDatabase.OPEN_READONLY,null)){
             if(!reviewFresh()||!validLocalDocument(uri,read))throw new IOException("Review access unavailable");
-            var original=scope(db,ticket);
+            var original=reviewTarget(db,ticket);
             var descriptor=getContentResolver().openFileDescriptor(uri,"r");
             if(descriptor==null)throw new IOException("Review file missing");
             try(var in=new ParcelFileDescriptor.AutoCloseInputStream(descriptor)){
@@ -188,9 +188,10 @@ public final class WorkFunctionalExportActivity extends Activity {
                     throw new IOException("Archive changed during review");
             }
             if(!stepActive(ticket))throw new IOException("Review owner changed");
-            new WorkingCorrectionExport(this).verifyCopy(db,packed,original.profile(),secret);
-            if(!original.equals(scope(db,ticket)))throw new IOException("Journal changed during review");
-            message="Копия проверена. Журнал не изменён.";
+            new WorkingCorrectionExport(this).verifyCopy(db,packed,original.scope().profile(),secret);
+            if(!original.equals(reviewTarget(db,ticket)))throw new IOException("Journal changed during review");
+            message="Копия проверена. Журнал не изменён. "+(original.hasEntries()
+                ?"Текущий журнал содержит записи.":"Текущий журнал пуст.");
         }catch(IOException|android.system.ErrnoException|RuntimeException rejected){
             message="Копия не подтверждена. Проверьте фразу или файл. Журнал не изменён.";
         }finally{
@@ -279,25 +280,52 @@ public final class WorkFunctionalExportActivity extends Activity {
         return openExisting(requireExisting(ticket),SQLiteDatabase.OPEN_READWRITE,mode);
     }
 
+    private record ReviewTarget(WorkingCorrectionProjection.Scope scope,boolean hasEntries) {}
+
     private WorkingCorrectionProjection.Scope scope(SQLiteDatabase db,long ticket)throws IOException{
         if(!stepActive(ticket))throw new IOException("Owner snapshot unavailable");
         db.beginTransactionReadOnly();
         try{
-            if(db.getVersion()!=2)throw new IOException("Owner V2 journal required");
-            long epoch,revision;
-            var expected=WorkingOwnerState.PROFILE;
-            try(var cursor=db.rawQuery("SELECT profile_id,epoch,revision FROM core_profile LIMIT 2",null)){
-                if(!cursor.moveToFirst() || !expected.equals(cursor.getString(0)))throw new IOException("Owner profile unavailable");
-                epoch=cursor.getLong(1);revision=cursor.getLong(2);
-                if(cursor.moveToNext())throw new IOException("Owner profile unavailable");
-            }
-            long sequence=WorkingCorrectionPreview.correctionSequence(db,expected);
-            if(!stepActive(ticket) || epoch<0 || epoch>CoreFactLedger.MAX_SAFE
-                || revision<0 || revision>CoreFactLedger.MAX_SAFE || sequence<0 || sequence>CoreFactLedger.MAX_SAFE)
-                throw new IOException("Owner snapshot unavailable");
+            var checked=readScope(db,ticket);
             db.setTransactionSuccessful();
-            return new WorkingCorrectionProjection.Scope(expected,epoch,revision,sequence);
+            return checked;
         }finally{db.endTransaction();}
+    }
+
+    // Observation of the live local journal, not of the selected file and not write permission.
+    private ReviewTarget reviewTarget(SQLiteDatabase db,long ticket)throws IOException{
+        if(!stepActive(ticket) || !db.isReadOnly())throw new IOException("Read-only review snapshot unavailable");
+        db.beginTransactionReadOnly();
+        try{
+            var checked=readScope(db,ticket);
+            final boolean hasEntries;
+            try(var cursor=db.rawQuery(
+                "SELECT EXISTS(SELECT 1 FROM core_fact LIMIT 1) "+
+                "OR EXISTS(SELECT 1 FROM core_correction_event LIMIT 1) "+
+                "OR EXISTS(SELECT 1 FROM core_correction_receipt LIMIT 1)",null)){
+                if(!cursor.moveToFirst())throw new IOException("Journal contents unavailable");
+                hasEntries=cursor.getInt(0)!=0;
+            }
+            if(!stepActive(ticket))throw new IOException("Owner snapshot unavailable");
+            db.setTransactionSuccessful();
+            return new ReviewTarget(checked,hasEntries);
+        }finally{db.endTransaction();}
+    }
+
+    private WorkingCorrectionProjection.Scope readScope(SQLiteDatabase db,long ticket)throws IOException{
+        if(db.getVersion()!=2)throw new IOException("Owner V2 journal required");
+        long epoch,revision;
+        var expected=WorkingOwnerState.PROFILE;
+        try(var cursor=db.rawQuery("SELECT profile_id,epoch,revision FROM core_profile LIMIT 2",null)){
+            if(!cursor.moveToFirst() || !expected.equals(cursor.getString(0)))throw new IOException("Owner profile unavailable");
+            epoch=cursor.getLong(1);revision=cursor.getLong(2);
+            if(cursor.moveToNext())throw new IOException("Owner profile unavailable");
+        }
+        long sequence=WorkingCorrectionPreview.correctionSequence(db,expected);
+        if(!stepActive(ticket) || epoch<0 || epoch>CoreFactLedger.MAX_SAFE
+            || revision<0 || revision>CoreFactLedger.MAX_SAFE || sequence<0 || sequence>CoreFactLedger.MAX_SAFE)
+            throw new IOException("Owner snapshot unavailable");
+        return new WorkingCorrectionProjection.Scope(expected,epoch,revision,sequence);
     }
 
     private void prepare(char[] phrase){
