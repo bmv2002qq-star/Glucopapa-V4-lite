@@ -371,6 +371,15 @@ JAVA
         contracts/working/android/org/glukopapa/v4/lite/working/BoundCapabilities.java)
     fi
   fi
+  summary_spki="${WORK_PLAN_SUMMARY_SPKI_DER:-}"
+  summary_pin="${WORK_PLAN_SUMMARY_SPKI_SHA256:-}"
+  if [[ -n "$summary_spki" || -n "$summary_pin" ]]; then
+    [[ "$ledger_functional" == true && "$component" == core && -n "$summary_spki" &&
+       "$summary_pin" =~ ^[0-9a-f]{64}$ ]]
+    python3 tools/stage-plan-summary-public-key.py "$summary_spki" "$summary_pin" "$core_assets/plan-summary-owner.der"
+  fi
+  printf 'package org.glukopapa.v4.lite.working; final class WorkPlanSummaryPin { static final String SHA="%s"; }\n' \
+    "$summary_pin" > "$t/WorkPlanSummaryPin.java"
   xdrip_sha="${WORK_XDRIP_SIGNER_SHA256:-}"
   xdrip_version="${WORK_XDRIP_VERSION_CODE:-0}"
   xdrip_name="${WORK_XDRIP_VERSION_NAME:-}"
@@ -438,7 +447,7 @@ JAVA
     core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/{CgmIntake,SgvJson,XdripSgvAdapter,XdripHttpReader}.java \
     core/source/src/main/java/org/glukopapa/v4/lite/source/{DisplaySourceStatus,ProviderReadGate,XdripDisplayContract}.java \
     core/source/android/org/glukopapa/v4/lite/source/{AndroidDisplayStatus,AndroidXdripPort}.java \
-    "${app_sources[@]}" "$t/WorkCorePeripheralMode.java" "$t/WorkXdripPin.java" "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java" "$t/WorkLedgerMode.java" "${trial_sources[@]}"
+    "${app_sources[@]}" "$t/WorkCorePeripheralMode.java" "$t/WorkXdripPin.java" "$t/WorkPlanSummaryPin.java" "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java" "$t/WorkLedgerMode.java" "${trial_sources[@]}"
   sign_and_verify core "$WORK_CORE_KEYSTORE" "$WORK_CORE_ALIAS" WORK_CORE_PASS "$core_pin"
   files+=(core.apk)
 fi

@@ -13,9 +13,12 @@ final class PlanSummaryStore {
     private PlanSummaryStore(){}
     static AtomicFile open(Context c){return new AtomicFile(new File(c.getNoBackupFilesDir(),"plan-summary-module-preview"));}
     static PublicKey key(Context c)throws Exception{
+        if(WorkPlanSummaryPin.SHA.isEmpty())throw new IOException("Plan summary key not configured");
         try(var input=c.getAssets().open("plan-summary-owner.der")){
             var pub=input.readNBytes(1024);
-            if(pub.length>=1024)throw new IOException("Invalid plan summary key");
+            if(pub.length==0||pub.length>=1024)throw new IOException("Invalid plan summary key");
+            String actual=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pub));
+            if(!WorkPlanSummaryPin.SHA.equals(actual))throw new IOException("Plan summary key fingerprint mismatch");
             return KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(pub));
         }
     }
