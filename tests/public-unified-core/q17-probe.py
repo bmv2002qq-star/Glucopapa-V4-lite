@@ -77,12 +77,10 @@ def hide_ime():
     if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:shell("input","keyevent","BACK")
 
 def enter(name,value):
-    hide_ime()
     tap(name,exact=True,scroll=True,edit_field=True)
     show(name,timeout=12,package_contains=pkg,focused_edit=True)
     shell("input","text",value)
     show(value,timeout=12,package_contains=pkg,focused_edit=True)
-    hide_ime()
 
 shell("wm","size","720x1550")
 shell("wm","density","180")
@@ -102,9 +100,9 @@ tap("План еды",exact=True,scroll=True)
 tap("Добавить в план",exact=True,scroll=True)
 enter("Название в плане","LAB162Measured")
 enter("Количество в плане","12.500")
-hide_ime()
-tap("Единица плана",exact=True);tap("Миллилитры",exact=True)
-tap("Сохранить в план",exact=True)
+show("Строка плана",timeout=12,package_contains=pkg)
+tap("Единица плана",exact=True,scroll=True);tap("Миллилитры",exact=True)
+tap("Сохранить в план",exact=True,scroll=True)
 show(measured,package_contains=pkg)
 
 start();tap("Моя тарелка",exact=True,scroll=True)
@@ -113,7 +111,7 @@ tap("Добавить состав всей порции",exact=True,scroll=True
 enter("Название порции","LAB162Whole")
 enter("Углеводы всей порции, г","0.000")
 enter("Жиры всей порции, г","1.250")
-hide_ime();tap("Сохранить в план",exact=True)
+tap("Сохранить в план",exact=True,scroll=True)
 show(direct,package_contains=pkg)
 
 tap("Открыть план в «Инсулин и приём пищи»",exact=True,scroll=True)
