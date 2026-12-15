@@ -139,6 +139,8 @@ public final class CoreLocalMealActivity extends Activity {
     private void prepare(Attempt prior){
         if(!foreground || busy || activeConfirmation!=null)return;
         final long reviewGeneration=generation;
+        final long reviewedElapsed=android.os.SystemClock.elapsedRealtime();
+        final Instant reviewedWall=Instant.now();
         final Attempt a;
         try{
             if(prior!=null)a=prior;
@@ -148,7 +150,7 @@ public final class CoreLocalMealActivity extends Activity {
                 if(chosen<1)throw new IllegalArgumentException();
                 a=new Attempt(UUID.randomUUID().toString(),epoch,name.getText().toString().strip(),
                     new BigDecimal(amount.getText().toString().strip().replace(',','.')).stripTrailingZeros(),
-                    chosen==1?FactCodec.Unit.G:FactCodec.Unit.ML,Instant.now(),null);
+                    chosen==1?FactCodec.Unit.G:FactCodec.Unit.ML,reviewedWall,null);
             }
             a.meal();
         }catch(RuntimeException invalid){status.setText("Укажите название, положительное количество и единицу.");return;}
@@ -169,9 +171,10 @@ public final class CoreLocalMealActivity extends Activity {
                 ||!dialog.isShowing()||dialog.getWindow()==null
                 ||!dialog.getWindow().getDecorView().hasWindowFocus())return;
             try{
-                var confirmed=prior==null?new Attempt(a.id(),a.epoch(),a.food(),a.portion(),a.unit(),a.at(),Instant.now()):a;
+                var now=LocalMealConfirmationClock.checked(reviewedWall,reviewedElapsed,Instant.now(),android.os.SystemClock.elapsedRealtime());
+                var confirmed=prior==null?new Attempt(a.id(),a.epoch(),a.food(),a.portion(),a.unit(),a.at(),now):a;
                 dialog.dismiss();submit(confirmed,prior!=null);
-            }catch(IllegalArgumentException changed){dialog.dismiss();status.setText("Время изменилось. Проверьте запись заново.");}
+            }catch(IllegalArgumentException changed){dialog.dismiss();status.setText("Подтверждение устарело или время изменилось. Проверьте запись заново.");}
         });
     }
     private void submit(Attempt a,boolean retrying){
