@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 OWNER_CORE = "929f5562a88131b30a01cd10dd783442a293cfaa1ab0b82ec92026d76c30649b"
-BASELINE = "622e4cd5cede605f5443ecacafcd5b0d17148e3e788fb81b5d878215e8d95d51"
+BASELINE = "622e4cd5cede605f5443ecacafcd5b0d17148e3e788fb81d5b878215e8d95d51"
 BASELINE_VERSION = 1002
 HERE = Path(__file__).resolve().parent
 
