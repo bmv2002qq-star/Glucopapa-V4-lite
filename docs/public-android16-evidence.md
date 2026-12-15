@@ -25,3 +25,5 @@ The module and APK signers are distinct. Production source does not include a mo
 
 - [GP166](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49512257036): the opt-in keyless build produced one aligned, unsigned CORE APK and its SHA-256 manifest. No APK was uploaded or installed.
 - [GP167](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49513813914): separate build and signing steps on one runner used a disposable APK key. The verifier confirmed the Android v3 signature, the expected certificate, and identical contents for all six archive entries. It rejected a wrong input hash, a wrong certificate, and a modified APK signed by the expected test key. This is not a production signing or an isolated signer test.
+
+- [GP179](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49536638516/job/152514564260): file-only preflight accepted a disposable signed 1002 → 1023 transition, and rejected a mismatched baseline fingerprint, a wrong approved signer, and an equal version. It did not install either APK or examine owner data. The test does not certify device or database continuity.
