@@ -37,3 +37,7 @@ The module and APK signers are distinct. Production source does not include a mo
 ## Integration lineage
 
 The exact `22c758e9a14dafc1ab28333c04e4e6fe4f35f36b` tree `16aadd7e8b1807c82d82b50b25a9ef2caef5f08d` descends directly from the accepted home-copy test commit and the public integration base `b55397a98046039cb42a6617bb3d35405f7cccc4`. Only two application files changed in that range: `WorkCoreActivity.java` (home copy) and `CoreOwnedCatalogActivity.java` (favorite ordering); the other new paths are test drivers and guarded workflows. The prior keyless version 1024 digest belongs to the preceding tree only. Nothing here is a downloadable or owner-signed APK.
+
+## Unified candidate: private-signing preflight carried forward
+
+Commit [`aeb38f9`](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/commit/aeb38f90916f04ae39aa1175f28a9dd0b3051db3) directly follows `22c758e` and changes only `tools/verify-signed-core-upgrade.py`. Its blob `b9a1113b32120e52d5a6ee526206c4526e435675` and the two verifier dependencies are byte-identical to the [passed offline rehearsal](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49548460353/job/152555939683). Android source did not change; no previous test was rerun. For owner release, [the signing checklist](private-core-signing-checklist.md) requires the independent module key fingerprint and matching compiled pin in the same preflight as APK continuity. This carry-forward does not produce a new APK or confirm owner signing or data continuity.
