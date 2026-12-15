@@ -110,6 +110,9 @@ public final class WorkCoreActivity extends Activity {
         if(WorkLedgerMode.functional())button(panel,"Записать съеденное",()->{
             if(owner.ready() && hasWindowFocus())startActivity(new Intent(this,CoreLocalMealActivity.class));
         });
+        if(WorkLedgerMode.functional())button(panel,"Записать сделанную инъекцию",()->{
+            if(owner.ready() && hasWindowFocus())startActivity(new Intent(this,CoreLocalInjectionActivity.class));
+        });
         var planPortal=button(panel,"План еды",()->{
             if(owner.ready())startActivity(new Intent(this,CoreMealPlanActivity.class));
             else status.setText("Сначала создайте локальный профиль.");
