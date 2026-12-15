@@ -11,7 +11,7 @@ def adb(*args):
 def shell(*args): return adb("shell",*args).decode().strip()
 def need(ok,message):
     if not ok: raise RuntimeError(message)
-def tap(find, timeout=45, scroll=False, document=False, exact=False):
+def tap(find, timeout=45, scroll=False, document=False, exact=False, edit_field=False):
     until=time.monotonic()+timeout
     scrolled=0
     while time.monotonic()<until:
@@ -23,6 +23,7 @@ def tap(find, timeout=45, scroll=False, document=False, exact=False):
                 labels=[n.get(k,"") for k in ("text","content-desc")]
                 match=find.casefold() in [label.casefold() for label in labels] if exact else find in labels if document else any(find in label for label in labels)
                 if match and (not document or "documentsui" in n.get("package","")):
+                    if edit_field and (n.get("class")!="android.widget.EditText" or n.get("package")!=pkg): continue
                     x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
                     if x2<=x1 or y2<=y1 or (find=="Создать локальный профиль" and y2-y1<30): continue
                     shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
@@ -41,14 +42,14 @@ def tap(find, timeout=45, scroll=False, document=False, exact=False):
         print("GP162 last tap UI:",[(n.get("package"),n.get("text"),n.get("content-desc")) for n in root.iter("node") if n.get("text") or n.get("content-desc")],flush=True)
     except NameError: pass
     raise RuntimeError("Not found: "+find)
-def show(find,timeout=45,package_contains="",enabled=None):
+def show(find,timeout=45,package_contains="",enabled=None,focused_edit=False):
     until=time.monotonic()+timeout
     while time.monotonic()<until:
         try:
             shell("rm","-f","/sdcard/gp162-probe-ui.xml")
             shell("uiautomator","dump","/sdcard/gp162-probe-ui.xml")
             root=ET.fromstring(adb("exec-out","cat","/sdcard/gp162-probe-ui.xml").strip())
-            if any(package_contains in n.get("package","") and (enabled is None or n.get("enabled")==enabled) and any(find in n.get(k,"") for k in ("text","content-desc")) for n in root.iter("node")):return
+            if any(package_contains in n.get("package","") and (enabled is None or n.get("enabled")==enabled) and (not focused_edit or (n.get("class")=="android.widget.EditText" and n.get("focused")=="true")) and any(find in n.get(k,"") for k in ("text","content-desc")) for n in root.iter("node")):return
         except (ET.ParseError, subprocess.SubprocessError): pass
         time.sleep(.4)
     try:
@@ -75,6 +76,14 @@ def hide_ime():
         except subprocess.CalledProcessError: time.sleep(.3)
     if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:shell("input","keyevent","BACK")
 
+def enter(name,value):
+    hide_ime()
+    tap(name,exact=True,scroll=True,edit_field=True)
+    show(name,timeout=12,package_contains=pkg,focused_edit=True)
+    shell("input","text",value)
+    show(value,timeout=12,package_contains=pkg,focused_edit=True)
+    hide_ime()
+
 shell("wm","size","720x1550")
 shell("wm","density","180")
 shell("input","keyevent","82")
@@ -91,8 +100,8 @@ tap("Создать локальный профиль",exact=True,scroll=True)
 show("Создать локальный профиль",package_contains=pkg,enabled="false")
 tap("План еды",exact=True,scroll=True)
 tap("Добавить в план",exact=True,scroll=True)
-tap("Название в плане",exact=True);shell("input","text","LAB162Measured")
-tap("Количество в плане",exact=True);shell("input","text","12.500")
+enter("Название в плане","LAB162Measured")
+enter("Количество в плане","12.500")
 hide_ime()
 tap("Единица плана",exact=True);tap("Миллилитры",exact=True)
 tap("Сохранить в план",exact=True)
@@ -101,9 +110,9 @@ show(measured,package_contains=pkg)
 start();tap("Моя тарелка",exact=True,scroll=True)
 tap("Свои БЖУ и калории",exact=True,scroll=True)
 tap("Добавить состав всей порции",exact=True,scroll=True)
-tap("Название порции",exact=True,scroll=True);shell("input","text","LAB162Whole")
-tap("Углеводы всей порции, г",exact=True,scroll=True);shell("input","text","0.000")
-tap("Жиры всей порции, г",exact=True,scroll=True);shell("input","text","1.250")
+enter("Название порции","LAB162Whole")
+enter("Углеводы всей порции, г","0.000")
+enter("Жиры всей порции, г","1.250")
 hide_ime();tap("Сохранить в план",exact=True)
 show(direct,package_contains=pkg)
 
