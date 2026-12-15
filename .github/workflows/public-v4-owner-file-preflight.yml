@@ -1,0 +1,50 @@
+name: V4 GP-179 signed upgrade preflight using disposable APKs
+on:
+  push:
+    branches: [migration/public-v4-owner-file-preflight]
+permissions:
+  contents: read
+concurrency:
+  group: v4-gp179-owner-file-preflight
+  cancel-in-progress: false
+jobs:
+  synthetic-lab:
+    if: "github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.event.repository.private == false && github.ref == 'refs/heads/migration/public-v4-owner-file-preflight'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Check out sanitized public candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reserve disk for a clean Android 16 AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h "$HOME/.android"
+          available_kib="$(df -Pk "$HOME/.android" | awk 'END {print $4}')"
+          test "$available_kib" -ge 10485760
+      - name: Prepare the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'platforms;android-36' 'build-tools;34.0.0' 'platform-tools' 'emulator'
+          printf 'ANDROID_SDK_ROOT=%s\nANDROID_HOME=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+      - name: Reject mismatched baseline identity and non-increasing version
+        shell: bash
+        run: bash tests/public-unified-core/signed-upgrade-file-proof.sh
