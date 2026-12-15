@@ -90,54 +90,8 @@ paths=shell("pm","path",pkg).splitlines()
 need(len(paths)==1 and paths[0].startswith("package:"),"Expected one installed base APK")
 installed_sha=shell("sha256sum",paths[0].removeprefix("package:")).split()[0]
 need(installed_sha==local_sha,"Installed bytes differ")
-measured="LAB162Measured · 12.500 мл"
-direct="LAB162Whole · БЖУ всей порции"
 
-start()
-tap("Создать локальный профиль",exact=True,scroll=True)
-show("Создать локальный профиль",package_contains=pkg,enabled="false")
-tap("План еды",exact=True,scroll=True)
-tap("Добавить в план",exact=True,scroll=True)
-enter("Название в плане","LAB162Measured")
-enter("Количество в плане","12.500")
-show("Строка плана",timeout=12,package_contains=pkg)
-tap("Единица плана",exact=True,scroll=True);tap("Миллилитры",exact=True)
-tap("Сохранить в план",exact=True,scroll=True)
-show(measured,package_contains=pkg)
-
-start();tap("Моя тарелка",exact=True,scroll=True)
-tap("Свои БЖУ и калории",exact=True,scroll=True)
-tap("Добавить состав всей порции",exact=True,scroll=True)
-enter("Название порции","LAB162Whole")
-enter("Углеводы всей порции, г","0.000")
-enter("Жиры всей порции, г","1.250")
-tap("Сохранить в план",exact=True,scroll=True)
-show(direct,package_contains=pkg)
-
-tap("Открыть план в «Инсулин и приём пищи»",exact=True,scroll=True)
-show("Сохранённый черновик плана",package_contains=pkg)
-tap("Проверить данные плана",exact=True,scroll=True)
-show("Данные перед расчётом",package_contains=pkg)
-show("Углеводы: неполные данные",package_contains=pkg)
-show("Строка 1 · LAB162Measured: без карточки",package_contains=pkg)
-show("Строка 2 · LAB162Whole: ручной состав всей порции не учитывается в этой сводке",package_contains=pkg)
-show("Расчёт недоступен. Доза не рассчитана, таймер не запущен.",package_contains=pkg)
-root=ET.fromstring(adb("exec-out","cat","/sdcard/gp177-probe-ui.xml").strip())
-texts=[n.get("text","") for n in root.iter("node") if n.get("package")==pkg]
-need(texts.count(measured)==1 and texts.count(direct)==1 and texts.index(measured)<texts.index(direct),
-     "Read-only rows not displayed once in saved order")
-
-tap("Снять выбор плана",exact=True,scroll=True)
-show("Выбор плана снят. Черновик сохранён.",package_contains=pkg)
-shell("am","force-stop",pkg);start()
-tap("План еды",exact=True,scroll=True)
-show(measured,package_contains=pkg);show(direct,package_contains=pkg)
-tap(direct,exact=True,scroll=True)
-show("0.000",package_contains=pkg);show("1.250",package_contains=pkg)
-tap("Отмена",exact=True)
-start();tap("Открыть журнал",exact=True,scroll=True)
-show("Все события · За этот день нет записей.",package_contains=pkg)
-print("GP177 ANDROID16 MIXED Q17 READ-ONLY PASS",local_sha,flush=True)def record_screen():
+def record_screen():
     start();tap("Записать съеденное",exact=True,scroll=True)
 
 def review(name):
