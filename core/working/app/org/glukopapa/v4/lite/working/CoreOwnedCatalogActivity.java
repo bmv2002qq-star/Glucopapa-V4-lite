@@ -102,7 +102,9 @@ public final class CoreOwnedCatalogActivity extends Activity {
         String query=fold(search.getText().toString().strip());
         var matched=products.stream().filter(c->query.isEmpty()
             || fold(c.version().displayName()).contains(query)
-            || fold(c.version().declaredSource()).contains(query)).toList();
+            || fold(c.version().declaredSource()).contains(query))
+            // A stable sort keeps the catalog order within each group before the page is cut.
+            .sorted((a,b)->hiddenView?0:Boolean.compare(b.favorite(),a.favorite())).toList();
         matchStatus.setText(query.isEmpty()?"":(matched.isEmpty()?"По запросу ничего не найдено.":"По запросу найдено: "+matched.size()));
         more.setVisibility(matched.size()>shown?android.view.View.VISIBLE:android.view.View.GONE);
         for(int i=0;i<Math.min(shown,matched.size());i++){
