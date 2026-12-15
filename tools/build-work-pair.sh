@@ -241,6 +241,7 @@ JAVA
       -e '/<application /a\        <meta-data android:name="org.glukopapa.v4.lite.functionalLedgerV2" android:value="true"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkCoreV2DetailsActivity" android:exported="false"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkFunctionalExportActivity" android:exported="false"/>' \
+      -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.CoreLocalMealActivity" android:exported="false"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkReadOnlyModuleCheck" android:exported="false"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkMealLinkPickerActivity" android:exported="true"/>' \
       -e '/<\/application>/i\        <activity android:name="org.glukopapa.v4.lite.working.WorkJournalLinkActivity" android:exported="true"/>' \

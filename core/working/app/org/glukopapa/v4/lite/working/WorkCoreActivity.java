@@ -107,6 +107,9 @@ public final class WorkCoreActivity extends Activity {
             ()->startActivity(new Intent(this,WorkSourceStatusActivity.class)));
         panel.removeView(sourcePortal);panel.addView(sourcePortal,firstAction);
         panel.removeView(open);panel.addView(open,firstAction+1);
+        if(WorkLedgerMode.functional())button(panel,"Записать съеденное",()->{
+            if(owner.ready() && hasWindowFocus())startActivity(new Intent(this,CoreLocalMealActivity.class));
+        });
         var planPortal=button(panel,"План еды",()->{
             if(owner.ready())startActivity(new Intent(this,CoreMealPlanActivity.class));
             else status.setText("Сначала создайте локальный профиль.");
