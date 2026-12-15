@@ -256,6 +256,36 @@ public class CorrectionRestoreInstrument extends Instrumentation {
                 try{db.execSQL("DELETE FROM core_correction_receipt");throw new AssertionError("No protection");}
                 catch(android.database.sqlite.SQLiteConstraintException preserved){}
             }
+            if(!rollbackProbe()){
+                CoreFactLedger.registerFreshFunctionalV2((ctx, db)->{
+                    throw new AssertionError("Expected restored V2 schema without migration");
+                });
+                try(var ledger=new CoreFactLedger(c)){
+                    var before=ledger.head(profile);
+                    check(before.epoch()==1,"The restored profile advanced exactly once");
+                    check(ledger.lookup(new CoreFactLedger.Scope(profile,"M02",0,"meal-orig")).status()
+                        ==CoreFactLedger.Status.STALE_EPOCH,"The historical request is not authorized after restore");
+                    check(ledger.lookup(new CoreFactLedger.Scope(profile,"M02",before.epoch(),"meal-orig")).status()
+                        ==CoreFactLedger.Status.NOT_FOUND,"Historical receipts were not reissued in the new epoch");
+                    check(ledger.head(profile).equals(before),"Receipt lookups do not write");
+                    var writer=new ConfirmedFactWriter(ledger);
+                    var current=new ConfirmedFactWriter.VerifiedScope(profile,before.epoch(),ConfirmedFactWriter.Role.M02);
+                    var mealValue=new FactCodec.Meal(List.of(firstLine),null);
+                    var fresh=writer.confirmMeal(current,"restore-fresh-request",tm,tm,mealValue);
+                    var replay=writer.confirmMeal(current,"restore-fresh-request",tm,tm,mealValue);
+                    check(fresh.status()==CoreFactLedger.Status.COMMITTED && !fresh.factId().equals(meal.factId())
+                        && fresh.equals(replay),"One new fact; exact replay returns the same receipt");
+                    check(ledger.head(profile).revision()==before.revision()+1
+                        && "3".equals(value(ledger.getReadableDatabase(),"SELECT count(*) FROM core_fact")),
+                        "Replay must not add a fact or advance the journal");
+                    check(meal.digest().equals(value(ledger.getReadableDatabase(),
+                        "SELECT request_digest FROM core_fact WHERE fact_id=?",meal.factId()))
+                        && meal.factId().equals(value(ledger.getReadableDatabase(),
+                        "SELECT meal_fact_id FROM core_fact WHERE fact_id=?",shot.factId())),
+                        "The original digest and linked food record are preserved");
+                }
+                out.putString("restore_request_continuity","PASS");
+            }
             out.putString("result","PASS");out.putString("detail",rollbackProbe()
                 ?"Exact late V2 receipt failure rolled back base, correction history and epoch; both receipts and encrypted original remained valid"
                 :"Confirmed isolated V2 replacement preserves base link and first correction receipt, protects prior V2, changes epoch, denies expired-after-validation, stale, closed and old lookup");
