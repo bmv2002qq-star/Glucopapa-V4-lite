@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${1:?Output directory}" "${JAVA_HOME:?}" "${ANDROID_SDK_ROOT:?}"
 component="${2:-pair}"
+unsigned_core="${WORK_UNSIGNED_CORE:-false}"
+[[ "$unsigned_core" == true || "$unsigned_core" == false ]]
 restore_probe="${WORK_RESTORE_UI_PROBE:-false}"
 [[ "$restore_probe" == false || "$restore_probe" == true ]]
 update_probe="${WORK_UPDATE_UI_PROBE:-false}"
@@ -69,7 +71,27 @@ case "$component" in
   core|m01|pair) ;;
   *) echo "Component must be core, m01 or pair" >&2; exit 2 ;;
 esac
-if [[ "$component" != m01 ]]; then
+if [[ "$unsigned_core" == true ]]; then
+  if [[ "$component" != core || "$ledger_functional" != true || "$ledger_trial" != false ||
+        "$bound_v1_probe" != false || "$functional_bound_qa" != false || "$functional_restore_qa" != false ||
+        "$first_restore_qa" != false || "$personal_recovery" != false ||
+        "$restore_probe" != false || "$update_probe" != false || "$install_probe" != false ]]; then
+    echo "Unsigned mode only accepts ordinary unified CORE." >&2; exit 2
+  fi
+  for variable in WORK_CORE_KEYSTORE WORK_CORE_ALIAS WORK_CORE_PASS WORK_M01_KEYSTORE WORK_M01_ALIAS WORK_M01_PASS WORK_M02_KEYSTORE WORK_M02_PASS WORK_M03_KEYSTORE WORK_M03_PASS V4_ANDROID_SIGNING_BUNDLE; do
+    if [[ -v "$variable" ]]; then
+      echo "Signing material must not be present in unsigned mode." >&2; exit 2
+    fi
+  done
+  if ! [[ "${WORK_CORE_VERSION_CODE:-}" =~ ^[1-9][0-9]{3,8}$ && "$WORK_CORE_VERSION_CODE" -gt 1002 ]]; then
+    echo "Unsigned CORE version must be greater than 1002." >&2; exit 2
+  fi
+  # A unified CORE does not extend trust to separately installed companion APKs.
+  if [[ -n "${WORK_PEER_SIGNER_SHA256:-}${WORK_M02_SIGNER_SHA256:-}${WORK_M03_SIGNER_SHA256:-}" ]]; then
+    echo "Companion pins are not allowed in unsigned unified mode." >&2; exit 2
+  fi
+  WORK_PEER_SIGNER_SHA256="$(printf '0%.0s' {1..64})"
+elif [[ "$component" != m01 ]]; then
   : "${WORK_CORE_KEYSTORE:?}" "${WORK_CORE_ALIAS:?}" "${WORK_CORE_PASS:?}" "${WORK_CORE_VERSION_CODE:?}"
 fi
 if [[ "$component" != core ]]; then
@@ -82,6 +104,9 @@ tools="$ANDROID_SDK_ROOT/build-tools/34.0.0"
 platform="$ANDROID_SDK_ROOT/platforms/android-35/android.jar"
 mkdir -p "$1"; out="$(realpath "$1")"
 [[ ! -e "$out/core.apk" && ! -e "$out/m01.apk" ]]
+if [[ "$unsigned_core" == true && -n "$(find "$out" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+  echo "Unsigned output directory must be empty." >&2; exit 2
+fi
 t="$(mktemp -d)"
 trap 'rm -rf "$t"' EXIT
 pin() {
@@ -89,7 +114,7 @@ pin() {
 }
 core_pin="${WORK_PEER_SIGNER_SHA256:-}"
 m01_pin="${WORK_PEER_SIGNER_SHA256:-}"
-if [[ "$component" != m01 ]]; then core_pin="$(pin "$WORK_CORE_KEYSTORE" WORK_CORE_PASS "$WORK_CORE_ALIAS")"; fi
+if [[ "$component" != m01 && "$unsigned_core" == false ]]; then core_pin="$(pin "$WORK_CORE_KEYSTORE" WORK_CORE_PASS "$WORK_CORE_ALIAS")"; fi
 if [[ "$component" != core ]]; then m01_pin="$(pin "$WORK_M01_KEYSTORE" WORK_M01_PASS "$WORK_M01_ALIAS")"; fi
 [[ "$core_pin" =~ ^[0-9a-f]{64}$ && "$m01_pin" =~ ^[0-9a-f]{64}$ ]]
 m02_pin="${WORK_M02_SIGNER_SHA256:-}"
@@ -448,6 +473,12 @@ JAVA
     core/source/src/main/java/org/glukopapa/v4/lite/source/{DisplaySourceStatus,ProviderReadGate,XdripDisplayContract}.java \
     core/source/android/org/glukopapa/v4/lite/source/{AndroidDisplayStatus,AndroidXdripPort}.java \
     "${app_sources[@]}" "$t/WorkCorePeripheralMode.java" "$t/WorkXdripPin.java" "$t/WorkPlanSummaryPin.java" "$t/WorkPairPins.java" "$t/WorkBuildFeatures.java" "$t/WorkLedgerMode.java" "${trial_sources[@]}"
+  if [[ "$unsigned_core" == true ]]; then
+    "$tools/zipalign" -c 4 "$t/core-aligned.apk"
+    install -m 600 "$t/core-aligned.apk" "$out/core-unsigned.apk"
+    (umask 077; cd "$out"; sha256sum core-unsigned.apk > SHA256SUMS)
+    exit 0
+  fi
   sign_and_verify core "$WORK_CORE_KEYSTORE" "$WORK_CORE_ALIAS" WORK_CORE_PASS "$core_pin"
   files+=(core.apk)
 fi

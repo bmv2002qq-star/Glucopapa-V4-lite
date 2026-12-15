@@ -1,0 +1,3 @@
+# Keyless standalone CORE
+
+The opt-in `WORK_UNSIGNED_CORE=true` mode compiles a single ordinary functional CORE without signing variables, aligns it and produces only `core-unsigned.apk` and `SHA256SUMS`. It deliberately does not trust separately installed legacy companions and rejects attempts to configure companion pins. The exact module SPKI remains optional and independently pinned; the public structural check supplies no trusted module or CGM identity. A resulting file is not installable, not a release, and never sent to the owner as one. Private owner signing, selection of applicable source/module identities, separately preserved companion data, and acceptance of the signed APK are separate gates.
