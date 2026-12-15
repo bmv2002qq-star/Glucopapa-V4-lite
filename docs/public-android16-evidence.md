@@ -11,3 +11,8 @@ These tests ran on standard GitHub-hosted Ubuntu runners in this public project.
 | In-place upgrade | A historical 1002 test-only build with two linked synthetic records was replaced by ordinary 1017 with the same disposable signer. The linked meal ID, install time and original M01 package survived a restart. Not a test of the owner’s records. | [GP165](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49510068926) |
 
 The module and APK signers are distinct. Production source does not include a module key: until a separately approved public SPKI is configured, module import must refuse. The summary used here is nonmedical test arithmetic. Medical calculations, real CGM, owner signing, existing owner data migration, and complete device acceptance remain unverified. Do not use these test results as a release approval.
+
+## Build and signing checks (no emulator)
+
+- [GP166](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49512257036): the opt-in keyless build produced one aligned, unsigned CORE APK and its SHA-256 manifest. No APK was uploaded or installed.
+- [GP167](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49513813914): separate build and signing steps on one runner used a disposable APK key. The verifier confirmed the Android v3 signature, the expected certificate, and identical contents for all six archive entries. It rejected a wrong input hash, a wrong certificate, and a modified APK signed by the expected test key. This is not a production signing or an isolated signer test.
