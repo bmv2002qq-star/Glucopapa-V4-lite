@@ -24,9 +24,19 @@ final class WorkingJournalReader {
     record ReadScope(String profile, long epoch) {
         ReadScope { new CoreFactLedger.Scope(profile, "M02", epoch, "scope-check"); }
     }
-    record Query(Instant fromInclusive, Instant toExclusive, int limit) {
+    enum JournalKind {
+        ALL, MEAL, INJECTION;
+        boolean includes(WorkingFactPayload.Payload payload) {
+            return this == ALL || (this == MEAL && payload instanceof WorkingFactPayload.MealFact)
+                || (this == INJECTION && payload instanceof WorkingFactPayload.InjectionFact);
+        }
+    }
+    record Query(Instant fromInclusive, Instant toExclusive, int limit, JournalKind kind) {
+        Query(Instant fromInclusive, Instant toExclusive, int limit) {
+            this(fromInclusive,toExclusive,limit,JournalKind.ALL);
+        }
         Query {
-            if (fromInclusive == null || toExclusive == null || !fromInclusive.isBefore(toExclusive) ||
+            if (kind == null || fromInclusive == null || toExclusive == null || !fromInclusive.isBefore(toExclusive) ||
                 Duration.between(fromInclusive, toExclusive).compareTo(MAX_PERIOD) > 0 || limit < 1 || limit > 50)
                 throw new IllegalArgumentException("Invalid bounded journal query");
             order(fromInclusive);
@@ -200,7 +210,7 @@ final class WorkingJournalReader {
             args.add(continuation.when); args.add(continuation.when); args.add(continuation.id);
         }
         // Visible rows may be sparse: bound raw scan independently of visible limit.
-        int scanLimit=pinned.snapshot()==IDENTITY?query.limit():Math.max(100,query.limit());
+        int scanLimit=pinned.snapshot()==IDENTITY && query.kind()==JournalKind.ALL?query.limit():Math.max(100,query.limit());
         args.add(Integer.toString(scanLimit+1));
         var rows = new ArrayList<Fact>(query.limit());
         boolean more;
@@ -213,13 +223,40 @@ final class WorkingJournalReader {
             while (more && scanned < scanLimit && rows.size() < query.limit()) {
                 lastScanned=parse(c,revision);
                 var value=effective(pinned,lastScanned);
-                if(value!=null)rows.add(value);
+                if(value!=null && query.kind().includes(value.payload()))rows.add(value);
                 scanned++;
                 more=c.moveToNext();
             }
         }
         var next=more?new Continuation(scope,query,revision,pinned.sequence(),order(lastScanned.occurred()),lastScanned.id()):null;
         return new Page(Status.OK,revision,pinned.sequence(),rows,next);
+    }
+
+    /** Newest owner facts in one pinned read. Null means incomplete/unavailable, never partial history. */
+    List<Fact> newest(ReadScope scope,CoreFactLedger.Head expected,long expectedSequence,Instant asOf) {
+        if(scope==null || expected==null || asOf==null || scope.epoch()!=expected.epoch())return null;
+        var d=ledger.getWritableDatabase();
+        d.beginTransactionNonExclusive();
+        try {
+            try(var u=d.rawQuery("SELECT epoch,revision FROM core_profile WHERE profile_id=?",new String[]{scope.profile()})){
+                if(!u.moveToFirst() || u.getLong(0)!=expected.epoch() || u.getLong(1)!=expected.revision())return null;
+            }
+            var pinned=pin(d,scope,expected.revision());
+            if(pinned.sequence()!=expectedSequence)return null;
+            var found=new ArrayList<Fact>(10);
+            String sql="SELECT fact_id,revision,occurred_at_utc,confirmed_at_utc,kind,meal_fact_id,payload,occurred_order_utc FROM core_fact WHERE profile_id=? AND occurred_order_utc<=? ORDER BY occurred_order_utc DESC,fact_id DESC LIMIT 101";
+            try(var c=d.rawQuery(sql,new String[]{scope.profile(),order(asOf)})){
+                int scanned=0;
+                while(c.moveToNext()){
+                    if(++scanned>100)return null;
+                    var row=effective(pinned,parse(c,expected.revision()));
+                    if(row!=null)found.add(row);
+                    if(found.size()==10)break;
+                }
+            }
+            return List.copyOf(found);
+        }catch(RuntimeException unavailable){return null;}
+        finally{d.endTransaction();}
     }
 
     private static final int MAX_NUTRITION_MEALS=500;

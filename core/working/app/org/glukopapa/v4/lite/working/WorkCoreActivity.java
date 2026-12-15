@@ -14,12 +14,14 @@ import java.util.HexFormat;
 public final class WorkCoreActivity extends Activity {
     private WorkingOwnerState owner;
     private TextView status,trialSchema,trialLegacyNotice,xdripSource;
+    private CoreHomeNutrition homeNutrition;
+    private HomeCgmStatus homeCgm;
     private Button profile, access, open, mealAccess, injectionAccess, reviewButton, backup;
     private final java.util.concurrent.ExecutorService factExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.app.AlertDialog reviewDialog;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+
         if(!WorkLedgerMode.canStart(this)){
             var blocked=new TextView(this);
             blocked.setText("Техническая сборка требует Android 16 и чистый профиль. Существующий журнал не изменён.");
@@ -50,14 +52,10 @@ public final class WorkCoreActivity extends Activity {
             if(!owner.toggle()) { status.setText("Не удалось сохранить доступ."); return; }
             refresh();
         });
+        access.setVisibility(android.view.View.GONE);
         open=button(panel,"Открыть журнал",()->{
-            if (!owner.enabled() || !trusted()) { refresh(); return; }
-            try {
-                startActivity(new Intent().setClassName(WorkingOwnerState.M01,
-                    "org.glukopapa.v4.lite.m01.WorkJournalActivity"));
-            } catch (android.content.ActivityNotFoundException | SecurityException e) {
-                status.setText("Не удалось открыть журнал.");
-            }
+            if(owner.ready())startActivity(new Intent(this,WorkJournalDetailsActivity.class)
+                .setAction(WorkJournalDetailsActivity.READ_ONLY));
         });
         mealAccess=button(panel,"Разрешить предложения еды",()->toggleRecord(ConfirmedFactWriter.Role.M02));
         injectionAccess=button(panel,"Разрешить предложения инъекций",()->toggleRecord(ConfirmedFactWriter.Role.M03));
@@ -81,12 +79,12 @@ public final class WorkCoreActivity extends Activity {
         if(WorkLedgerMode.V2){
             trialLegacyNotice=new TextView(this);panel.addView(trialLegacyNotice);
         }
-        button(panel,"Состояние источника xDrip",()->startActivity(new Intent(this,WorkSourceStatusActivity.class)));
+
         if(WorkLedgerMode.functional()){
             xdripSource=new TextView(this);
             panel.addView(xdripSource);
         }
-        button(panel,"Модули V4 Lite",()->startActivity(new Intent(this,WorkModuleStatusActivity.class)));
+
         if(WorkLedgerMode.functional()){
             if(WorkLedgerMode.FILES)button(panel,WorkBuildFeatures.PERSONAL_RECOVERY?"Восстановить из копии":"Проверка восстановления V2",()->{
                 if(owner.ready() && hasWindowFocus())WorkLedgerMode.openFiles(this);
@@ -100,18 +98,74 @@ public final class WorkCoreActivity extends Activity {
             });
             backup.setFilterTouchesWhenObscured(true);
         }
+        var homeTitle=new TextView(this);homeTitle.setText("Главная");homeTitle.setTextSize(25);
+        panel.addView(homeTitle,0);
+        var actionsTitle=new TextView(this);actionsTitle.setText("Состояние и действия");actionsTitle.setTextSize(18);
+        panel.addView(actionsTitle,1);
+        int firstAction=panel.indexOfChild(status)+1;
+        var sourcePortal=button(panel,"Состояние источника xDrip",
+            ()->startActivity(new Intent(this,WorkSourceStatusActivity.class)));
+        panel.removeView(sourcePortal);panel.addView(sourcePortal,firstAction);
+        panel.removeView(open);panel.addView(open,firstAction+1);
+        var planPortal=button(panel,"План еды",()->{
+            if(owner.ready())startActivity(new Intent(this,CoreMealPlanActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        });
+        panel.removeView(planPortal);panel.addView(planPortal,firstAction+2);
+        var ownFoods=button(panel,"Мои продукты",()->{
+            if(owner.ready())startActivity(new Intent(this,CoreOwnedCatalogActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        });
+        panel.removeView(ownFoods);panel.addView(ownFoods,firstAction+3);
+        var mealFlow=button(panel,"Инсулин и приём пищи",()->{
+            if(owner.ready())startActivity(new Intent(this,CoreMealWorkflowActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        });
+        panel.removeView(mealFlow);panel.addView(mealFlow,firstAction+4);
+        var plate=button(panel,"Моя тарелка",()->{
+            if(owner.ready())startActivity(new Intent(this,CorePlateActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        });
+        panel.removeView(plate);panel.addView(plate,firstAction+2);
+        var low=button(panel,"Низкий сахар",()->{
+            if(owner.ready())startActivity(new Intent(this,CoreLowReferenceActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        });
+        panel.removeView(low);panel.addView(low,firstAction+3);
+        var high=button(panel,"Высокий сахар",()->{
+            if(owner.ready())startActivity(new Intent(this,CoreHighContextActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        });
+        panel.removeView(high);panel.addView(high,firstAction+4);
+        homeNutrition=new CoreHomeNutrition(this,owner);
+        panel.addView(homeNutrition,firstAction);
+        homeCgm=new HomeCgmStatus(this);panel.addView(homeCgm,firstAction+1);
+        button(panel,"Модули",()->{
+            if(owner.ready())startActivity(new Intent(this,PlanSummaryModuleActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        });
+        button(panel,"Импорт черновика плана",()->{
+            if(owner.ready())startActivity(new Intent(this,CorePlanImportActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        });
+        button(panel,"Импорт каталога",()->{
+            if(owner.ready())startActivity(new Intent(this,CoreCatalogImportActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        });
         var scroll=new android.widget.ScrollView(this);
         scroll.addView(panel);
         setContentView(scroll);
         panel.requestApplyInsets();
     }
-    @Override protected void onResume() { super.onResume(); refresh(); }
+    @Override protected void onResume() { super.onResume(); if(homeNutrition!=null)homeNutrition.start(); refresh(); }
     private Button button(LinearLayout parent,String text,Runnable action) {
         var b=new Button(this);b.setText(text);b.setOnClickListener(v->action.run());parent.addView(b);return b;
     }
     private void refresh() {
         if(owner==null)return;
         boolean ready=owner.ready(), enabled=owner.enabled();
+        if(homeNutrition!=null)homeNutrition.refresh();
+        if(homeCgm!=null)homeCgm.ownerChanged(ready);
         if(xdripSource!=null){
             xdripSource.setVisibility(ready?android.view.View.VISIBLE:android.view.View.GONE);
             if(ready)xdripSource.setText(WorkSourceStatusActivity.configuredAutoSource(this));
@@ -135,7 +189,7 @@ public final class WorkCoreActivity extends Activity {
             trialLegacyNotice.setVisibility(freezeLegacy?android.view.View.VISIBLE:android.view.View.GONE);
         }
         access.setText(enabled?"Отключить журнал":"Разрешить журнал");
-        open.setEnabled(enabled && trusted());
+        open.setEnabled(ready);
         boolean mealPinned=!WorkPairPins.M02.isEmpty(), injectionPinned=!WorkPairPins.M03.isEmpty();
         mealAccess.setVisibility(mealPinned?android.view.View.VISIBLE:android.view.View.GONE);
         injectionAccess.setVisibility(injectionPinned?android.view.View.VISIBLE:android.view.View.GONE);
@@ -173,11 +227,20 @@ public final class WorkCoreActivity extends Activity {
                     : "Факт не сохранён.");
         });
     }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==HomeCgmStatus.REQUEST && homeCgm!=null)homeCgm.accept(result,data);
+    }
     @Override protected void onStop() {
+        if(homeCgm!=null)homeCgm.clear();
+        if(homeNutrition!=null)homeNutrition.stop();
         if(reviewDialog!=null) { reviewDialog.dismiss();reviewDialog=null; }
         super.onStop();
     }
-    @Override protected void onDestroy() { factExecutor.shutdownNow();super.onDestroy(); }
+    @Override protected void onDestroy() {
+        if(homeNutrition!=null)homeNutrition.close();
+        factExecutor.shutdownNow();super.onDestroy();
+    }
     private boolean trusted() { return !WorkCorePeripheralMode.installBlocked(this) && trusted(WorkingOwnerState.M01,WorkPairPins.M01); }
     private boolean trusted(String packageName,String pin) {
         try {

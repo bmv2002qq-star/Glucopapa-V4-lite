@@ -177,6 +177,17 @@ final class WorkOwnerParameterNotes {
         showProtected(new AlertDialog.Builder(activity).setTitle("Болезнь и активность").setView(panel)
             .setNegativeButton("Отмена",null).setPositiveButton("Готово",(dialog,which)->apply.accept(selected[0])));
     }
+    record HighContext(long revision,String ownerTarget,String illness,String activityLevel) {}
+    static HighContext readHighContext(Activity activity)throws IOException {
+        var notes=new WorkOwnerParameterNotes(activity);
+        synchronized(LOCK){
+            long epoch=activeEpoch(activity);
+            var snapshot=notes.load(epoch);
+            if(activeEpoch(activity)!=epoch)throw new IOException("Profile changed");
+            var value=snapshot.values();
+            return new HighContext(snapshot.revision(),value.target(),value.context().illness().label,value.context().activity().label);
+        }
+    }
     static void open(Activity activity){
         if(!activity.hasWindowFocus())return;
         var notes=new WorkOwnerParameterNotes(activity);

@@ -30,5 +30,15 @@
         <activity android:name="org.glukopapa.v4.lite.working.WorkModuleInspectionActivity" android:exported="false"/>
         <receiver android:name="org.glukopapa.v4.lite.working.WorkModuleInstallResult" android:exported="false"/>
         <activity android:name="org.glukopapa.v4.lite.working.WorkJournalDetailsActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CoreMealPlanActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CoreCatalogImportActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CoreOwnedCatalogActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.PlanSummaryModuleActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CorePlanImportActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CoreMealWorkflowActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CorePlateActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CorePantryActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CoreLowReferenceActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CoreHighContextActivity" android:exported="false"/>
     </application>
 </manifest>

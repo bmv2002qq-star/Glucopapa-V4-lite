@@ -18,6 +18,7 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** Local owner only: read-only details and a private handoff to the functional V2 editor. */
 public final class WorkJournalDetailsActivity extends Activity {
+    static final String READ_ONLY="org.glukopapa.v4.lite.core.EMBEDDED_JOURNAL";
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private LinearLayout records;
     private TextView status;
@@ -25,12 +26,24 @@ public final class WorkJournalDetailsActivity extends Activity {
     private WorkingOwnerState owner;
     private long generation;
     private LocalDate selected;
+    private int periodDays=1;
+    private boolean customPeriod;
+    private int calendarPeriod;
+    private WorkingJournalReader.JournalKind journalKind=WorkingJournalReader.JournalKind.ALL;
     private ZoneId zone;
     private WorkingJournalReader.Continuation cursor;
     private CoreFactLedger.Head visibleHead;
     private long visibleSequence;
     private boolean reading,foreground;
     private WorkingJournalLinkGrant.Exact linked;
+    private static final String RECENT="org.glukopapa.v4.lite.core.RECENT_FACT";
+    private boolean recentOnly;
+    static void openRecent(Activity source,String factId,CoreFactLedger.Head head,long sequence){
+        if(factId==null || factId.isBlank() || head==null || sequence<0)return;
+        source.startActivity(new android.content.Intent(source,WorkJournalDetailsActivity.class)
+            .setAction(RECENT).putExtra("factId",factId).putExtra("epoch",head.epoch())
+            .putExtra("revision",head.revision()).putExtra("sequence",sequence));
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -38,18 +51,39 @@ public final class WorkJournalDetailsActivity extends Activity {
         if(!owner.ready()){finish();return;}
         zone=ZoneId.systemDefault();selected=LocalDate.now(zone);
         if(state!=null){
+            if(READ_ONLY.equals(getIntent().getAction())){
+                int calendar=state.getInt("journal-calendar-period",0);
+                calendarPeriod=calendar==7||calendar==31?calendar:0;
+                int days=state.getInt("journal-period-days",1);
+                customPeriod=state.getBoolean("journal-custom-period",false) && days>=1 && days<=90;
+                if(customPeriod || days==7 || days==30)periodDays=days;
+                try {
+                    journalKind=WorkingJournalReader.JournalKind.valueOf(state.getString("journal-fact-kind","ALL"));
+                } catch(IllegalArgumentException invalid) {
+                    journalKind=WorkingJournalReader.JournalKind.ALL;
+                }
+            }
             try{
                 var saved=LocalDate.parse(state.getString("selected-journal-day",selected.toString()));
                 if(!saved.isAfter(selected))selected=saved;
             }catch(java.time.DateTimeException ignored){}
         }
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(!READ_ONLY.equals(getIntent().getAction()))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var sc=new ScrollView(this);var root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);sc.addView(root);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
         root.setOnApplyWindowInsetsListener((v,i)->{
             var bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             root.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return i;
         });
+        if(RECENT.equals(getIntent().getAction())){
+            recentOnly=true;
+            if(state!=null || !WorkLedgerMode.canStart(this)){finish();return;}
+            var heading=line(root,"Последнее действие");heading.setTextSize(24);
+            status=line(root,"Читаю выбранную запись…");
+            button(root,"На главную",this::finish);
+            setContentView(sc);root.requestApplyInsets();
+            return;
+        }
         if(WorkingJournalLinkGrant.ACTION.equals(getIntent().getAction())){
             linked=WorkingJournalLinkGrant.parse(getIntent());
             if(state!=null || !WorkingJournalLinkGrant.stillAllowed(this,owner,linked)){finish();return;}
@@ -59,7 +93,25 @@ public final class WorkJournalDetailsActivity extends Activity {
             setContentView(sc);root.requestApplyInsets();
             return;
         }
-        var title=line(root,"Подробности журнала");title.setTextSize(24);
+        var title=line(root,READ_ONLY.equals(getIntent().getAction())?"Журнал":"Подробности журнала");title.setTextSize(24);
+        if(READ_ONLY.equals(getIntent().getAction())){
+            button(root,"Все события",()->selectKind(WorkingJournalReader.JournalKind.ALL));
+            button(root,"Только еда",()->selectKind(WorkingJournalReader.JournalKind.MEAL));
+            button(root,"Только инъекции",()->selectKind(WorkingJournalReader.JournalKind.INJECTION));
+        }
+        if(READ_ONLY.equals(getIntent().getAction())){
+            var periods=new LinearLayout(this);root.addView(periods);
+            for(int days:new int[]{1,7,30}){
+                var period=button(periods,days==1?"1 день":days+" дней",()->selectPeriod(days));
+                period.setLayoutParams(new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
+            }
+            var modes=new LinearLayout(this);root.addView(modes);
+            for(var mode:new int[]{7,31}){
+                var choice=button(modes,mode==7?"Календарная неделя":"Календарный месяц",()->selectCalendarPeriod(mode));
+                choice.setLayoutParams(new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
+            }
+            button(root,"Свой период",this::chooseCustomPeriod);
+        }
         status=line(root,"");
         var nav=new LinearLayout(this);root.addView(nav);
         older=button(nav,"Предыдущий день",()->stepDay(-1));
@@ -69,8 +121,18 @@ public final class WorkJournalDetailsActivity extends Activity {
         calendar=button(dates,"Выбрать дату",this::chooseDay);
         today=button(dates,"Сегодня",()->selectDay(LocalDate.now(ZoneId.systemDefault())));
         for(var b:new Button[]{calendar,today})b.setLayoutParams(new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f));
+        if(READ_ONLY.equals(getIntent().getAction())){
+            line(root,"Журнал не загружает показания CGM.");
+            button(root,"Открыть состояние CGM",()->{
+                if(foreground && owner.ready() && WorkLedgerMode.canStart(this))
+                    startActivity(new android.content.Intent(this,WorkSourceStatusActivity.class));
+            });
+        }
         refresh=button(root,"Обновить день",this::reset);
-        nutrition=button(root,"Итоги питания",this::chooseNutrition);
+        boolean embedded=READ_ONLY.equals(getIntent().getAction());
+        nutrition=button(root,embedded?"Итоги еды за выбранный период":"Итоги питания",()->{
+            if(embedded)calculateNutrition(periodDays);else chooseNutrition();
+        });
         records=new LinearLayout(this);records.setOrientation(LinearLayout.VERTICAL);root.addView(records);
         more=button(root,"Следующая страница",()->fetch(false));
         setContentView(sc);root.requestApplyInsets();
@@ -78,8 +140,43 @@ public final class WorkJournalDetailsActivity extends Activity {
 
     @Override protected void onResume(){
         super.onResume();foreground=true;
-        if(linked!=null)openJournalLink();
+        if(recentOnly)openRecentFact();
+        else if(linked!=null)openJournalLink();
         else if(records!=null)reset();
+    }
+    private void openRecentFact(){
+        var args=getIntent();
+        String id=args.getStringExtra("factId");
+        var head=new CoreFactLedger.Head(args.getLongExtra("epoch",-1),args.getLongExtra("revision",-1));
+        long sequence=args.getLongExtra("sequence",-1),token=++generation;
+        if(id==null || id.isBlank() || head.epoch()<0 || head.revision()<1 || sequence<0
+                || !owner.ready() || !WorkLedgerMode.canStart(this)){finish();return;}
+        var expectedZone=zone;
+        io.execute(()->{
+            WorkingJournalReader.Fact found=null;
+            java.util.Map<String,java.math.BigDecimal> original=null;
+            try(var ledger=new CoreFactLedger(this)){
+                var scope=new WorkingJournalReader.ReadScope(WorkingOwnerState.PROFILE,head.epoch());
+                var reader=journalReader(ledger);
+                var fact=reader.exactFact(scope,head,sequence,id);
+                if(fact!=null){
+                    var before=fact.amended() && fact.payload() instanceof WorkingFactPayload.MealFact
+                        ?reader.originalMealPortions(scope,head,sequence,fact)
+                        :java.util.Map.<String,java.math.BigDecimal>of();
+                    if(before!=null && reader.snapshotSequence(scope,head)==sequence){found=fact;original=before;}
+                }
+            }catch(RuntimeException unavailable){}
+            var fact=found;var before=original;
+            runOnUiThread(()->{
+                if(token!=generation || !foreground || isFinishing() || isDestroyed())return;
+                if(!owner.ready() || !WorkLedgerMode.canStart(this)){finish();return;}
+                if(fact==null || !expectedZone.equals(ZoneId.systemDefault()) || !linkedSnapshotCurrent(head,sequence)){
+                    status.setText("Запись недоступна. Вернитесь на главную.");return;
+                }
+                status.setText("Открыта только выбранная запись.");
+                detailDialog(fact,before,head,sequence,false);
+            });
+        });
     }
     private void openJournalLink(){
         var request=linked;
@@ -128,6 +225,10 @@ public final class WorkJournalDetailsActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out){
         if(selected!=null)out.putString("selected-journal-day",selected.toString());
+        out.putInt("journal-period-days",periodDays);
+        out.putBoolean("journal-custom-period",customPeriod);
+        out.putInt("journal-calendar-period",calendarPeriod);
+        if(READ_ONLY.equals(getIntent().getAction()))out.putString("journal-fact-kind",journalKind.name());
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
@@ -141,7 +242,17 @@ public final class WorkJournalDetailsActivity extends Activity {
     private void stepDay(int offset) {
         if(!foreground || reading || !owner.ready())return;
         boolean changed=refreshZone();
-        var day=selected.plusDays(offset);
+        boolean embedded=READ_ONLY.equals(getIntent().getAction());
+        var latest=LocalDate.now(zone);
+        if(embedded && calendarPeriod!=0){
+            var anchor=calendarPeriod==7?selected.plusWeeks(offset):selected.plusMonths(offset);
+            var firstPeriodDay=periodStart(anchor,periodDays);
+            if(!firstPeriodDay.isAfter(latest)){selected=anchor.isAfter(latest)?latest:anchor;reset();}
+            else if(changed)reset();
+            return;
+        }
+        var day=selected.plusDays(embedded?(long)offset*periodDays:offset);
+        if(embedded && offset>0 && selected.isBefore(latest) && day.isAfter(latest))day=latest;
         if(!day.isAfter(LocalDate.now(zone))){selected=day;reset();}
         else if(changed)reset();
     }
@@ -161,32 +272,94 @@ public final class WorkJournalDetailsActivity extends Activity {
         dialog.setButton(DatePickerDialog.BUTTON_NEGATIVE,"Отмена",(d,w)->d.cancel());
         dialog.getDatePicker().setMaxDate(now.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()-1);
         active=dialog;
-        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(!READ_ONLY.equals(getIntent().getAction()) && dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
     }
     private void reset(){
         refreshZone();++generation;cursor=null;visibleHead=null;reading=false;fetch(true);
     }
     private void controls(){
-        older.setEnabled(!reading);newer.setEnabled(!reading&&selected.isBefore(LocalDate.now(zone)));
+        if(READ_ONLY.equals(getIntent().getAction())){
+            older.setText(calendarPeriod==7?"Предыдущая неделя":calendarPeriod==31?"Предыдущий месяц":customPeriod?"Предыдущий период":periodDays==1?"Предыдущий день":"Назад на "+periodDays+" дней");
+            newer.setText(calendarPeriod==7?"Следующая неделя":calendarPeriod==31?"Следующий месяц":customPeriod?"Следующий период":periodDays==1?"Следующий день":"Вперёд на "+periodDays+" дней");
+            refresh.setText(calendarPeriod==0&&periodDays==1&&!customPeriod?"Обновить день":"Обновить период");
+        }
+        older.setEnabled(!reading);newer.setEnabled(!reading&&periodEnd(selected).isBefore(LocalDate.now(zone)));
         refresh.setEnabled(!reading);more.setEnabled(!reading&&cursor!=null);
         nutrition.setEnabled(!reading&&visibleHead!=null);
         calendar.setEnabled(!reading);today.setEnabled(!reading&&!selected.equals(LocalDate.now(zone)));
+    }
+
+    private void chooseCustomPeriod(){
+        if(!foreground || reading || !owner.ready() || active!=null&&active.isShowing())return;
+        if(refreshZone()){reset();return;}
+        var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        int inset=Math.round(20*getResources().getDisplayMetrics().density);
+        body.setPadding(inset,0,inset,0);
+        line(body,"Обе даты включительно. Формат: ГГГГ-ММ-ДД.");
+        var from=new android.widget.EditText(this);var to=new android.widget.EditText(this);
+        from.setContentDescription("Дата начала периода");to.setContentDescription("Дата конца периода");
+        from.setSingleLine(true);to.setSingleLine(true);
+        from.setText(periodStart(selected,periodDays).toString());to.setText(periodEnd(selected).toString());
+        line(body,"Начало");body.addView(from);line(body,"Конец");body.addView(to);
+        var validation=line(body,"");
+        validation.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        var alert=new android.app.AlertDialog.Builder(this).setTitle("Свой период журнала")
+            .setView(body).setNegativeButton("Отмена",null).setPositiveButton("Применить",null).create();
+        active=alert;alert.show();
+        alert.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            LocalDate first,last;
+            try{
+                first=LocalDate.parse(from.getText().toString().trim());
+                last=LocalDate.parse(to.getText().toString().trim());
+            }catch(java.time.DateTimeException invalid){
+                validation.setText("Проверьте обе даты: ГГГГ-ММ-ДД.");return;
+            }
+            long days=java.time.temporal.ChronoUnit.DAYS.between(first,last)+1L;
+            if(days<1||days>90||last.isAfter(LocalDate.now(ZoneId.systemDefault()))||first.getYear()<1900){
+                validation.setText("Укажите период от 1 до 90 дней, не позже сегодня.");return;
+            }
+            if(!foreground||!owner.ready()||isFinishing()||isDestroyed())return;
+            alert.dismiss();active=null;selected=last;periodDays=(int)days;calendarPeriod=0;customPeriod=true;reset();
+        });
+    }
+    private LocalDate periodStart(LocalDate anchor,int days){
+        if(calendarPeriod==7)return anchor.minusDays(anchor.getDayOfWeek().getValue()-1L);
+        if(calendarPeriod==31)return anchor.withDayOfMonth(1);
+        return anchor.minusDays(days-1L);
+    }
+    private LocalDate periodEnd(LocalDate anchor){
+        if(calendarPeriod==0)return anchor;
+        var full=calendarPeriod==7?periodStart(anchor,7).plusDays(6):anchor.withDayOfMonth(anchor.lengthOfMonth());
+        var today=LocalDate.now(zone);
+        return full.isAfter(today)?today:full;
+    }
+    private void selectCalendarPeriod(int mode){
+        if(calendarPeriod!=mode){calendarPeriod=mode;customPeriod=false;reset();}
+    }
+    private void selectPeriod(int days){
+        if(calendarPeriod!=0 || customPeriod || periodDays!=days){calendarPeriod=0;customPeriod=false;periodDays=days;reset();}
+    }
+
+    private void selectKind(WorkingJournalReader.JournalKind next) {
+        if(journalKind==next)return;
+        journalKind=next;
+        reset();
     }
 
     private void fetch(boolean initial) {
         if(!initial && refreshZone()){reset();return;}
         if(reading || !owner.ready() || (!initial && cursor==null))return;
         reading=true;records.removeAllViews();status.setText(selected+" · Читаю журнал…");controls();
-        long token=generation;var date=selected;var continuation=cursor;var timeZone=zone;
+        long token=generation;var date=selected;var continuation=cursor;var timeZone=zone;var kind=journalKind;int days=calendarPeriod==0?periodDays:calendarPeriod;var prefix=calendarPeriod==7?"Календарная неделя":calendarPeriod==31?"Календарный месяц":customPeriod?"Свой период":"";var first=periodStart(date,periodDays);var endDay=periodEnd(date);
         io.execute(()->{
             WorkingJournalReader.Page page=null;CoreFactLedger.Head head=null;
             try(var ledger=new CoreFactLedger(this)){
                 var profile=WorkingOwnerState.PROFILE;head=ledger.head(profile);
                 if(head!=null)page=journalReader(ledger).page(
                     new WorkingJournalReader.ReadScope(profile,head.epoch()),
-                    new WorkingJournalReader.Query(date.atStartOfDay(timeZone).toInstant(),
-                        date.plusDays(1).atStartOfDay(timeZone).toInstant(),25),continuation);
+                    new WorkingJournalReader.Query(first.atStartOfDay(timeZone).toInstant(),
+                        endDay.plusDays(1).atStartOfDay(timeZone).toInstant(),25,kind),continuation);
             }catch(RuntimeException ignored){}
             var view=page;var exact=head;
             runOnUiThread(()->{
@@ -197,20 +370,44 @@ public final class WorkJournalDetailsActivity extends Activity {
                     cursor=null;visibleHead=null;status.setText(date+" · Журнал недоступен или изменился. Обновите день.");
                 } else {
                     cursor=view.next();visibleHead=exact;visibleSequence=view.correctionSequence();
-                    status.setText(date+pageStatus(view.facts().isEmpty(),continuation!=null,view.next()!=null));
+                    String kindLabel=switch(kind){
+                        case ALL -> "Все события";
+                        case MEAL -> "Только еда";
+                        case INJECTION -> "Только инъекции";
+                    };
+                    String result=pageStatus(view.facts().isEmpty(),continuation!=null,view.next()!=null);
+                    if(kind!=WorkingJournalReader.JournalKind.ALL && view.facts().isEmpty() && continuation==null && view.next()==null)
+                        result=" · За этот день нет записей этого типа.";
+                    if((!prefix.isEmpty() || days!=1) && view.facts().isEmpty() && continuation==null && view.next()==null)
+                        result=kind==WorkingJournalReader.JournalKind.ALL?" · За этот период нет записей.":" · За этот период нет записей этого типа.";
+                    String range=!prefix.isEmpty()?prefix+" · "+first+" – "+endDay:days==1?date.toString():days+" дней · "+first+" – "+endDay;
+                    status.setText(range+" · "+kindLabel+result);
+                    if(!view.facts().isEmpty()){
+                        var headings=newJournalRow();
+                        journalCell(headings,"Время",0.22f,true);
+                        journalCell(headings,"CGM и тренд",0.25f,true);
+                        journalCell(headings,"Подробности события",0.53f,true);
+                    }
                     for(var f:view.facts()){
                         var type=f.payload() instanceof WorkingFactPayload.InjectionFact inj
                             ? (inj.injection().insulinClass()==FactCodec.InsulinClass.RAPID?"Инъекция · быстрый":"Инъекция · базальный")
                             : "Еда";
                         var local=f.occurred().atZone(timeZone);
-                        var title=type+" · "+DateTimeFormatter.ofPattern("HH:mm").format(local);
+                        var title=type+" · "+DateTimeFormatter.ofPattern(days==1?"HH:mm":"dd.MM HH:mm").format(local);
                         var caption=DateTimeFormatter.ofPattern("HH:mm:ss").format(local)+rowCaption(f.payload());
-                        var select=button(records,title,()->openDetail(f,token,exact,view.correctionSequence()));
+                        var row=newJournalRow();
+                        var time=DateTimeFormatter.ofPattern(days==1?"HH:mm:ss":"dd.MM HH:mm:ss").format(local);
+                        journalCell(row,time,0.22f,false);
+                        var noReading=journalCell(row,"—",0.25f,false);
+                        noReading.setContentDescription("Нет подтверждённых данных CGM для записи");
+                        var select=button(row,type+rowCaption(f.payload()),()->openDetail(f,token,exact,view.correctionSequence()));
+                        select.setLayoutParams(new LinearLayout.LayoutParams(0,-2,0.53f));
+                        select.setMinWidth(0);
+                        select.setAllCaps(false);
+                        select.setTextSize(14);
+                        select.setPadding(4,8,4,8);
+                        select.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
                         select.setContentDescription(title+". "+caption);
-                        var subtitle=line(records,caption);
-                        subtitle.setSingleLine(true);
-                        subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                        subtitle.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                     }
                 }
                 controls();
@@ -218,6 +415,27 @@ public final class WorkJournalDetailsActivity extends Activity {
         });
     }
 
+    private LinearLayout newJournalRow(){
+        var row=new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.TOP);
+        records.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        return row;
+    }
+    private TextView journalCell(LinearLayout row,String value,float weight,boolean heading){
+        var view=new TextView(this);
+        view.setText(value);
+        view.setTextSize(14);
+        view.setLayoutParams(new LinearLayout.LayoutParams(0,-2,weight));
+        int inset=Math.round(4*getResources().getDisplayMetrics().density);
+        view.setPadding(inset,inset*2,inset,inset*2);
+        if(heading){
+            view.setTypeface(null,android.graphics.Typeface.BOLD);
+            view.setAccessibilityHeading(true);
+        }
+        row.addView(view);
+        return view;
+    }
     private static String pageStatus(boolean empty,boolean continuation,boolean hasNext) {
         if(!empty)return " · Подтверждённые записи";
         if(hasNext)return " · На этой странице записей нет. Есть следующая страница.";
@@ -226,7 +444,7 @@ public final class WorkJournalDetailsActivity extends Activity {
     }
 
     // Local owner context only; never include a quantity, record code, or a new data read.
-    private static String rowCaption(WorkingFactPayload.Payload payload) {
+    static String rowCaption(WorkingFactPayload.Payload payload) {
         if(payload instanceof WorkingFactPayload.MealFact meal) {
             var items=meal.meal().items();
             var name=captionItem(items.get(0).productId());
@@ -269,7 +487,7 @@ public final class WorkJournalDetailsActivity extends Activity {
             .setItems(new String[]{"За выбранный день","За 7 дней","За 30 дней"},(d,k)->{
                 active=null;calculateNutrition(new int[]{1,7,30}[k]);
             }).setNegativeButton("Отмена",null).create();
-        active=dialog;if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        active=dialog;if(!READ_ONLY.equals(getIntent().getAction()) && dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
     }
 
@@ -277,7 +495,7 @@ public final class WorkJournalDetailsActivity extends Activity {
         if(!foreground || reading || visibleHead==null || !owner.ready())return;
         if(refreshZone()){reset();return;}
         long token=generation;
-        var head=visibleHead;long sequence=visibleSequence;var endDay=selected;var first=endDay.minusDays(days-1);var timeZone=zone;
+        var head=visibleHead;long sequence=visibleSequence;var endDay=periodEnd(selected);var first=periodStart(selected,days);var timeZone=zone;
         reading=true;controls();
         io.execute(()->{
             WorkingJournalReader.Nutrition result=null;
@@ -295,6 +513,8 @@ public final class WorkJournalDetailsActivity extends Activity {
                 reading=false;controls();
                 var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
                 line(body,"Записи с "+first+" по "+endDay);
+                if(READ_ONLY.equals(getIntent().getAction()))
+                    line(body,"Учитывается вся записанная еда. Фильтр списка не влияет на итоги.");
                 if(totals==null)line(body,"Итоги недоступны. Обновите журнал и повторите.");
                 else if(totals.tooMany())line(body,"Записей слишком много. Выберите более короткий период.");
                 else if(totals.meals()==0)line(body,"Нет записанной еды за этот период.");
@@ -307,9 +527,9 @@ public final class WorkJournalDetailsActivity extends Activity {
                     line(body,"Только сохранённые записи. Это не подтверждение полноты питания.");
                 }
                 var scroll=new ScrollView(this);scroll.addView(body);
-                var dialog=new android.app.AlertDialog.Builder(this).setTitle("Итоги записанного питания")
+                var dialog=new android.app.AlertDialog.Builder(this).setTitle(READ_ONLY.equals(getIntent().getAction())?"Итоги записанной еды":"Итоги записанного питания")
                     .setView(scroll).setPositiveButton("Закрыть",null).create();
-                active=dialog;if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                active=dialog;if(!READ_ONLY.equals(getIntent().getAction()) && dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
                 dialog.show();
             });
         });
@@ -366,7 +586,7 @@ public final class WorkJournalDetailsActivity extends Activity {
     @Override protected void onPause(){
         foreground=false;
         if(active!=null){active.dismiss();active=null;}
-        if(linked!=null && !isFinishing())finish();
+        if((recentOnly || linked!=null) && !isFinishing())finish();
         super.onPause();
     }
     private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original,
@@ -374,15 +594,23 @@ public final class WorkJournalDetailsActivity extends Activity {
         detailDialog(fact,original,head,sequence,canCorrect,null);
     }
     private void detailDialog(WorkingJournalReader.Fact fact,java.util.Map<String,java.math.BigDecimal> original,
-                              CoreFactLedger.Head head,long sequence,boolean canCorrect,Runnable returnToInjection) {
+                              CoreFactLedger.Head head,long sequence,boolean correctionAllowed,Runnable returnToInjection) {
+        boolean canCorrect=correctionAllowed && !READ_ONLY.equals(getIntent().getAction());
+        boolean routeMeal=correctionAllowed && READ_ONLY.equals(getIntent().getAction())
+            && !recentOnly && linked==null && returnToInjection==null
+            && fact.payload() instanceof WorkingFactPayload.MealFact meal
+            && WorkingCorrectionPreview.editableManualMeal(meal.meal());
         if(active!=null && active.isShowing())return;
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        if(!canCorrect && !routeMeal && !fact.amended() && !recentOnly && linked==null && returnToInjection==null
+            && READ_ONLY.equals(getIntent().getAction()))
+            line(body,"Эту запись здесь нельзя исправить. Исходная запись сохранена.");
         if(fact.amended())line(body,"Запись исправлена. Показаны значения с учётом поправки.");
         line(body,(fact.amended()?"Исходная запись подтверждена: ":"Подтверждено: ")+
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").format(fact.confirmed().atZone(zone)));
         if(fact.payload() instanceof WorkingFactPayload.MealFact f) {
             line(body,"Код записи еды: "+fact.id()).setTextIsSelectable(true);
-            if(returnToInjection==null && (linked==null || linked.id().equals(fact.id()))){
+            if(!recentOnly && returnToInjection==null && (linked==null || linked.id().equals(fact.id()))){
                 var related=new LinearLayout(this);related.setOrientation(LinearLayout.VERTICAL);
                 button(body,"Связанные инъекции за день записи",
                     ()->showLinkedInjections(fact,head,sequence,related)).setFilterTouchesWhenObscured(true);
@@ -418,7 +646,8 @@ public final class WorkJournalDetailsActivity extends Activity {
             line(body,i.mealFactId()==null?"Связь с едой не указана.":"Связь с записью еды сохранена.");
             if(i.mealFactId()!=null){
                 line(body,"Код связанной еды: "+i.mealFactId()).setTextIsSelectable(true);
-                if(linked==null)button(body,"Открыть связанную запись еды",()->openLinkedMeal(fact));
+                if(recentOnly){ /* One selected fact only. */ }
+                else if(linked==null)button(body,"Открыть связанную запись еды",()->openLinkedMeal(fact));
                 else{
                     var unavailable=line(body,"");
                     var open=button(body,"Открыть связанную запись еды",
@@ -430,18 +659,34 @@ public final class WorkJournalDetailsActivity extends Activity {
         var scroll=new ScrollView(this);scroll.addView(body);
         var d=new android.app.AlertDialog.Builder(this).setTitle("Подтверждённая запись").setView(scroll)
             .setPositiveButton(returnToInjection==null?"Закрыть":"Назад к инъекции",null).create();
-        active=d;if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        if(linked!=null)d.setOnDismissListener(ignored->{
+        active=d;if(!READ_ONLY.equals(getIntent().getAction()) && d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(recentOnly || linked!=null)d.setOnDismissListener(ignored->{
             if(active==d)active=null;
             if(returnToInjection!=null && foreground && !isFinishing() && !isDestroyed())returnToInjection.run();
             else finish();
         });
-        if(canCorrect)d.setButton(android.app.AlertDialog.BUTTON_NEUTRAL,
-            linked==null?"Исправить запись":"Начать поправку в CORE",(dialog,which)->{});
+        var mealActions=routeMeal?button(body,"⋯",()->{}):null;
+        if(mealActions!=null){
+            mealActions.setContentDescription("Действия записи еды");
+            mealActions.setFilterTouchesWhenObscured(true);
+        }
+        if(canCorrect || routeMeal)d.setButton(android.app.AlertDialog.BUTTON_NEUTRAL,
+            routeMeal?"Открыть исправление порции":linked==null?"Исправить запись":"Начать поправку в CORE",(dialog,which)->{});
         d.show();
-        if(canCorrect){
+        if(canCorrect || routeMeal){
             var edit=d.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
             edit.setFilterTouchesWhenObscured(true);
+            if(mealActions!=null){
+                edit.setVisibility(android.view.View.GONE);
+                mealActions.setOnClickListener(v->{
+                    if(active!=d || !d.isShowing() || d.getWindow()==null
+                        || !d.getWindow().getDecorView().hasWindowFocus()
+                        || !foreground || reading || isFinishing() || isDestroyed() || !owner.ready())return;
+                    var expanded=edit.getVisibility()==android.view.View.VISIBLE;
+                    edit.setVisibility(expanded?android.view.View.GONE:android.view.View.VISIBLE);
+                    mealActions.setContentDescription(expanded?"Действия записи еды":"Свернуть действия записи еды");
+                });
+            }
             edit.setOnClickListener(v->{
                 if(active!=d || !d.isShowing() || d.getWindow()==null || !d.getWindow().getDecorView().hasWindowFocus()
                     || !foreground || reading || isFinishing() || isDestroyed() || !owner.ready())return;
@@ -598,7 +843,7 @@ public final class WorkJournalDetailsActivity extends Activity {
                     cursor=null;visibleHead=null;records.removeAllViews();controls();
                     status.setText("Связанная запись недоступна или журнал изменился. Обновите день.");return;
                 }
-                controls();detailDialog(target,verifiedOriginal,expected,sequence,correction);
+                controls();detailDialog(target,verifiedOriginal,expected,sequence,correction && !READ_ONLY.equals(getIntent().getAction()));
             });
         });
     }

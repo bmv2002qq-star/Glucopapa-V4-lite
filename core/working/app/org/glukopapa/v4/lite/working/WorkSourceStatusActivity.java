@@ -46,6 +46,10 @@ public final class WorkSourceStatusActivity extends Activity {
     private static final long RECENT_STATUS_MS=20_000;
     private static final Duration SOURCE_MAX_AGE=Duration.ofMinutes(10);
     private static final String EXPIRED="Проверка устарела. Проверьте источник снова.";
+    private boolean statusOnlyForHome;
+    private DisplaySourceStatus.State homeStatus;
+    private long homeStatusAt, homeStatusUntil;
+    private Button carryStatus;
     private static final String INITIAL="Проверка ещё не выполнена.";
     private static final String SOURCE_CHANGED="Пакет xDrip изменился. Проверьте источник снова.";
     private boolean visible;
@@ -233,6 +237,7 @@ public final class WorkSourceStatusActivity extends Activity {
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        statusOnlyForHome=HomeCgmStatus.ACTION.equals(getIntent().getAction());
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var outer=new ScrollView(this);
         var panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
@@ -246,7 +251,7 @@ public final class WorkSourceStatusActivity extends Activity {
         var note=new TextView(this);
         boolean functional=WorkLedgerMode.functional();
         boolean hasConfiguredSource=!WorkXdripPin.SHA.isEmpty();
-        boolean canPreview=functional && hasConfiguredSource && WorkLedgerMode.canStart(this);
+        boolean canPreview=!statusOnlyForHome && functional && hasConfiguredSource && WorkLedgerMode.canStart(this);
         note.setText(canPreview
             ? "Технический просмотр. Значение не проверено, не сохраняется и не предназначено для лечебных решений."
             : functional && !hasConfiguredSource
@@ -254,7 +259,7 @@ public final class WorkSourceStatusActivity extends Activity {
                 : "Только проверка источника. Значения не показываются, история не ведётся.");
         panel.addView(note);
         check=new Button(this);check.setText("Проверить источник");check.setOnClickListener(v->begin(false));panel.addView(check);
-        if(functional && !hasConfiguredSource && WorkLedgerMode.canStart(this)){
+        if(!statusOnlyForHome && functional && !hasConfiguredSource && WorkLedgerMode.canStart(this)){
             versionOnly=new Button(this);versionOnly.setText("Узнать код версии xDrip");
             versionOnly.setOnClickListener(v->readInstalledVersion());panel.addView(versionOnly);
         }
@@ -262,7 +267,7 @@ public final class WorkSourceStatusActivity extends Activity {
             preview=new Button(this);preview.setText("Показать одно показание xDrip");
             preview.setOnClickListener(v->begin(true));panel.addView(preview);
         }
-        if(functional && WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready()){
+        if(!statusOnlyForHome && functional && WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready()){
             legacy=new Button(this);legacy.setText("Проверить веб-службу xDrip (V1/V2)");
             legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
             legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
@@ -310,6 +315,19 @@ public final class WorkSourceStatusActivity extends Activity {
         result=new TextView(this);result.setText(INITIAL);
         result.setSaveEnabled(false);
         result.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(result);
+        if(statusOnlyForHome){
+            carryStatus=new Button(this);carryStatus.setText("Вернуться со статусом");
+            carryStatus.setVisibility(android.view.View.GONE);carryStatus.setFilterTouchesWhenObscured(true);
+            carryStatus.setOnClickListener(v->{
+                if(homeStatus==null||!visible||!hasWindowFocus()||!new WorkingOwnerState(this).ready())return;
+                if(homeStatus==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY
+                        && SystemClock.elapsedRealtime()>=homeStatusUntil){resetHomeStatus();return;}
+                setResult(RESULT_OK,new Intent().putExtra(HomeCgmStatus.STATE,homeStatus.name())
+                    .putExtra(HomeCgmStatus.TIME,homeStatusAt).putExtra(HomeCgmStatus.UNTIL,homeStatusUntil));
+                finish();
+            });
+            panel.addView(carryStatus);
+        }
         if(openWebPlot!=null){
             webPlot=new WorkWebHistoryPlot(this);
             webPlot.displayMmol(displayMmol);
@@ -399,6 +417,7 @@ public final class WorkSourceStatusActivity extends Activity {
         visible=false;stopLegacy();forgetResult();
     }
     private void forgetResult(){
+        resetHomeStatus();
         clearHistory();
         main.removeCallbacks(expireRecent);
         if(current!=null)cancel(current);
@@ -671,12 +690,26 @@ public final class WorkSourceStatusActivity extends Activity {
         }
     }
 
+    private void resetHomeStatus(){
+        homeStatus=null;
+        if(carryStatus!=null)carryStatus.setVisibility(android.view.View.GONE);
+    }
+    private void offerHomeStatus(DisplaySourceStatus.State state,long renderedAt,long ttl){
+        if(!statusOnlyForHome||carryStatus==null||!new WorkingOwnerState(this).ready())return;
+        boolean recent=state==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY;
+        if(recent && (ttl<=0 || renderedAt<0 || renderedAt>Long.MAX_VALUE-ttl))return;
+        homeStatus=state;homeStatusAt=renderedAt;homeStatusUntil=recent?renderedAt+ttl:-1;
+        carryStatus.setVisibility(android.view.View.VISIBLE);
+    }
     private void begin(boolean show){
         if(!visible || current!=null || (hidesWhenCovered() && !hasWindowFocus())
             || (show && (!WorkLedgerMode.functional() || !WorkLedgerMode.canStart(this))))return;
+        resetHomeStatus();
         main.removeCallbacks(expireRecent);
         if(WorkXdripPin.SHA.isEmpty()){
-            result.setText("Источник не настроен. Чтение не выполнялось.");return;
+            result.setText("Источник не настроен. Чтение не выполнялось.");
+            if(!show)offerHomeStatus(DisplaySourceStatus.State.NOT_CONFIGURED,SystemClock.elapsedRealtime(),0);
+            return;
         }
         clearHistory();
         var pin=new XdripDisplayContract.Pin(XdripDisplayContract.DEFAULT_PACKAGE,XdripDisplayContract.AUTHORITY,
@@ -717,19 +750,21 @@ public final class WorkSourceStatusActivity extends Activity {
                     if(!visible || current!=signal || isFinishing())return;
                     finish(signal);
                     if(hidesWhenCovered() && !hasWindowFocus()){result.setText(INITIAL);return;}
+                    final long renderedAt=SystemClock.elapsedRealtime();
                     long ttl=0;
                     if(checked.state()==DisplaySourceStatus.State.RECENT_DISPLAY_ONLY){
                         ttl=WorkSourcePreviewAge.remainingAtHandoff(checked.measuredAt(),Instant.now(),SOURCE_MAX_AGE,
-                            RECENT_STATUS_MS,initialBudget,observedElapsed,SystemClock.elapsedRealtime());
+                            RECENT_STATUS_MS,initialBudget,observedElapsed,renderedAt);
                         if(ttl<=0){result.setText(EXPIRED);return;}
                     }
                     result.setText(previewText==null?message(checked.state()):previewText);
+                    if(!show)offerHomeStatus(checked.state(),renderedAt,ttl);
                     if(ttl>0)main.postDelayed(expireRecent,ttl);
                 });
             });
         }catch(RejectedExecutionException busy){finish(signal);result.setText("Предыдущий запрос ещё завершается.");}
     }
-    private void expireRecent(){if(visible && current==null && !isFinishing()){clearHistory();result.setText(EXPIRED);}}
+    private void expireRecent(){if(visible && current==null && !isFinishing()){resetHomeStatus();clearHistory();result.setText(EXPIRED);}}
     private void finish(CancellationSignal signal){
         if(current!=signal)return;
         current=null;main.removeCallbacks(deadline);deadline=null;setButtons(true);
