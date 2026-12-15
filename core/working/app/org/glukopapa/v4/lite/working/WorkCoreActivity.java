@@ -40,7 +40,7 @@ public final class WorkCoreActivity extends Activity {
             return insets;
         });
         status=new TextView(this); panel.addView(status);
-        if(WorkLedgerMode.V2){trialSchema=new TextView(this);panel.addView(trialSchema);}
+        if(WorkLedgerMode.V2 && !WorkLedgerMode.functional()){trialSchema=new TextView(this);panel.addView(trialSchema);}
         profile=button(panel,"Создать локальный профиль",()->{
             try (var ledger=new CoreFactLedger(this)) {
                 if(!owner.initialize(ledger)) { status.setText("Не удалось сохранить профиль."); return; }
@@ -181,12 +181,12 @@ public final class WorkCoreActivity extends Activity {
         boolean freezeLegacy=false;
         if(WorkLedgerMode.V2){
             if(ready)try(var ledger=new CoreFactLedger(this)){
-                trialSchema.setText((WorkLedgerMode.functional()?"Техническая схема журнала: ":"Испытательная схема журнала: ")
-                    +ledger.getReadableDatabase().getVersion());
+                int schemaVersion=ledger.getReadableDatabase().getVersion();
+                if(trialSchema!=null)trialSchema.setText("Испытательная схема журнала: "+schemaVersion);
                 var head=ledger.head(WorkingOwnerState.PROFILE);
                 freezeLegacy=head==null || head.epoch()!=0;
             }catch(RuntimeException unavailable){
-                trialSchema.setText("Испытательная схема журнала недоступна.");
+                if(trialSchema!=null)trialSchema.setText("Испытательная схема журнала недоступна.");
                 freezeLegacy=true;
             }
             trialLegacyNotice.setText(freezeLegacy
