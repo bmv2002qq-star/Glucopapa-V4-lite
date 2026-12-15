@@ -31,6 +31,7 @@ public final class CoreLocalMealActivity extends Activity {
     private volatile boolean foreground;
     private boolean busy;
     private Attempt reviewed;
+    private AlertDialog activeConfirmation;
 
     private record Attempt(String id,long epoch,String food,BigDecimal portion,FactCodec.Unit unit,Instant at,Instant confirmed){
         Attempt{
@@ -83,7 +84,12 @@ public final class CoreLocalMealActivity extends Activity {
         b.setOnClickListener(v->{if(foreground&&!busy&&ownerReady())action.run();});body.addView(b);return b;
     }
     @Override protected void onResume(){super.onResume();foreground=true;if(pending!=null)readLatest();}
-    @Override protected void onStop(){foreground=false;generation++;super.onStop();}
+    @Override protected void onPause(){
+        foreground=false;generation++;
+        var closing=activeConfirmation;activeConfirmation=null;
+        if(closing!=null)closing.dismiss();
+        super.onPause();
+    }
     @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
     private Attempt loadPending(){
         if(!pending.contains("id"))return null;
@@ -131,6 +137,8 @@ public final class CoreLocalMealActivity extends Activity {
         else{controls(false,false,false);status.setText("Не удалось подтвердить состояние записи. Проверьте журнал.");}
     }
     private void prepare(Attempt prior){
+        if(!foreground || busy || activeConfirmation!=null)return;
+        final long reviewGeneration=generation;
         final Attempt a;
         try{
             if(prior!=null)a=prior;
@@ -150,12 +158,15 @@ public final class CoreLocalMealActivity extends Activity {
             .setMessage(a.food()+" · "+a.portion().toPlainString()+" "+(a.unit()==FactCodec.Unit.G?"г":"мл")
                  +"\nВремя: "+date+"\nСостав не указан. В журнал попадёт только этот факт.")
             .setNegativeButton("Отмена",null).setPositiveButton("Записать факт",null).create();
+        activeConfirmation=dialog;
+        dialog.setOnDismissListener(d->{if(activeConfirmation==dialog)activeConfirmation=null;});
         dialog.show();
         var yes=dialog.getButton(AlertDialog.BUTTON_POSITIVE);yes.setFilterTouchesWhenObscured(true);
         yes.setOnTouchListener((v,e)->(e.getFlags()&(android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED
             |android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0);
         yes.setOnClickListener(v->{
-            if(busy||!foreground||!ownerReady()||!dialog.isShowing()||dialog.getWindow()==null
+            if(reviewGeneration!=generation || activeConfirmation!=dialog || busy||!foreground||!ownerReady()
+                ||!dialog.isShowing()||dialog.getWindow()==null
                 ||!dialog.getWindow().getDecorView().hasWindowFocus())return;
             try{
                 var confirmed=prior==null?new Attempt(a.id(),a.epoch(),a.food(),a.portion(),a.unit(),a.at(),Instant.now()):a;
