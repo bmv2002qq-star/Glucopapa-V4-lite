@@ -1,6 +1,7 @@
 package org.glukopapa.v4.lite.working;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.AtomicFile;
@@ -19,6 +20,7 @@ public final class PlanSummaryModuleActivity extends Activity {
     private Button picker, rollback;
     private AtomicFile state;
     private PublicKey trust;
+    private AlertDialog confirmation;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -63,12 +65,48 @@ public final class PlanSummaryModuleActivity extends Activity {
         if (status!=RESULT_OK || data==null || data.getData()==null) { refresh("Выбор отменён."); return; }
         var uri=data.getData();
         if (!"content".equals(uri.getScheme())) { refresh("Неподдерживаемый источник."); return; }
-        transition(s->{
-            try (InputStream in=getContentResolver().openInputStream(uri)) {
-                if (in==null) throw new IOException("Unavailable document");
-                return s.update(Program.verify(readBounded(in,PlanSummaryStore.SIZE),trust));
+        picker.setEnabled(false); rollback.setEnabled(false);
+        result.setText("Проверяю подпись файла…");
+        IO.execute(()->{
+            try {
+                final Program selected;
+                try (InputStream in=getContentResolver().openInputStream(uri)) {
+                    if(in==null)throw new IOException("Unavailable document");
+                    selected=Program.verify(readBounded(in,PlanSummaryStore.SIZE),trust);
+                }
+                final PlanSummaryStore.State before=load();
+                before.update(selected); // Check version without writing.
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    confirmation=new AlertDialog.Builder(this)
+                        .setTitle("Подтвердить обновление")
+                        .setMessage("Сводка плана · версия "+selected.version
+                            +". Подпись проверена. Обновить модуль?")
+                        .setNegativeButton("Отмена",(dialog,which)->refresh("Обновление отменено."))
+                        .setPositiveButton("Обновить",(dialog,which)->transition(current->{
+                            if(current.floor!=before.floor || !same(current.active,before.active)
+                               || !same(current.previous,before.previous))
+                                throw new IOException("Module changed while confirmation was open");
+                            return current.update(selected);
+                        },"Подписанная программа активирована."))
+                        .setOnCancelListener(dialog->refresh("Обновление отменено."))
+                        .create();
+                    confirmation.setOnDismissListener(dialog->confirmation=null);
+                    confirmation.show();
+                });
+            } catch (IOException | SecurityException refused) {
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())refresh("Изменение отклонено.");});
             }
-        },"Подписанная программа активирована.");
+        });
+    }
+
+    private static boolean same(Program first,Program second) {
+        return first==null ? second==null : second!=null && java.util.Arrays.equals(first.signedBytes(), second.signedBytes());
+    }
+
+    @Override protected void onDestroy() {
+        if(confirmation!=null)confirmation.dismiss();
+        super.onDestroy();
     }
 
     interface Change { PlanSummaryStore.State apply(PlanSummaryStore.State s) throws IOException; }
