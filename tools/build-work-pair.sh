@@ -168,7 +168,13 @@ package_apk() {
   fi
   "$tools/aapt2" link -I "$platform" --manifest "$manifest" --version-code "$version" --version-name "0.1.$version" \
     "${extra[@]}" -o "$t/$comp-unsigned.apk"
-  (cd "$t/$comp/dex" && zip -q "$t/$comp-unsigned.apk" classes*.dex)
+  if [[ "$unsigned_core" == true && "$comp" == core ]]; then
+    # Keep only deterministic ZIP metadata for freshly emitted DEX in keyless CORE.
+    (cd "$t/$comp/dex" && TZ=UTC touch -t 200001010000 classes*.dex \
+      && env -u ZIPOPT TZ=UTC zip -X -q "$t/$comp-unsigned.apk" classes*.dex)
+  else
+    (cd "$t/$comp/dex" && zip -q "$t/$comp-unsigned.apk" classes*.dex)
+  fi
   "$tools/zipalign" -f 4 "$t/$comp-unsigned.apk" "$t/$comp-aligned.apk"
 }
 sign_and_verify() {
