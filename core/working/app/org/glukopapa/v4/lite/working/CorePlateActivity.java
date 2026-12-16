@@ -16,6 +16,10 @@ public final class CorePlateActivity extends Activity {
     private TextView draftCount;
     private long draftRead;
     private final java.util.concurrent.ExecutorService draftIo=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService referenceIo=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private ReferenceFoodCatalogue references;
+    private boolean referenceStarted, referenceFinished;
+    private final String[] referenceQueries={"",""};
     private boolean ready(){return WorkLedgerMode.canStart(this)&&new WorkingOwnerState(this).ready();}
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -64,12 +68,12 @@ public final class CorePlateActivity extends Activity {
             tabs[i].setStateDescription(i==next?"Выбрано":null);
         }
         if(next==0){
-            line(content,"Проверенные справочные карточки пока не добавлены.",16,false);
+            referencePanel(content,0);
             entry(content,"Открыть свои продукты",CoreOwnedCatalogActivity.class,null);
             entry(content,"Избранные продукты",CoreOwnedCatalogActivity.class,CoreOwnedCatalogActivity.PLATE_FAVORITES);
             entry(content,"Восстановить каталог из копии",CoreCatalogImportActivity.class,null);
         }else if(next==1){
-            line(content,"Проверенные меню пока не добавлены.",16,false);
+            referencePanel(content,1);
             line(content,"Можно завести свою карточку по этикетке или рецепту.",16,false);
             entry(content,"Добавить свой продукт",CoreOwnedCatalogActivity.class,CoreOwnedCatalogActivity.PLATE_CREATE);
         }else{
@@ -77,6 +81,54 @@ public final class CorePlateActivity extends Activity {
             entry(content,"Добавить состав всей порции",CoreMealPlanActivity.class,CoreMealPlanActivity.OPEN_WHOLE_PORTION);
             entry(content,"Добавить свой продукт",CoreOwnedCatalogActivity.class,CoreOwnedCatalogActivity.PLATE_CREATE);
             entry(content,"Открыть свои продукты",CoreOwnedCatalogActivity.class,null);
+        }
+    }
+    private void referencePanel(LinearLayout parent,int tab){
+        if(!referenceStarted){
+            referenceStarted=true;
+            referenceIo.execute(()->{
+                ReferenceFoodCatalogue loaded=null;
+                try{loaded=ReferenceFoodCatalogue.load(getAssets());}
+                catch(java.io.IOException|RuntimeException unavailable){}
+                ReferenceFoodCatalogue result=loaded;
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()||!ready())return;
+                    references=result;referenceFinished=true;
+                    if(selected<2)render(selected);
+                });
+            });
+        }
+        if(!referenceFinished){line(parent,"Загружаю справочник…",16,false);return;}
+        if(references==null){line(parent,"Справочник недоступен в этой сборке.",16,false);return;}
+        line(parent,"Справочные сведения не проверены. Аллергены неизвестны. Только просмотр.",16,false);
+        var search=new EditText(this);
+        search.setSingleLine(true);search.setSaveEnabled(false);
+        search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});
+        search.setHint(tab==0?"Название или категория":"Название блюда или заведения");
+        search.setText(referenceQueries[tab]);
+        parent.addView(search);
+        var show=new Button(this);show.setText("Найти в справочнике");show.setFilterTouchesWhenObscured(true);
+        parent.addView(show);
+        var results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);parent.addView(results);
+        show.setOnClickListener(v->{
+            if(!ready()){finish();return;}
+            referenceQueries[tab]=search.getText().toString().strip();
+            referenceResults(results,tab);
+        });
+        referenceResults(results,tab);
+    }
+    private void referenceResults(LinearLayout parent,int tab){
+        parent.removeAllViews();
+        var query=referenceQueries[tab];
+        if(query.isEmpty()){line(parent,"Введите название для поиска.",15,false);return;}
+        var matches=references.search(tab==1,query,21);
+        if(matches.isEmpty()){line(parent,"Ничего не найдено.",15,false);return;}
+        if(matches.size()>20)line(parent,"Первые 20 результатов. Можно уточнить запрос.",15,false);
+        for(int i=0;i<Math.min(20,matches.size());i++){
+            var row=matches.get(i);
+            line(parent,row.name(),17,true);
+            line(parent,tab==1?row.venueName():row.category(),15,false);
+            line(parent,"Источник: "+row.source(),14,false);
         }
     }
     @Override protected void onResume(){
@@ -97,7 +149,7 @@ public final class CorePlateActivity extends Activity {
         });
     }
     @Override protected void onPause(){draftRead++;super.onPause();}
-    @Override protected void onDestroy(){draftIo.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){draftIo.shutdownNow();referenceIo.shutdownNow();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle out){out.putInt("plate-tab",selected);super.onSaveInstanceState(out);}
     private void line(LinearLayout parent,String text,int size,boolean heading){
         var v=new TextView(this);v.setText(text);v.setTextSize(size);v.setAccessibilityHeading(heading);parent.addView(v);
