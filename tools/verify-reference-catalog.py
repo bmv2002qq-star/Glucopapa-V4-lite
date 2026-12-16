@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check V4 Lite's reference-only catalogue without writing or printing records."""
+"""Check V4 Lite's reference-only catalogue without importing into application data."""
 import argparse
 import hashlib
 import json
@@ -131,19 +131,29 @@ def validate(raw, revision=REVISION):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("catalogue", type=Path)
+    p.add_argument("--stage-to", type=Path, help="Stage verified bytes to a new private build asset")
+    p.add_argument("--expected-sha256", help="Independent SHA-256 for private build staging")
     args = p.parse_args(argv)
+    if (args.stage_to is None) != (args.expected_sha256 is None):
+        p.error("--stage-to and --expected-sha256 must be supplied together")
     try:
         require(stat.S_ISREG(args.catalogue.stat().st_mode), "catalogue must be a regular file")
         with args.catalogue.open("rb") as f:
             raw = f.read(MAX_BYTES + 1)
         items, venues = validate(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        if args.stage_to is not None:
+            require(HEX.fullmatch(args.expected_sha256) and digest == args.expected_sha256,
+                    "catalogue bytes differ from independently approved SHA-256")
+            with args.stage_to.open("xb") as asset:
+                asset.write(raw)
     except Invalid as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
     except OSError:
         print("FAIL: unable to read catalogue", file=sys.stderr)
         return 1
-    print(f"PASS structural reference only: items={items} venues={venues} sha256={hashlib.sha256(raw).hexdigest()}")
+    print(f"PASS structural reference only: items={items} venues={venues} sha256={digest}")
     return 0
 
 
