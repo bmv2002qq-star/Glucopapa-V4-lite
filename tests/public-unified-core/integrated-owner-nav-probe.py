@@ -75,8 +75,10 @@ for drug,kind in (("РинФаст","быстрый"),("Левемир","баз�
     tap("Записать "+drug,exact=True,scroll=True)
     show("Препарат: "+drug+" · "+kind,package_contains=pkg)
     show("Количество уже введённого, ЕД",package_contains=pkg)
-    shell("input","keyevent","BACK")
-    show("Запись сделанной инъекции",package_contains=pkg)
+    # Bringing Home to the foreground also handles an open keyboard. The
+    # purpose here is to switch between presets without submitting the form.
+    start()
+    show("Главная",package_contains=pkg)
 tap("Настройки",exact=True,scroll=True)
 tap("Модули",exact=True,scroll=True)
 show("Выбрать файл модуля",package_contains=pkg)
