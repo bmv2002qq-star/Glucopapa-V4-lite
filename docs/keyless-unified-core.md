@@ -11,3 +11,9 @@ Before private signing, compare the unsigned digest with its independently appro
 ### Before considering an in-place update
 
 Use `tools/verify-signed-core-upgrade.py` on private, independently identified APK files after the offline signing step. Supply the approved historic digest and version, the accepted unsigned digest, expected candidate version, and current certificate digest from the independent approval record. The preflight refuses an unapproved baseline, changed payload or signer, another package, trial flags or a non-increasing version. Use `--require-restore` when this release is supposed to carry the internal pinned restore route. This file proof does not install anything or test SQLite data preservation; a separate device acceptance remains necessary. Public jobs only use newly generated disposable fixtures, never the owner's historical APK or key.
+
+### Existing standalone CORE store
+
+The private wrapper `tools/sign-single-owner-core.py` can read just the existing owner CORE PKCS#12 on Linux, without loading M01–M03. The file must be owner-only, regular and not a symlink; the entry alias is `glucopapa` and the existing bundle password format is required. The two credential modes are mutually exclusive. This is not the Windows four-package helper and does not create a new key.
+
+The wrapper still verifies the exact historical CORE, the unsigned candidate digest/version, the catalogue and independently approved module key before loading credentials, and refuses to retain output until the original signer and signed payload checks pass. Inert-input tests and a negative check with missing module trust do not prove compatibility with a particular owner store; no actual signing was done.
