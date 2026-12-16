@@ -19,6 +19,16 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** Factual record of an injection already administered. No recommendation or action to administer. */
 public final class CoreLocalInjectionActivity extends Activity {
+    static final String RECORD_RINFAST="org.glukopapa.v4.lite.core.RECORD_RINFAST";
+    static final String RECORD_LEVEMIR="org.glukopapa.v4.lite.core.RECORD_LEVEMIR";
+    private enum Preset {
+        RINFAST("РинФаст",FactCodec.InsulinClass.RAPID),
+        LEVEMIR("Левемир",FactCodec.InsulinClass.BASAL);
+        final String medication;
+        final FactCodec.InsulinClass type;
+        Preset(String medication,FactCodec.InsulinClass type){this.medication=medication;this.type=type;}
+    }
+    private Preset preset;
     private static final Object PENDING_LOCK=new Object();
     private final java.util.concurrent.ExecutorService io=Executors.newSingleThreadExecutor();
     private android.content.SharedPreferences pending;
@@ -64,7 +74,12 @@ public final class CoreLocalInjectionActivity extends Activity {
             if("local-linked-injection".equals(i.getAction()))
                 selectedMeal=new MealLink(i.getStringExtra("meal-id"),i.getLongExtra("meal-epoch",-1),
                     i.getLongExtra("meal-revision",-1),i.getLongExtra("meal-sequence",-1));
-            else if(i.getAction()!=null || i.getExtras()!=null){finish();return;}
+            else {
+                if(i.getExtras()!=null){finish();return;}
+                if(RECORD_RINFAST.equals(i.getAction()))preset=Preset.RINFAST;
+                else if(RECORD_LEVEMIR.equals(i.getAction()))preset=Preset.LEVEMIR;
+                else if(i.getAction()!=null){finish();return;}
+            }
         }catch(RuntimeException malformed){finish();return;}
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         pending=getSharedPreferences("private-local-injection-attempt",MODE_PRIVATE);
@@ -74,15 +89,24 @@ public final class CoreLocalInjectionActivity extends Activity {
             var bars=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
             v.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return i;
         });
-        var heading=new TextView(this);heading.setText("Записать сделанную инъекцию");heading.setTextSize(23);body.addView(heading);
+        var heading=new TextView(this);heading.setText(preset==null?"Записать сделанную инъекцию":"Записать "+preset.medication);heading.setTextSize(23);body.addView(heading);
         var note=new TextView(this);note.setText("Только запись уже сделанной инъекции. Доза не рассчитывается.");body.addView(note);
         if(selectedMeal!=null){
             var linked=new TextView(this);linked.setText("Код выбранной записи еды: "+selectedMeal.id());body.addView(linked);
         }
-        name=field(body,"Название уже введённого препарата",120,false);amount=field(body,"Количество уже введённого, ЕД",15,true);
-        unit=new Spinner(this);unit.setContentDescription("Тип введённого инсулина");
-        var choices=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"Тип не выбран","Быстрый","Базальный"});
-        choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);unit.setAdapter(choices);body.addView(unit);
+        if(preset==null){
+            name=field(body,"Название уже введённого препарата",120,false);
+        }else{
+            var selected=new TextView(this);
+            selected.setText("Препарат: "+preset.medication+" · "+(preset.type==FactCodec.InsulinClass.RAPID?"быстрый":"базальный"));
+            body.addView(selected);
+        }
+        amount=field(body,"Количество уже введённого, ЕД",15,true);
+        if(preset==null){
+            unit=new Spinner(this);unit.setContentDescription("Тип введённого инсулина");
+            var choices=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"Тип не выбран","Быстрый","Базальный"});
+            choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);unit.setAdapter(choices);body.addView(unit);
+        }
         timePick=button(body,"Указать фактическое время",this::pickTime);
         preview=button(body,"Проверить запись инъекции",()->prepare(null));
         retry=button(body,"Проверить сохранённую попытку",()->{if(reviewed!=null)prepare(reviewed);});
@@ -171,7 +195,9 @@ public final class CoreLocalInjectionActivity extends Activity {
             ?CoreFactLedger.Status.INVALID_MEAL_LINK:state;
     }
     private void controls(boolean free,boolean mayRetry,boolean mayClear){
-        name.setEnabled(free);amount.setEnabled(free);unit.setEnabled(free);timePick.setEnabled(free);preview.setEnabled(free);
+        if(name!=null)name.setEnabled(free);
+        if(unit!=null)unit.setEnabled(free);
+        amount.setEnabled(free);timePick.setEnabled(free);preview.setEnabled(free);
         retry.setVisibility(mayRetry?View.VISIBLE:View.GONE);retry.setEnabled(mayRetry);
         next.setVisibility(mayClear?View.VISIBLE:View.GONE);next.setEnabled(mayClear);
     }
@@ -199,7 +225,7 @@ public final class CoreLocalInjectionActivity extends Activity {
             controls(!stale,false,false);status.setText(stale?"Связанная запись еды изменилась. Вернитесь в журнал.":"");return;
         }
         if(st==CoreFactLedger.Status.COMMITTED){controls(false,false,true);status.setText("Запись сохранена в журнале.");}
-        else if(st==CoreFactLedger.Status.NOT_FOUND){controls(false,true,false);status.setText("Сохранение не найдено в журнале. Повтор касается записи, не инъекции.");}
+        else if(st==CoreFactLedger.Status.NOT_FOUND){controls(false,true,false);status.setText("Сохранение не найдено в журнале. Препарат в сохранённой попытке: "+a.medication()+". Повтор касается записи, не инъекции.");}
         else if(st==CoreFactLedger.Status.INVALID_MEAL_LINK){controls(false,false,true);status.setText("Связанная запись еды изменилась. Инъекция не записана.");}
         else if(st==CoreFactLedger.Status.STALE_EPOCH){controls(false,false,true);status.setText("Журнал изменился. Старая попытка не будет записана. Проверьте журнал.");}
         else{controls(false,false,false);status.setText("Не удалось подтвердить состояние записи. Проверьте журнал.");}
@@ -214,12 +240,14 @@ public final class CoreLocalInjectionActivity extends Activity {
             if(prior!=null)a=prior;
             else{
                 long epoch=CoreMealWorkflowActivity.activeEpoch(this);
-                int chosen=unit.getSelectedItemPosition();
-                if(chosen<1 || selectedAt==null || selectedZone==null || !selectedZone.equals(java.time.ZoneId.systemDefault()))
+                int chosen=preset==null?unit.getSelectedItemPosition():0;
+                if((preset==null&&chosen<1)||selectedAt==null||selectedZone==null||!selectedZone.equals(java.time.ZoneId.systemDefault()))
                     throw new IllegalArgumentException();
-                a=new Attempt(UUID.randomUUID().toString(),epoch,name.getText().toString().strip(),
+                String medication=preset==null?name.getText().toString().strip():preset.medication;
+                var type=preset==null?(chosen==1?FactCodec.InsulinClass.RAPID:FactCodec.InsulinClass.BASAL):preset.type;
+                a=new Attempt(UUID.randomUUID().toString(),epoch,medication,
                     new BigDecimal(amount.getText().toString().strip().replace(',','.')).stripTrailingZeros(),
-                    chosen==1?FactCodec.InsulinClass.RAPID:FactCodec.InsulinClass.BASAL,selectedAt,null,selectedZone.getId(),selectedMeal);
+                    type,selectedAt,null,selectedZone.getId(),selectedMeal);
             }
             a.injection();
         }catch(RuntimeException invalid){status.setText("Укажите уже введённый препарат, тип, количество и фактическое время.");return;}
@@ -282,7 +310,10 @@ public final class CoreLocalInjectionActivity extends Activity {
             }
             runOnUiThread(()->{if(ticket==generation&&foreground&&!isFinishing()){
                 if(selectedMeal!=null){finish();return;}
-                name.setText("");amount.setText("");unit.setSelection(0);selectedAt=null;selectedZone=null;
+                if(name!=null)name.setText("");
+                amount.setText("");
+                if(unit!=null)unit.setSelection(0);
+                selectedAt=null;selectedZone=null;
                 timePick.setText("Указать фактическое время");readLatest();
             }});
         });
