@@ -1,6 +1,9 @@
 import org.glukopapa.v4.lite.journal.JournalReport;
 import org.glukopapa.v4.lite.journal.JournalReport.*;
-import java.time.*;
+import java.time.Instant;
+import java.time.Duration;
+import java.time.ZoneId;
+import java.time.LocalDate;
 import java.util.*;
 
 public final class JournalRollingWindowTest {
