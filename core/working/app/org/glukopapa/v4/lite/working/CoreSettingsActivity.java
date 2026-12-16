@@ -34,6 +34,8 @@ public final class CoreSettingsActivity extends Activity {
         if(WorkLedgerMode.FILES&&(WorkBuildFeatures.PERSONAL_RECOVERY||WorkBuildFeatures.STANDALONE_RESTORE)){
             row(panel,"Восстановить из копии",()->WorkLedgerMode.openFiles(this));
         }
+        row(panel,"Диагностика xDrip",()->startActivity(new Intent(this,WorkSourceStatusActivity.class)
+                .setAction(WorkSourceStatusActivity.SETTINGS_STATUS_ONLY)));
         row(panel,"Модули",()->startActivity(new Intent(this,PlanSummaryModuleActivity.class)));
         scroll.addView(panel);setContentView(scroll);panel.requestApplyInsets();
     }
