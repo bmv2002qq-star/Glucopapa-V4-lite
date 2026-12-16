@@ -9,11 +9,13 @@ import android.widget.*;
 public final class CorePlateActivity extends Activity {
     static final String OPEN_FOOD_CATALOG="org.glukopapa.v4.lite.core.OPEN_FOOD_CATALOG";
     static final String OPEN_RESTAURANTS="org.glukopapa.v4.lite.core.OPEN_RESTAURANTS";
+    private static final String TITLE="Моя тарелка";
+    private static final String TITLE_WITH_PLAN="Моя тарелка (подтвердить для ввода инсулина)";
     private static final String[] TABS={"Каталог продуктов","Рестораны и кулинарии Гомеля","Свои БЖУ и калории"};
     private final Button[] tabs=new Button[TABS.length];
     private LinearLayout content;
     private int selected;
-    private TextView draftCount;
+    private TextView draftCount,plateTitle;
     private long draftRead;
     private final java.util.concurrent.ExecutorService draftIo=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.concurrent.ExecutorService referenceIo=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -37,7 +39,7 @@ public final class CorePlateActivity extends Activity {
             var bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             root.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);return i;
         });
-        line(panel,"Моя тарелка",25,true);
+        plateTitle=line(panel,TITLE,25,true);
         var strip=new LinearLayout(this);panel.addView(strip);
         for(int i=0;i<tabs.length;i++){
             int target=i;var tab=new Button(this);tabs[i]=tab;tab.setText(TABS[i]);tab.setTextSize(12);
@@ -136,23 +138,26 @@ public final class CorePlateActivity extends Activity {
         if(!ready()){finish();return;}
         if(draftCount==null)return;
         long ticket=++draftRead;
+        plateTitle.setText(TITLE);
         draftCount.setText("Читаю черновик плана…");
         draftIo.execute(()->{
-            String summary="Черновик плана недоступен.";
+            int count=-1;
             try(var plan=new PrivateMealPlan(this,WorkingOwnerState.PROFILE)){
-                summary="Строк в черновике плана: "+plan.load().rows().size();
+                count=plan.load().rows().size();
             }catch(RuntimeException unavailable){}
-            String display=summary;
+            int savedRows=count;
             runOnUiThread(()->{
-                if(ticket==draftRead&&!isFinishing()&&!isDestroyed()&&ready())draftCount.setText(display);
+                if(ticket!=draftRead||isFinishing()||isDestroyed()||!ready())return;
+                plateTitle.setText(savedRows>0?TITLE_WITH_PLAN:TITLE);
+                draftCount.setText(savedRows<0?"Черновик плана недоступен.":"Строк в черновике плана: "+savedRows);
             });
         });
     }
     @Override protected void onPause(){draftRead++;super.onPause();}
     @Override protected void onDestroy(){draftIo.shutdownNow();referenceIo.shutdownNow();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle out){out.putInt("plate-tab",selected);super.onSaveInstanceState(out);}
-    private void line(LinearLayout parent,String text,int size,boolean heading){
-        var v=new TextView(this);v.setText(text);v.setTextSize(size);v.setAccessibilityHeading(heading);parent.addView(v);
+    private TextView line(LinearLayout parent,String text,int size,boolean heading){
+        var v=new TextView(this);v.setText(text);v.setTextSize(size);v.setAccessibilityHeading(heading);parent.addView(v);return v;
     }
     private void entry(LinearLayout p,String label,Class<? extends Activity> target,String action){
         var b=new Button(this);b.setText(label);b.setFilterTouchesWhenObscured(true);p.addView(b);
