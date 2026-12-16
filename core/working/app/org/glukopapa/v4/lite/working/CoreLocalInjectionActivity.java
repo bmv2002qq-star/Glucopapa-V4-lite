@@ -310,7 +310,10 @@ public final class CoreLocalInjectionActivity extends Activity {
             }
             runOnUiThread(()->{if(ticket==generation&&foreground&&!isFinishing()){
                 if(selectedMeal!=null){finish();return;}
-                name.setText("");amount.setText("");unit.setSelection(0);selectedAt=null;selectedZone=null;
+                if(name!=null)name.setText("");
+                amount.setText("");
+                if(unit!=null)unit.setSelection(0);
+                selectedAt=null;selectedZone=null;
                 timePick.setText("Указать фактическое время");readLatest();
             }});
         });
