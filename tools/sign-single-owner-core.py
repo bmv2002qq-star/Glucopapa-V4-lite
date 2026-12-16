@@ -42,6 +42,7 @@ def main():
         a.add_argument("--"+name, type=Path, required=True)
     a.add_argument("--unsigned-sha256", required=True)
     a.add_argument("--approved-module-spki-sha256", required=True)
+    a.add_argument("--approved-reference-catalog-sha256")
     a.add_argument("--candidate-version", required=True, type=int)
     opts = a.parse_args()
     os.umask(0o077)
@@ -65,6 +66,7 @@ def main():
     require(old == BASELINE_VERSION and version == opts.candidate_version and version > old)
     require(gate["digest"](unsigned) == gate["checked_digest"](opts.unsigned_sha256))
     module = gate["checked_digest"](opts.approved_module_spki_sha256)
+    gate["reference_material"](unsigned, opts.approved_reference_catalog_sha256)
     gate["module_material"](unsigned, module, dexdump)
     run([zipalign, "-c", "4", str(unsigned)], env)
     # Reject an APK that already has any recognized signature; the independent
@@ -101,13 +103,15 @@ def main():
                  "--out", str(signed), str(unsigned)], key_env)
             key_env.clear()
         run([zipalign, "-c", "4", str(signed)], env)
+        reference_args = (["--approved-reference-catalog-sha256", opts.approved_reference_catalog_sha256]
+                          if opts.approved_reference_catalog_sha256 is not None else [])
         run([sys.executable, str(HERE / "verify-signed-core-upgrade.py"),
              "--apksigner", signer, "--aapt2", aapt, "--dexdump", dexdump,
              "--baseline", str(baseline), "--baseline-version", str(BASELINE_VERSION),
              "--baseline-sha256", BASELINE, "--candidate", str(signed),
              "--candidate-version", str(opts.candidate_version), "--approved-cert", OWNER_CORE,
              "--unsigned", str(unsigned), "--unsigned-sha256", opts.unsigned_sha256,
-             "--require-restore", "--approved-module-spki-sha256", module], env)
+             "--require-restore", "--approved-module-spki-sha256", module, *reference_args], env)
         signed.chmod(0o600)
         os.link(signed, final)  # Atomic and fails if an output already exists.
     print("V4_SINGLE_OWNER_CORE_SIGNED_AND_PREFLIGHT_VERIFIED")
