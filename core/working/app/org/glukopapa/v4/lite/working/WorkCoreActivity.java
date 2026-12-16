@@ -85,14 +85,14 @@ public final class WorkCoreActivity extends Activity {
             panel.addView(xdripSource);
         }
 
-        if(WorkLedgerMode.functional()){
-            if(WorkLedgerMode.FILES)button(panel,(WorkBuildFeatures.PERSONAL_RECOVERY||WorkBuildFeatures.STANDALONE_RESTORE)?"Восстановить из копии":"Проверка восстановления V2",()->{
+        // Owner export and recovery are exposed through Settings. Keep the
+        // unpinned diagnostic route only in builds with legacy lab surfaces.
+        if(WorkLedgerMode.functional()&&WorkCorePeripheralMode.LEGACY_SURFACES
+                && WorkLedgerMode.FILES && !WorkBuildFeatures.PERSONAL_RECOVERY
+                && !WorkBuildFeatures.STANDALONE_RESTORE){
+            button(panel,"Проверка восстановления V2",()->{
                 if(owner.ready() && hasWindowFocus())WorkLedgerMode.openFiles(this);
             });
-            backup=button(panel,"Зашифрованная копия журнала",()->{
-                if(owner.ready() && WorkLedgerMode.canStart(this) && hasWindowFocus())WorkLedgerMode.openExport(this);
-            });
-            backup.setFilterTouchesWhenObscured(true);
         }
         var homeTitle=new TextView(this);homeTitle.setText("Главная");homeTitle.setTextSize(25);
         panel.addView(homeTitle,0);
