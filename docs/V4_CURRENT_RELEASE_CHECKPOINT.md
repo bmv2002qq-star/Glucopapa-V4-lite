@@ -21,6 +21,7 @@ The runtime change since the diagnostic anchor is `8f3d1c4ec8f03afa88d85f9f0956b
 
 - [Android 16 export entry](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49899503268): opened export from Settings, cancelled, and the synthetic journal remained empty. No backup was written by this run.
 - [Android 16 pinned restore entry](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49900019725): after creating an empty profile with no grants, opened recovery from Settings, cancelled without importing, and the journal remained empty. The APK had a disposable fixture certificate, not the owner certificate.
+- [Android 16 own catalogue after module rollback](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49901789834): one synthetic own card created during v2 retained its source, unit basis, shown revision, explicit zero and unknown field after v2→v1 and process restart. Journal remained empty and installation stayed unchanged. The signer was disposable and this is not an owner-data migration or approval.
 - [Web archive isolation](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49896755258): synthetic archive point was retained, not shown in the approved graph, and exact journal fact/revision stayed unchanged. No live CGM provenance evidence.
 - [LOW/HIGH evidence](V4_LOW_HIGH_EVIDENCE.md) distinguishes independent component comparisons from missing integrated expected outputs. Medication calculations remain disabled.
 
