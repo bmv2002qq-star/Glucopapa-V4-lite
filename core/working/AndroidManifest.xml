@@ -33,6 +33,7 @@
         <activity android:name="org.glukopapa.v4.lite.working.CoreMealPlanActivity" android:exported="false"/>
         <activity android:name="org.glukopapa.v4.lite.working.CoreCatalogImportActivity" android:exported="false"/>
         <activity android:name="org.glukopapa.v4.lite.working.CoreOwnedCatalogActivity" android:exported="false"/>
+        <activity android:name="org.glukopapa.v4.lite.working.CoreSettingsActivity" android:exported="false"/>
         <activity android:name="org.glukopapa.v4.lite.working.PlanSummaryModuleActivity" android:exported="false"/>
         <activity android:name="org.glukopapa.v4.lite.working.CorePlanImportActivity" android:exported="false"/>
         <activity android:name="org.glukopapa.v4.lite.working.CoreMealWorkflowActivity" android:exported="false"/>
