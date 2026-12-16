@@ -2,7 +2,9 @@ name: V4 Android16 signed module explicit confirmation
 on:
   push:
     branches: [migration/public-v4-module-confirm-before-write]
-    paths: ['.github/workflows/public-v4-module-confirm.yml']
+    paths:
+      - '.github/workflows/public-v4-module-confirm.yml'
+      - 'core/working/app/org/glukopapa/v4/lite/working/PlanSummaryModuleActivity.java'
 permissions:
   contents: read
 concurrency:
