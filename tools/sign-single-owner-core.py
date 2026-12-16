@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,10 +37,37 @@ def run(args, env):
     return subprocess.run(args, env=env, capture_output=True, check=True, timeout=90).stdout
 
 
+def load_core_material(local_path, local_pass, bundle_text):
+    # Choose a single credential source. The local lane never loads companion keys.
+    if local_path is not None:
+        require(not bundle_text)
+        require(re.fullmatch(r"[A-Za-z0-9_-]{24,160}", local_pass) is not None)
+        fd = os.open(local_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                    and (info.st_mode & 0o077) == 0 and 500 <= info.st_size <= 8192)
+            core = stream.read(8193)
+            require(len(core) == info.st_size)
+        return core, local_pass
+    require(not local_pass)
+    require(0 < len(bundle_text) < 48 * 1024)
+    bundle = json.loads(bundle_text, object_pairs_hook=unique)
+    require(isinstance(bundle, dict) and set(bundle) == {"schema", "keys", "password"} and bundle["schema"] == 1)
+    require(isinstance(bundle["keys"], dict) and set(bundle["keys"]) == {"core", "m01", "m02", "m03"})
+    password = bundle["password"]
+    require(isinstance(password, str) and re.fullmatch(r"[A-Za-z0-9_-]{24,160}", password))
+    core = base64.b64decode(bundle["keys"]["core"], validate=True)
+    require(500 <= len(core) <= 8192)
+    return core, password
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__)
     for name in ("sdk-tools", "baseline", "unsigned", "private-output-dir"):
         a.add_argument("--"+name, type=Path, required=True)
+    a.add_argument("--existing-core-store", type=Path,
+                   help="Existing private Linux CORE PKCS#12 only; no companion stores")
     a.add_argument("--unsigned-sha256", required=True)
     a.add_argument("--approved-module-spki-sha256", required=True)
     a.add_argument("--approved-reference-catalog-sha256")
@@ -48,6 +76,7 @@ def main():
     os.umask(0o077)
     # Do not forward the bundle to any child process, including before signing.
     raw = os.environ.pop("V4_ANDROID_SIGNING_BUNDLE", "")
+    local_pass = os.environ.pop("V4_CORE_STORE_PASSWORD", "")
     env = {"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}
     sdk = opts.sdk_tools.resolve(strict=True)
     signer, aapt, dexdump, zipalign = (str(sdk / p) for p in ("apksigner", "aapt2", "dexdump", "zipalign"))
@@ -73,16 +102,8 @@ def main():
     # payload check also rejects signing-related entries outside its contract.
     existing = subprocess.run([signer, "verify", str(unsigned)], env=env, capture_output=True, timeout=90)
     require(existing.returncode != 0)
-    require(0 < len(raw) < 48 * 1024)
-    bundle = json.loads(raw, object_pairs_hook=unique)
-    del raw
-    require(isinstance(bundle, dict) and set(bundle) == {"schema", "keys", "password"} and bundle["schema"] == 1)
-    require(isinstance(bundle["keys"], dict) and set(bundle["keys"]) == {"core", "m01", "m02", "m03"})
-    password = bundle["password"]
-    require(isinstance(password, str) and re.fullmatch(r"[A-Za-z0-9_-]{24,160}", password))
-    core = base64.b64decode(bundle["keys"]["core"], validate=True)
-    del bundle
-    require(500 <= len(core) <= 8192)
+    core, password = load_core_material(opts.existing_core_store, local_pass, raw)
+    del raw, local_pass
     with tempfile.TemporaryDirectory(prefix=".core-sign-", dir=output_dir) as work:
         signed = Path(work) / "candidate.apk"
         with tempfile.TemporaryDirectory(prefix="gp-core-", dir="/dev/shm") as tmp:
