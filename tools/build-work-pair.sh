@@ -115,6 +115,22 @@ mkdir -p "$1"; out="$(realpath "$1")"
 if [[ "$unsigned_core" == true && -n "$(find "$out" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
   echo "Unsigned output directory must be empty." >&2; exit 2
 fi
+# Optional reference-only data is staged out of tree for a private, unsigned CORE.
+# Public Actions always run without this asset.
+if [[ -e core/working/assets/reference-catalog.json || -L core/working/assets/reference-catalog.json ]]; then
+  echo "Reference catalogue must not be stored in the source tree assets." >&2
+  exit 2
+fi
+reference_catalog_requested=false
+if [[ -v WORK_REFERENCE_CATALOG_JSON || -v WORK_REFERENCE_CATALOG_SHA256 ]]; then
+  if [[ "$unsigned_core" != true || "$component" != core || "$ledger_functional" != true ||
+        "${GITHUB_ACTIONS:-}" == true || "${WORK_REFERENCE_CATALOG_JSON:-}" != /* ||
+        ! "${WORK_REFERENCE_CATALOG_SHA256:-}" =~ ^[a-f0-9]{64}$ ]]; then
+    echo "Reference catalogue requires an offline unsigned CORE build, absolute file path and SHA-256." >&2
+    exit 2
+  fi
+  reference_catalog_requested=true
+fi
 t="$(mktemp -d)"
 trap 'rm -rf "$t"' EXIT
 pin() {
@@ -427,6 +443,11 @@ JAVA
       trial_sources+=(core/working/attempt/org/glukopapa/v4/lite/working/WorkBoundAttemptProvider.java
         contracts/working/android/org/glukopapa/v4/lite/working/BoundCapabilities.java)
     fi
+  fi
+  if [[ "$reference_catalog_requested" == true ]]; then
+    python3 tools/verify-reference-catalog.py "$WORK_REFERENCE_CATALOG_JSON" \
+      --expected-sha256 "$WORK_REFERENCE_CATALOG_SHA256" \
+      --stage-to "$core_assets/reference-catalog.json"
   fi
   summary_spki="${WORK_PLAN_SUMMARY_SPKI_DER:-}"
   summary_pin="${WORK_PLAN_SUMMARY_SPKI_SHA256:-}"
