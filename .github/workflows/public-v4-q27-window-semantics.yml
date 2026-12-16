@@ -1,0 +1,28 @@
+name: V4 Q27 rolling 24-hour boundary
+on:
+  push:
+    branches: [migration/public-v4-q27-window-semantics]
+    paths:
+      - 'modules/m01/domain/**'
+      - 'tests/journal-report-v1/**'
+      - '.github/workflows/public-v4-q27-window-semantics.yml'
+permissions:
+  contents: read
+jobs:
+  report:
+    if: "github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.event.repository.private == false"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          set -euo pipefail
+          out="$(mktemp -d)"
+          javac --release 17 -d "$out" modules/m01/domain/src/main/java/org/glukopapa/v4/lite/journal/JournalReport.java tests/journal-report-v1/JournalRollingWindowTest.java
+          java -cp "$out" JournalRollingWindowTest
