@@ -27,6 +27,10 @@ The runtime change since the diagnostic anchor is `8f3d1c4ec8f03afa88d85f9f0956b
 
 The encrypted journal archive covers confirmed facts, corrections and receipts, not a device-wide backup. The plan has its own file; current unified catalogue import is not evidence of catalogue export. Journal backup coverage and data preservation during a signed APK or module update are separate checks.
 
+## Build input to retain
+
+The staged unsigned 1027 was prepared from `9d54bebe8a464a591df73b54e488bcd427c0305a`. It predates the tested Settings navigation change and is not the next signing input. The [source comparison](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/compare/9d54bebe8a464a591df73b54e488bcd427c0305a...85cade5869bdff2edf3a5208d183cf3640552421) identifies `WorkCoreActivity.java` as the only changed app source in that range. Later CI-only and documentation changes do not themselves require repeating successful runtime checks. Build the release input from the current reviewed runtime only, record the actual new unsigned APK SHA-256, and verify the version exceeds the installed baseline before applying the existing owner signature. Never substitute the old staged artifact or a disposable-signed APK.
+
 ## Required before owner delivery
 
 - Confirm the separately approved module public-key fingerprint and test update/rollback on the exact owner-signed CORE. A valid CORE APK signing certificate does not bind module trust.
