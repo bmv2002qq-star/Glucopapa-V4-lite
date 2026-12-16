@@ -62,7 +62,8 @@ def find_home(label, prefix=False):
 
 def copies():
     core()
-    find_home("Зашифрованная копия журнала")
+    find_home("Настройки")
+    find_home("Экспорт: зашифрованная копия журнала")
     show("Проверить существующую копию")
 
 def open_journal():
@@ -131,6 +132,7 @@ find_home("Создать локальный профиль")
 
 def open_restore_preview():
     core()
+    find_home("Настройки")
     find_home("Восстановить из копии")
     click("Выбрать копию V2")
     item=files.doc_find({name},seconds=7,optional=True)
