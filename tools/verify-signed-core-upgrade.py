@@ -5,6 +5,7 @@ import contextlib
 import io
 import hashlib
 import pathlib
+import posixpath
 import re
 import runpy
 import subprocess
@@ -97,6 +98,25 @@ def module_material(apk, approved_pin, dexdump):
                 if module_pin_in_key_method(disassembly,approved_pin):matched+=1
             require(matched==1,"Compiled module key function does not contain the independently approved pin")
 
+REFERENCE_MEMBER = "assets/reference-catalog.json"
+REFERENCE_LIMIT = 4 * 1024 * 1024
+
+def reference_material(apk, approved_digest=None):
+    with zipfile.ZipFile(apk) as z:
+        entries = [item for item in z.infolist() if
+                   posixpath.normpath(item.filename.replace("\\", "/")).lstrip("/").lower() == REFERENCE_MEMBER]
+        if approved_digest is None:
+            require(not entries, "Bundled reference catalogue has no independent approval")
+            return
+        approved = checked_digest(approved_digest)
+        require(len(entries) == 1 and entries[0].filename == REFERENCE_MEMBER,
+                "Expected exactly one canonical reference catalogue")
+        require(0 < entries[0].file_size <= REFERENCE_LIMIT, "Reference catalogue size outside limit")
+        with z.open(entries[0]) as asset:
+            raw = asset.read(REFERENCE_LIMIT + 1)
+        require(len(raw) == entries[0].file_size and hashlib.sha256(raw).hexdigest() == approved,
+                "Bundled reference catalogue differs from independent approval")
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apksigner",required=True)
@@ -109,6 +129,8 @@ def main():
     parser.add_argument("--candidate",type=pathlib.Path,required=True)
     parser.add_argument("--candidate-version",type=int,required=True)
     parser.add_argument("--approved-cert",required=True)
+    parser.add_argument("--approved-reference-catalog-sha256",
+                        help="Require this exact reference asset; when omitted, an embedded catalogue is refused")
     parser.add_argument("--require-restore",action="store_true")
     parser.add_argument("--approved-module-spki-sha256",help="Require this exact embedded module public key and compiled verification pin")
     parser.add_argument("--dexdump",help="Android build-tools dexdump; required with --approved-module-spki-sha256")
@@ -135,6 +157,7 @@ def main():
                 "Standalone restore Activity is not explicitly nonexported")
     with contextlib.redirect_stdout(io.StringIO()):
         PAYLOAD["main"](["verify",a.apksigner,str(a.unsigned),str(a.candidate),newpin,signer])
+    reference_material(a.unsigned, a.approved_reference_catalog_sha256)
     if a.approved_module_spki_sha256:
         # The complete payload equality check above binds this unsigned result to the signed APK.
         module_material(a.unsigned,checked_digest(a.approved_module_spki_sha256),a.dexdump)
