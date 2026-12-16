@@ -106,9 +106,15 @@ public final class WorkCoreActivity extends Activity {
         if(WorkLedgerMode.functional())button(panel,"Записать съеденное",()->{
             if(owner.ready() && hasWindowFocus())startActivity(new Intent(this,CoreLocalMealActivity.class));
         });
-        if(WorkLedgerMode.functional())button(panel,"Записать сделанную инъекцию",()->{
-            if(owner.ready() && hasWindowFocus())startActivity(new Intent(this,CoreLocalInjectionActivity.class));
-        });
+
+        if(WorkLedgerMode.functional()){
+            var injections=new TextView(this);injections.setText("Запись сделанной инъекции");
+            injections.setAccessibilityHeading(true);panel.addView(injections);
+            button(panel,"Записать РинФаст",()->openInjection(CoreLocalInjectionActivity.RECORD_RINFAST))
+                .setFilterTouchesWhenObscured(true);
+            button(panel,"Записать Левемир",()->openInjection(CoreLocalInjectionActivity.RECORD_LEVEMIR))
+                .setFilterTouchesWhenObscured(true);
+        }
         var planPortal=button(panel,"План еды",()->{
             if(owner.ready())startActivity(new Intent(this,CoreMealPlanActivity.class));
             else status.setText("Сначала создайте локальный профиль.");
@@ -164,6 +170,10 @@ public final class WorkCoreActivity extends Activity {
         panel.requestApplyInsets();
     }
     @Override protected void onResume() { super.onResume(); if(homeNutrition!=null)homeNutrition.start(); refresh(); }
+    private void openInjection(String action){
+        if(owner.ready()&&hasWindowFocus())
+            startActivity(new Intent(this,CoreLocalInjectionActivity.class).setAction(action));
+    }
     private Button button(LinearLayout parent,String text,Runnable action) {
         var b=new Button(this);b.setText(text);b.setOnClickListener(v->action.run());parent.addView(b);return b;
     }
