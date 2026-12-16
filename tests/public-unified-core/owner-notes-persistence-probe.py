@@ -78,7 +78,9 @@ def input_ratio(fixture):
     tap("УК, г/ЕД",exact=True,scroll=True,edit_field=True)
     shell("input","text",fixture)
     show(fixture,package_contains=pkg,focused_edit=True)
-    shell("input","keyevent","BACK")
+    ime = shell("dumpsys","input_method")
+    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+        shell("input","keyevent","BACK")
     show("Цель, ммоль/л",package_contains=pkg)
 
 shell("settings","put","secure","show_ime_with_hard_keyboard","0")
