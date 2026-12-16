@@ -101,7 +101,7 @@ public final class PlanSummaryModuleActivity extends Activity {
     }
 
     private static boolean same(Program first,Program second) {
-        return first==null ? second==null : second!=null && first.digest.equals(second.digest);
+        return first==null ? second==null : second!=null && java.util.Arrays.equals(first.signedBytes(), second.signedBytes());
     }
 
     @Override protected void onDestroy() {
