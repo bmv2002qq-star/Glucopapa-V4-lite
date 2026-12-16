@@ -8,7 +8,7 @@ api="$sdk/platforms/android-35/android.jar"
 mode="${1:-build}"
 out="${2:-artifacts}"
 runner="${3:-LedgerInstrument}"
-case "$runner" in LedgerInstrument|TypedWriterInstrument|JournalReadInstrument|JournalNutritionCapInstrument|JournalPortInstrument|FactIntakeInstrument|FactReviewInstrument|FactInboxInstrument|CatalogStoreInstrument|LedgerBackupInstrument|LedgerReceiptProjectionInstrument|LedgerRestoreInstrument|ProtectedOriginalInstrument|ArchiveCompareInstrument|LedgerRollbackInstrument|LedgerLateReceiptRollbackInstrument|NativeRestoreReceiptInstrument|CgmStoreInstrument|CgmBatchInstrument|CgmProjectionInstrument|CgmHistoryViewInstrument|CorrectionPreviewInstrument|CorrectionMigrationInstrument|CorrectionAppendInstrument|CorrectionArchiveInstrument|CorrectionRestoreInstrument|CorrectionRestoreRollbackInstrument|CorrectionLegacyArchiveInstrument|CorrectionProjectionInstrument|CorrectionNativeInstrument|CorrectionFilesInstrument) ;; *) exit 2 ;; esac
+case "$runner" in LedgerInstrument|TypedWriterInstrument|JournalReadInstrument|JournalNutritionCapInstrument|JournalPortInstrument|FactIntakeInstrument|FactReviewInstrument|FactInboxInstrument|CatalogStoreInstrument|LedgerBackupInstrument|LedgerReceiptProjectionInstrument|LedgerRestoreInstrument|ProtectedOriginalInstrument|ArchiveCompareInstrument|LedgerRollbackInstrument|LedgerLateReceiptRollbackInstrument|NativeRestoreReceiptInstrument|CgmStoreInstrument|CgmBatchInstrument|CgmProjectionInstrument|CgmHistoryViewInstrument|CgmArchiveIsolationInstrument|CorrectionPreviewInstrument|CorrectionMigrationInstrument|CorrectionAppendInstrument|CorrectionArchiveInstrument|CorrectionRestoreInstrument|CorrectionRestoreRollbackInstrument|CorrectionLegacyArchiveInstrument|CorrectionProjectionInstrument|CorrectionNativeInstrument|CorrectionFilesInstrument) ;; *) exit 2 ;; esac
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 testdir=tests/core-working-ledger/android
 if [[ "$mode" == build ]]; then
@@ -19,6 +19,12 @@ if [[ "$mode" == build ]]; then
   qa_args=()
   if [[ "$runner" == CgmProjectionInstrument ]]; then
     manifest="$testdir/TimelineTestManifest.xml"
+  elif [[ "$runner" == CgmArchiveIsolationInstrument ]]; then
+    qa_args=(tests/work-cgm-archive-isolation/{ArchiveReviewFixture,CgmArchiveIsolationInstrument}.java
+      core/cgm/src/main/java/org/glukopapa/v4/lite/cgm/XdripSgvAdapter.java
+      core/working/app/org/glukopapa/v4/lite/working/WorkWebHistoryArchive.java)
+    sed '/<\/manifest>/i\    <instrumentation android:name="org.glukopapa.v4.lite.working.CgmArchiveIsolationInstrument" android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />' "$manifest" > "$tmp/archive-manifest.xml"
+    manifest="$tmp/archive-manifest.xml"
   elif [[ "$runner" == NativeRestoreReceiptInstrument ]]; then
     receipt_qa=tests/work-native-receipt-qa
     python3 "$receipt_qa/generate.py" "$tmp/receipt"
