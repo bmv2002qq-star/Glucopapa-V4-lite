@@ -15,6 +15,17 @@ The default four-APK release workflow is not an accepted release route for this 
 
 Both latest navigation and diagnostic runs used ordinary single CORE on disposable Android 16 emulators. The diagnostic branch diverges from the first navigation workflow commit only by the two diagnostic runtime files and its own test/workflow; the navigation retry changed only its probe. The difference is not a new native treatment feature.
 
+## Late 16 Dec additions
+
+The runtime change since the diagnostic anchor is `8f3d1c4ec8f03afa88d85f9f0956b919d549a1e4`: owner export and recovery are reached via Settings rather than duplicated on Home. The code handling export and restore is unchanged.
+
+- [Android 16 export entry](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49899503268): opened export from Settings, cancelled, and the synthetic journal remained empty. No backup was written by this run.
+- [Android 16 pinned restore entry](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49900019725): after creating an empty profile with no grants, opened recovery from Settings, cancelled without importing, and the journal remained empty. The APK had a disposable fixture certificate, not the owner certificate.
+- [Web archive isolation](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49896755258): synthetic archive point was retained, not shown in the approved graph, and exact journal fact/revision stayed unchanged. No live CGM provenance evidence.
+- [LOW/HIGH evidence](V4_LOW_HIGH_EVIDENCE.md) distinguishes independent component comparisons from missing integrated expected outputs. Medication calculations remain disabled.
+
+The encrypted journal archive covers confirmed facts, corrections and receipts, not a device-wide backup. The plan has its own file; current unified catalogue import is not evidence of catalogue export. Journal backup coverage and data preservation during a signed APK or module update are separate checks.
+
 ## Required before owner delivery
 
 - Confirm the separately approved module public-key fingerprint and test update/rollback on the exact owner-signed CORE. A valid CORE APK signing certificate does not bind module trust.
