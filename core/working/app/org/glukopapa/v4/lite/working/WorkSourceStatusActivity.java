@@ -46,7 +46,8 @@ public final class WorkSourceStatusActivity extends Activity {
     private static final long RECENT_STATUS_MS=20_000;
     private static final Duration SOURCE_MAX_AGE=Duration.ofMinutes(10);
     private static final String EXPIRED="Проверка устарела. Проверьте источник снова.";
-    private boolean statusOnlyForHome;
+    static final String SETTINGS_STATUS_ONLY="org.glukopapa.v4.lite.core.CGM_SETTINGS_STATUS_ONLY";
+    private boolean statusOnlyForHome,settingsStatusOnly;
     private DisplaySourceStatus.State homeStatus;
     private long homeStatusAt, homeStatusUntil;
     private Button carryStatus;
@@ -238,6 +239,10 @@ public final class WorkSourceStatusActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         statusOnlyForHome=HomeCgmStatus.ACTION.equals(getIntent().getAction());
+        settingsStatusOnly=SETTINGS_STATUS_ONLY.equals(getIntent().getAction());
+        if(settingsStatusOnly && (!WorkLedgerMode.functional() || !WorkLedgerMode.canStart(this)
+                || !new WorkingOwnerState(this).ready())){finish();return;}
+        boolean statusOnly=statusOnlyForHome||settingsStatusOnly;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         var outer=new ScrollView(this);
         var panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
@@ -246,20 +251,28 @@ public final class WorkSourceStatusActivity extends Activity {
             var bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());
             v.setPadding(padding+bars.left,padding+bars.top,padding+bars.right,padding+bars.bottom);return insets;
         });
-        var title=new TextView(this);title.setText("Состояние источника xDrip");title.setTextSize(22);
+        var title=new TextView(this);title.setText(settingsStatusOnly?"Диагностика xDrip":"Состояние источника xDrip");title.setTextSize(22);
         panel.addView(title);
         var note=new TextView(this);
         boolean functional=WorkLedgerMode.functional();
         boolean hasConfiguredSource=!WorkXdripPin.SHA.isEmpty();
-        boolean canPreview=!statusOnlyForHome && functional && hasConfiguredSource && WorkLedgerMode.canStart(this);
-        note.setText(canPreview
+        boolean canPreview=!statusOnly && functional && hasConfiguredSource && WorkLedgerMode.canStart(this);
+        note.setText(settingsStatusOnly
+            ? "Только ручная проверка связи. Показания не показываются, история не ведётся."
+            : canPreview
             ? "Технический просмотр. Значение не проверено, не сохраняется и не предназначено для лечебных решений."
             : functional && !hasConfiguredSource
                 ? "Источник xDrip не настроен в этой сборке."
                 : "Только проверка источника. Значения не показываются, история не ведётся.");
         panel.addView(note);
-        check=new Button(this);check.setText("Проверить источник");check.setOnClickListener(v->begin(false));panel.addView(check);
-        if(!statusOnlyForHome && functional && !hasConfiguredSource && WorkLedgerMode.canStart(this)){
+        check=new Button(this);check.setText(settingsStatusOnly?"Проверка связи":"Проверить источник");
+        if(settingsStatusOnly)check.setFilterTouchesWhenObscured(true);
+        check.setOnClickListener(v->{
+            if(settingsStatusOnly && (!hasWindowFocus() || !new WorkingOwnerState(this).ready()))return;
+            begin(false);
+        });
+        panel.addView(check);
+        if(!statusOnly && functional && !hasConfiguredSource && WorkLedgerMode.canStart(this)){
             versionOnly=new Button(this);versionOnly.setText("Узнать код версии xDrip");
             versionOnly.setOnClickListener(v->readInstalledVersion());panel.addView(versionOnly);
         }
@@ -267,7 +280,7 @@ public final class WorkSourceStatusActivity extends Activity {
             preview=new Button(this);preview.setText("Показать одно показание xDrip");
             preview.setOnClickListener(v->begin(true));panel.addView(preview);
         }
-        if(!statusOnlyForHome && functional && WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready()){
+        if(!statusOnly && functional && WorkLedgerMode.canStart(this) && new WorkingOwnerState(this).ready()){
             legacy=new Button(this);legacy.setText("Проверить веб-службу xDrip (V1/V2)");
             legacy.setOnClickListener(v->beginLegacy(false));panel.addView(legacy);
             legacyAuto=new Button(this);legacyAuto.setText("Включить просмотр как в V2");
