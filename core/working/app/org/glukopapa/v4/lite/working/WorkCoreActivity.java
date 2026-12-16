@@ -89,10 +89,6 @@ public final class WorkCoreActivity extends Activity {
             if(WorkLedgerMode.FILES)button(panel,(WorkBuildFeatures.PERSONAL_RECOVERY||WorkBuildFeatures.STANDALONE_RESTORE)?"Восстановить из копии":"Проверка восстановления V2",()->{
                 if(owner.ready() && hasWindowFocus())WorkLedgerMode.openFiles(this);
             });
-            button(panel,"Ручные настройки",()->{
-                if(owner.ready())WorkOwnerParameterNotes.open(this);
-                else status.setText("Сначала создайте локальный профиль.");
-            });
             backup=button(panel,"Зашифрованная копия журнала",()->{
                 if(owner.ready() && WorkLedgerMode.canStart(this) && hasWindowFocus())WorkLedgerMode.openExport(this);
             });
@@ -146,7 +142,11 @@ public final class WorkCoreActivity extends Activity {
         homeNutrition=new CoreHomeNutrition(this,owner);
         panel.addView(homeNutrition,firstAction);
         homeCgm=new HomeCgmStatus(this);panel.addView(homeCgm,firstAction+1);
-        button(panel,"Модули",()->{
+        if(WorkLedgerMode.functional())button(panel,"Настройки",()->{
+            if(owner.ready())startActivity(new Intent(this,CoreSettingsActivity.class));
+            else status.setText("Сначала создайте локальный профиль.");
+        }).setFilterTouchesWhenObscured(true);
+        else button(panel,"Модули",()->{
             if(owner.ready())startActivity(new Intent(this,PlanSummaryModuleActivity.class));
             else status.setText("Сначала создайте локальный профиль.");
         });
