@@ -1,0 +1,29 @@
+name: V4 Q27 one-cut read fence
+on:
+  push:
+    branches: [migration/public-v4-q27-read-fence]
+    paths:
+      - 'tests/q27-read-fence/**'
+      - '.github/workflows/public-v4-q27-read-fence.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: "github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.event.repository.private == false"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test synthetic pages on Java 17
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/q27-fence"
+          javac --release 17 -d "$RUNNER_TEMP/q27-fence" tests/q27-read-fence/*.java
+          java -cp "$RUNNER_TEMP/q27-fence" Q27ReadFenceTest
