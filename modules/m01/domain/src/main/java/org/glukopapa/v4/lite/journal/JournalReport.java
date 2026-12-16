@@ -47,6 +47,11 @@ public final class JournalReport {
             Objects.requireNonNull(start); Objects.requireNonNull(end);
             if(!start.isBefore(end)) throw new IllegalArgumentException("Empty period");
         }
+        /** Fixed elapsed time, not a calendar day. The end is always exclusive. */
+        public static Period last24Hours(Instant cutoff) {
+            java.util.Objects.requireNonNull(cutoff);
+            return new Period(cutoff.minus(java.time.Duration.ofHours(24)),cutoff);
+        }
         public static Period days(LocalDate first,LocalDate endExclusive,ZoneId zone) {
             return new Period(first.atStartOfDay(zone).toInstant(),endExclusive.atStartOfDay(zone).toInstant());
         }
