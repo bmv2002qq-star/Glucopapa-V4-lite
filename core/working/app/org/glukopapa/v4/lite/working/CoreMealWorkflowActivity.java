@@ -158,11 +158,18 @@ public final class CoreMealWorkflowActivity extends Activity {
                 if(reviewRequested){
                     boolean resumed=false;
                     try{
-                        var store=new SessionReviewStore(this);
-                        var saved=store.reopen(selectedReviewPlan);
-                        resumed=saved!=null;
-                        if(saved==null&&store.begin(selectedReviewPlan)==null)
-                            status.setText("Черновик проверен. Предыдущий сохранённый просмотр не открыт.");
+                        synchronized(PrivateMealPlan.FACT_CONTEXT_FENCE){
+                            if(!exactContext.matches(this)){
+                                status.setText("Черновик изменился. Откройте актуальный план.");
+                                openReview.setEnabled(false);
+                                return;
+                            }
+                            var store=new SessionReviewStore(this);
+                            var saved=store.reopen(selectedReviewPlan);
+                            resumed=saved!=null;
+                            if(saved==null&&store.beginVerified(selectedReviewPlan)==null)
+                                status.setText("Черновик проверен. Предыдущий сохранённый просмотр не открыт.");
+                        }
                     }catch(RuntimeException unavailable){status.setText("Черновик проверен. Сохранённый просмотр недоступен.");}
                     reviewedPlan=exactContext;
                     openFact.setEnabled(true);
