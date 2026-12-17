@@ -1,6 +1,7 @@
 name: V4 Android16 LOW confirmed food to existing journal
 on:
-  workflow_dispatch:
+  push:
+    branches: [test/v4-low-confirmed-meal-native]
 permissions:
   contents: read
 concurrency:

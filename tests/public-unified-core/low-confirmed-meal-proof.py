@@ -160,6 +160,8 @@ tap("Выбрать продукт из каталога",exact=True,scroll=True
 tap(CARD+" · "+SOURCE+" · 100 г",exact=True,scroll=True)
 show("Версия: 1",package_contains=pkg)
 enter("Количество порции, г","12.500");hide_ime()
+tap("Показать углеводы в указанной порции",exact=True,scroll=True)
+show("Углеводы в указанной порции:",package_contains=pkg)
 show(ACTION,enabled="true",package_contains=pkg)
 need(sqlite_rows("armed",main_db,Q)==[],"Preview or manual input wrote facts")
 tap(ACTION,exact=True,scroll=True)
