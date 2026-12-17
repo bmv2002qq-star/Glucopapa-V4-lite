@@ -39,6 +39,6 @@ final class SessionReceiptFence {
         if (!pinned.sessionId().equals(activeSession) || !pinned.profile().equals(activeProfile)
             || pinned.epoch() != activeEpoch || presented == null) return null;
         Receipt canonical = reader.find(pinned.profile(), pinned.epoch(), pinned.role(), pinned.requestId());
-        return presented.equals(canonical) ? canonical : null;
+        return canonical != null && presented.equals(canonical) ? canonical : null;
     }
 }
