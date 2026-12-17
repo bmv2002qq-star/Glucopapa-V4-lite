@@ -1,0 +1,348 @@
+name: V4 Android16 module four-domain continuity
+on:
+  push:
+    branches: [test/v4-module-four-domain-continuity]
+permissions:
+  contents: read
+concurrency:
+  group: v4-module-four-domain-continuity
+  cancel-in-progress: false
+jobs:
+  synthetic-lab:
+    if: "github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.event.repository.private == false && github.ref == 'refs/heads/test/v4-module-four-domain-continuity'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Check out sanitized public candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reserve disk for a clean Android 16 AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h "$HOME/.android"
+          available_kib="$(df -Pk "$HOME/.android" | awk 'END {print $4}')"
+          test "$available_kib" -ge 10485760
+      - name: Prepare the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'platforms;android-36' 'build-tools;34.0.0' 'platform-tools' 'emulator'
+          printf 'ANDROID_SDK_ROOT=%s\nANDROID_HOME=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+      - name: Compile a single disposable CORE with an isolated synthetic verification key
+        shell: bash
+        run: |
+          set -euo pipefail
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          export WORK_CORE_KEYSTORE="$keydir/synthetic.p12"
+          export WORK_CORE_ALIAS=synthetic
+          export WORK_CORE_PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$WORK_CORE_PASS"
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$WORK_CORE_KEYSTORE" \
+            -storepass:env WORK_CORE_PASS -keypass:env WORK_CORE_PASS -alias "$WORK_CORE_ALIAS" \
+            -keyalg RSA -keysize 2048 -dname 'CN=Synthetic Android CI' -validity 2
+          export WORK_CORE_VERSION_CODE=1017 WORK_LEDGER_V2_FUNCTIONAL=true
+          WORK_PEER_SIGNER_SHA256="$(printf '0%.0s' {1..64})"; export WORK_PEER_SIGNER_SHA256
+          mkdir -p "$RUNNER_TEMP/gp164-core/fixtures"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$keydir/module.pem" 2>/dev/null
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$keydir/foreign.pem" 2>/dev/null
+          openssl pkey -in "$keydir/module.pem" -pubout -outform DER -out "$keydir/module.der"
+          export WORK_PLAN_SUMMARY_SPKI_DER="$keydir/module.der"
+          WORK_PLAN_SUMMARY_SPKI_SHA256="$(sha256sum "$keydir/module.der" | cut -d' ' -f1)"
+          export WORK_PLAN_SUMMARY_SPKI_SHA256
+          python3 tests/public-unified-core/create-module-fixtures.py "$keydir" "$RUNNER_TEMP/gp164-core/fixtures"
+          bash tools/build-work-pair.sh "$RUNNER_TEMP/gp164-core" core
+          test "$(find "$RUNNER_TEMP/gp164-core" -maxdepth 1 -name '*.apk' -printf '%f\n')" = core.apk
+          "$ANDROID_SDK_ROOT/build-tools/34.0.0/aapt" dump xmltree "$RUNNER_TEMP/gp164-core/core.apk" AndroidManifest.xml > "$keydir/manifest.txt"
+          python3 - "$RUNNER_TEMP/gp164-core/core.apk" "$WORK_PLAN_SUMMARY_SPKI_SHA256" <<'PY'
+          import hashlib,sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              candidates=[name for name in z.namelist() if name.endswith((".pem",".p12",".jks",".der",".gpmodule"))]
+              assert candidates == ["assets/plan-summary-owner.der"]
+              assert hashlib.sha256(z.read(candidates[0])).hexdigest() == sys.argv[2]
+          PY
+          if grep -E 'android:(debuggable|testOnly)' "$keydir/manifest.txt"; then exit 1; fi
+      - name: Enable KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=15
+          for attempt in {1..12}; do
+            if [[ -r /dev/kvm && -w /dev/kvm ]]; then exit 0; fi
+            sleep 1
+          done
+          ls -l /dev/kvm || true
+          exit 1
+      - name: Materialize disposable native four-domain probe
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/four-domain-probe.py" <<'PYTHON'
+          """Disposable API36: save an own catalogue card under module v2 and confirm persistence after rollback."""
+          import hashlib, os, pathlib, re, subprocess, sys, time
+          from xml.etree import ElementTree as ET
+          
+          out = pathlib.Path(sys.argv[1]).resolve()
+          serial = sys.argv[2]
+          pkg = "org.glukopapa.v4.lite.core"
+          main = pkg + "/org.glukopapa.v4.lite.working.WorkCoreActivity"
+          def adb(*args):
+              return subprocess.run(["adb","-s",serial,*args],check=True,timeout=90,stdout=subprocess.PIPE).stdout
+          def shell(*args): return adb("shell",*args).decode().strip()
+          def need(ok,message):
+              if not ok: raise RuntimeError(message)
+          def tap(find, timeout=45, scroll=False, document=False, exact=False, edit_field=False):
+              until=time.monotonic()+timeout
+              scrolled=0
+              while time.monotonic()<until:
+                  try:
+                      shell("rm","-f","/sdcard/gp-plan-link-rollback-probe-ui.xml")
+                      shell("uiautomator","dump","/sdcard/gp-plan-link-rollback-probe-ui.xml")
+                      root=ET.fromstring(adb("exec-out","cat","/sdcard/gp-plan-link-rollback-probe-ui.xml").strip())
+                      for n in root.iter("node"):
+                          labels=[n.get(k,"") for k in ("text","content-desc")]
+                          match=find.casefold() in [label.casefold() for label in labels] if exact else find in labels if document else any(find in label for label in labels)
+                          if match and (not document or "documentsui" in n.get("package","")):
+                              if edit_field and (n.get("class")!="android.widget.EditText" or n.get("package")!=pkg): continue
+                              x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
+                              if x2<=x1 or y2<=y1 or (find=="Создать локальный профиль" and y2-y1<30): continue
+                              shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                              return
+                      if scroll and scrolled < 4:
+                          for n in root.iter("node"):
+                              if n.get("scrollable")=="true":
+                                  x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
+                                  x=(x1+x2)//2
+                                  shell("input","swipe",str(x),str(y1+(y2-y1)*4//5),str(x),str(y1+(y2-y1)//5),"400")
+                                  scrolled+=1
+                                  break
+                  except (ET.ParseError, subprocess.SubprocessError): pass
+                  time.sleep(.4)
+              try:
+                  print("GP162 last tap UI:",[(n.get("package"),n.get("text"),n.get("content-desc")) for n in root.iter("node") if n.get("text") or n.get("content-desc")],flush=True)
+              except NameError: pass
+              raise RuntimeError("Not found: "+find)
+          def show(find,timeout=45,package_contains="",enabled=None,focused_edit=False):
+              until=time.monotonic()+timeout
+              while time.monotonic()<until:
+                  try:
+                      shell("rm","-f","/sdcard/gp-plan-link-rollback-probe-ui.xml")
+                      shell("uiautomator","dump","/sdcard/gp-plan-link-rollback-probe-ui.xml")
+                      root=ET.fromstring(adb("exec-out","cat","/sdcard/gp-plan-link-rollback-probe-ui.xml").strip())
+                      if any(package_contains in n.get("package","") and (enabled is None or n.get("enabled")==enabled) and (not focused_edit or (n.get("class")=="android.widget.EditText" and n.get("focused")=="true")) and any(find in n.get(k,"") for k in ("text","content-desc")) for n in root.iter("node")):return
+                  except (ET.ParseError, subprocess.SubprocessError): pass
+                  time.sleep(.4)
+              try:
+                  print("GP162 last UI:",[(n.get("package"),n.get("text"),n.get("content-desc")) for n in root.iter("node") if n.get("text") or n.get("content-desc")],flush=True)
+              except NameError: pass
+              try: print(adb("logcat","-d","-s","PlanSummary","AndroidRuntime").decode()[-7000:],flush=True)
+              except subprocess.SubprocessError: pass
+              raise RuntimeError("Not visible: "+find)
+          def start(): shell("am","start","-W","-f","0x10008000","-n",main)
+          def hide_ime():
+              ime=""
+              for _ in range(3):
+                  try: ime=shell("dumpsys","input_method");break
+                  except subprocess.CalledProcessError: time.sleep(.3)
+              if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:shell("input","keyevent","BACK")
+          
+          def enter(name,value):
+              tap(name,exact=True,scroll=True,edit_field=True)
+              show(name,timeout=12,package_contains=pkg,focused_edit=True)
+              shell("input","text",value)
+              show(value,timeout=12,package_contains=pkg,focused_edit=True)
+          
+          def manager():
+              start();tap("Настройки",exact=True,scroll=True);tap("Модули",exact=True,scroll=True)
+          def select_file(name):
+              manager();tap("Выбрать файл модуля",exact=True)
+              show("Show roots",package_contains="documentsui")
+              filename="gp164-"+name+".gpmodule"
+              try:tap(filename,8,document=True)
+              except RuntimeError:
+                  tap("Show roots");tap("Downloads",document=True,exact=True);tap(filename,scroll=True,document=True,exact=True)
+          def confirm(version):
+              show("Подтвердить обновление",package_contains=pkg)
+              show("Сводка плана · версия "+str(version),package_contains=pkg)
+              tap("Обновить",exact=True)
+              show("Версия модуля "+str(version)+" активна",package_contains=pkg)
+          
+          need(serial.startswith("emulator-"),"Emulator serial required")
+          for prop,val in {"ro.build.version.sdk":"36","ro.hardware":"ranchu","ro.kernel.qemu":"1","sys.boot_completed":"1"}.items():
+              need(shell("getprop",prop)==val,"Wrong Android/emulator state")
+          need(shell("am","get-current-user")=="0","Fresh emulator user required")
+          need(not shell("pm","list","packages","org.glukopapa.v4.lite."),"Fresh emulator required")
+          need("Success" in adb("install",str(out/"core.apk")).decode(),"Single QA CORE failed to install")
+          def identity():
+              need(shell("pm","list","packages","org.glukopapa.v4.lite.").splitlines()==["package:"+pkg],"Unexpected companion")
+              paths=shell("pm","path",pkg).splitlines()
+              need(len(paths)==1 and paths[0].startswith("package:"),"Expected one installed APK")
+              info=shell("dumpsys","package",pkg)
+              first=re.search(r"(?m)^\s*firstInstallTime=([^\r\n]+)",info)
+              need(first is not None,"Missing first install time")
+              digest=shell("sha256sum",paths[0].removeprefix("package:")).split()[0]
+              need(digest==hashlib.sha256((out/"core.apk").read_bytes()).hexdigest(),"Wrong installed APK")
+              return digest,first.group(1)
+          
+          before=identity()
+          shell("settings","put","secure","show_ime_with_hard_keyboard","0")
+          shell("wm","size","720x1550")
+          shell("wm","density","180")
+          shell("input","keyevent","82")
+          start()
+          tap("Создать локальный профиль",exact=True,scroll=True)
+          show("Открыть журнал",package_contains=pkg)
+          for name in ("v1","v2"):
+              adb("push",str(out/"fixtures"/(name+".gpmodule")),"/sdcard/Download/gp164-"+name+".gpmodule")
+          select_file("v1");confirm(1)
+          
+          def catalog():
+              start();tap("Мои продукты",exact=True,scroll=True)
+          def check_saved_link():
+              start();tap("План еды",exact=True,scroll=True)
+              show("RollbackQaOwnCard · 12.500 мл · FixtureOwnLabel · версия 1",package_contains=pkg)
+              tap("Состав плана",exact=True,scroll=True)
+              show("Строк с найденной версией своей карточки: 1 из 1",package_contains=pkg)
+              show("Углеводы: 0 г",package_contains=pkg)
+          catalog()
+          tap("Новый продукт",exact=True,scroll=True)
+          enter("Название продукта","RollbackQaOwnCard")
+          enter("Источник состава","FixtureOwnLabel")
+          enter("Углеводы на 100","0")
+          tap("Основа состава",exact=True,scroll=True)
+          tap("100 мл",exact=True)
+          tap("Сохранить продукт",exact=True,scroll=True)
+          show("Продукт сохранён.",package_contains=pkg)
+          tap("RollbackQaOwnCard\n100 мл · FixtureOwnLabel",exact=True,scroll=True)
+          tap("Добавить в черновик",exact=True,scroll=True)
+          show("Источник: FixtureOwnLabel · Версия карточки: 1",package_contains=pkg)
+          enter("Количество в плане","12.500")
+          tap("Сохранить в план",exact=True,scroll=True)
+          check_saved_link()
+          catalog()
+          tap("RollbackQaOwnCard\n100 мл · FixtureOwnLabel",exact=True,scroll=True)
+          tap("Изменить",exact=True,scroll=True)
+          tap("Источник состава",exact=True,scroll=True,edit_field=True)
+          shell("input","keyevent","KEYCODE_MOVE_END")
+          shell("input","text","V2")
+          show("FixtureOwnLabelV2",package_contains=pkg,focused_edit=True)
+          tap("Сохранить продукт",exact=True,scroll=True)
+          show("Продукт сохранён.",package_contains=pkg)
+          def fields():
+              enter("Название уже введённого препарата","LAB182SyntheticRecord")
+              enter("Количество уже введённого, ЕД","1.250")
+              tap("Тип введённого инсулина",exact=True,scroll=True);tap("Быстрый",exact=True)
+          
+          def time_and_review():
+              tap("Указать фактическое время",exact=True,scroll=True)
+              tap("OK",exact=True)
+              time.sleep(.8)
+              tap("OK",exact=True)
+              show("Время: ",package_contains=pkg)
+              tap("Проверить запись инъекции",exact=True,scroll=True)
+              show("Подтвердить запись сделанной инъекции",package_contains=pkg)
+              show("LAB182SyntheticRecord · быстрый · 1.25 ЕД",package_contains=pkg)
+              show("Фактическое время:",package_contains=pkg)
+          
+          def meal(label,clear=False):
+              shell("am","force-stop",pkg);start()
+              tap("Записать съеденное",exact=True,scroll=True)
+              if clear: tap("Новая запись",exact=True,scroll=True)
+              enter("Что съели",label);enter("Сколько съели","12.5")
+              tap("Единица съеденной порции",exact=True,scroll=True);tap("Граммы",exact=True)
+              tap("Проверить запись",exact=True,scroll=True);tap("Записать факт",exact=True)
+              show("Запись сохранена в журнале.",package_contains=pkg)
+          
+          def details():
+              shell("am","force-stop",pkg);start()
+              tap("Подробности записей",exact=True,scroll=True)
+          
+          def opened_meal():
+              tap("LAB182Chosen",scroll=True)
+              show("Код записи еды: ",package_contains=pkg)
+              shell("uiautomator","dump","/sdcard/gp182-proof.xml")
+              view=ET.fromstring(adb("exec-out","cat","/sdcard/gp182-proof.xml").strip())
+              ids=[m.group(1) for n in view.iter("node") if n.get("package")==pkg
+                  for m in [re.fullmatch(r"Код записи еды: ([a-f0-9-]{36})",n.get("text",""))] if m]
+              need(len(ids)==1,"Expected one exact meal code")
+              return ids[0]
+          
+          
+          meal("LAB182Chosen")
+          details()
+          code=opened_meal()
+          tap("Связать с уже сделанной инъекцией",exact=True,scroll=True)
+          show("Код выбранной записи еды: "+code,package_contains=pkg)
+          fields();time_and_review()
+          show("Код связанной еды: "+code,package_contains=pkg)
+          tap("Записать факт",exact=True)
+          show("Запись сохранена в журнале.",package_contains=pkg)
+          def open_source_settings():
+              start();tap("Состояние источника xDrip",exact=True,scroll=True)
+              show("Источник xDrip не настроен в этой сборке.",package_contains=pkg)
+              try:
+                  tap("Остановить просмотр V2",timeout=8,exact=True,scroll=True)
+              except RuntimeError:
+                  show("Включить просмотр как в V2",package_contains=pkg)
+              show("Включить просмотр как в V2",package_contains=pkg)
+          
+          tap_label="Время: местное · ревизия 0"
+          expected_label="Время: UTC · ревизия 1"
+          shell("svc","wifi","disable")
+          shell("svc","data","disable")
+          need(not shell("pm","list","packages","com.eveningoutpost.dexdrip"),"A live data provider is not permitted")
+          open_source_settings()
+          tap(tap_label,exact=True,scroll=True)
+          show(expected_label,package_contains=pkg)
+          
+          def check_all(version):
+              manager();show("Версия модуля "+str(version)+" активна",package_contains=pkg)
+              open_source_settings();show(expected_label,package_contains=pkg)
+              catalog();tap("RollbackQaOwnCard\n100 мл · FixtureOwnLabelV2",exact=True,scroll=True)
+              show("Версия: 2",package_contains=pkg)
+              show("Углеводы",package_contains=pkg)
+              check_saved_link()
+              details()
+              tap("Инъекция · быстрый · ",scroll=True)
+              show("Код связанной еды: "+code,package_contains=pkg)
+              tap("Открыть связанную запись еды",exact=True,scroll=True)
+              show("Код записи еды: "+code,package_contains=pkg)
+              show("LAB182Chosen",package_contains=pkg)
+              need(identity()==before,"Application changed installation")
+          check_all(1)
+          select_file("v2");confirm(2)
+          check_all(2)
+          shell("am","force-stop",pkg);check_all(2)
+          manager();tap("Вернуть проверенную версию",exact=True)
+          check_all(1)
+          shell("am","force-stop",pkg);check_all(1)
+          print("V4 API36 FOUR-DOMAIN MODULE CONTINUITY PASS",flush=True)
+          PYTHON
+          python3 -m py_compile "$RUNNER_TEMP/four-domain-probe.py"
+      - name: Verify four populated domains on one installation
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash -lc 'set -euo pipefail; serial="$(adb -e get-serialno)"; python3 "$RUNNER_TEMP/four-domain-probe.py" "$RUNNER_TEMP/gp164-core" "$serial"'
