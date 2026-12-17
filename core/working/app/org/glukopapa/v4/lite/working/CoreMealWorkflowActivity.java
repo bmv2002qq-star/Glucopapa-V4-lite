@@ -14,6 +14,7 @@ public final class CoreMealWorkflowActivity extends Activity {
     private LinearLayout rows;
     private Button clearSelection, openReview, openFact;
     private PlanFactContext reviewedPlan;
+    private SessionReviewStore.Plan selectedReviewPlan;
     private LinearLayout review;
     private boolean reviewRequested;
     private boolean selectionCleared;
@@ -71,7 +72,16 @@ public final class CoreMealWorkflowActivity extends Activity {
         clearSelection=new Button(this);
         clearSelection.setText("Снять выбор плана");
         clearSelection.setEnabled(false);
-        clearSelection.setOnClickListener(v->clearChosenDraft());
+        clearSelection.setOnClickListener(v->{
+            try{
+                if(selectedReviewPlan!=null){
+                    var store=new SessionReviewStore(this);
+                    var saved=store.reopen(selectedReviewPlan);
+                    if(saved!=null&&!store.cancel(saved))throw new IllegalStateException("Review changed");
+                }
+            }catch(RuntimeException failed){status.setText("Не удалось отменить сохранённый просмотр.");return;}
+            clearChosenDraft();
+        });
         box.addView(clearSelection);
         openReview=new Button(this);
         openReview.setText("Проверить данные плана");
@@ -108,7 +118,7 @@ public final class CoreMealWorkflowActivity extends Activity {
         rows.removeAllViews();
         review.removeAllViews();
         openReview.setEnabled(false);
-        reviewedPlan=null;if(openFact!=null)openFact.setEnabled(false);
+        reviewedPlan=null;selectedReviewPlan=null;if(openFact!=null)openFact.setEnabled(false);
         boolean hasSelection=getIntent().hasExtra("draft-revision") || getIntent().hasExtra("draft-digest") || getIntent().hasExtra("draft-epoch");
         clearSelection.setEnabled(hasSelection);
         if(!hasSelection){
@@ -143,10 +153,22 @@ public final class CoreMealWorkflowActivity extends Activity {
                 status.setText("Сохранённый черновик плана");
                 for(var r:view.rows())line(rows,r.caption());
                 openReview.setEnabled(true);
+                var exactContext=new PlanFactContext(epoch,rev,java.util.HexFormat.of().formatHex(expected));
+                selectedReviewPlan=new SessionReviewStore.Plan(WorkingOwnerState.PROFILE,epoch,rev,exactContext.digest());
                 if(reviewRequested){
-                    reviewedPlan=new PlanFactContext(epoch,rev,java.util.HexFormat.of().formatHex(expected));
+                    boolean resumed=false;
+                    try{
+                        var store=new SessionReviewStore(this);
+                        var saved=store.reopen(selectedReviewPlan);
+                        resumed=saved!=null;
+                        if(saved==null&&store.begin(selectedReviewPlan)==null)
+                            status.setText("Черновик проверен. Предыдущий сохранённый просмотр не открыт.");
+                    }catch(RuntimeException unavailable){status.setText("Черновик проверен. Сохранённый просмотр недоступен.");}
+                    reviewedPlan=exactContext;
                     openFact.setEnabled(true);
-                    line(review,"Данные перед расчётом").setTextSize(19);
+                    var heading=line(review,"Данные перед расчётом");
+                    heading.setTextSize(19);
+                    if(resumed)heading.setContentDescription("Данные перед расчётом. Сохранённый просмотр восстановлен.");
                     line(review,"Ревизия плана: "+view.revision()+" · строк: "+view.rows().size());
                     line(review,verifiedComposition);
                     line(review,"Расчёт недоступен. Доза не рассчитана, таймер не запущен.");
@@ -156,6 +178,7 @@ public final class CoreMealWorkflowActivity extends Activity {
     }
     private void clearChosenDraft(){
         selectionCleared=true;
+        selectedReviewPlan=null;
         reviewRequested=false;
         review.removeAllViews();
         openReview.setEnabled(false);
