@@ -39,3 +39,7 @@ The requirement does not prescribe an ID encoding, receipt count/format, or a ne
 ## Exact native journal review after clearing the form
 
 [Android 16, run 50010742529](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/50010742529) at `2c8611e5b14c903631ea2e55f033797eeefbbe01`: only a test workflow differs from prep `82cd340be300f54b74a11c35a0f40946e3691e9a`. After manual Q17 confirmation, restart and pending-form clearance, the existing journal opened the exact confirmed meal and an independent same-size meal as separate details. The fixture compared fact and profile state before and after viewing: no duplicate and no changed fact. This is native, synthetic 05B/05C evidence for the meal receipt and existing journal route. It does not add a session shortcut, prove all Q17 stages or injection, authorize any dose or timer, or replace acceptance on the exact owner APK.
+
+## Admission guard for an unavailable saved review
+
+[Android 16 native proof](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/50066096862) at `f6a40cc2a3bb249ff0350d76df6e812b69aca1fd`: ordinary synthetic plan review allows the existing factual action when its saved review is current; after restart, a fixture-only valid tuple from a future epoch permits read-only review but leaves the factual action disabled, with the persisted tuple unchanged and no pending attempt. Reused the exact tested `CoreMealWorkflowActivity` source, leaving the test workflow isolated. This does not implement dose calculation, a timer, or full M06 acceptance.

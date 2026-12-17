@@ -169,6 +169,7 @@ public final class CoreMealWorkflowActivity extends Activity {
                 selectedReviewPlan=new SessionReviewStore.Plan(WorkingOwnerState.PROFILE,epoch,rev,exactContext.digest());
                 if(reviewRequested){
                     boolean resumed=false;
+                    boolean hasExactSession=false;
                     try{
                         synchronized(PrivateMealPlan.FACT_CONTEXT_FENCE){
                             if(!exactContext.matches(this)){
@@ -179,12 +180,13 @@ public final class CoreMealWorkflowActivity extends Activity {
                             var store=new SessionReviewStore(this);
                             var saved=store.reopen(selectedReviewPlan);
                             resumed=saved!=null;
-                            if(saved==null&&store.beginVerified(selectedReviewPlan)==null)
+                            hasExactSession=saved!=null||store.beginVerified(selectedReviewPlan)!=null;
+                            if(!hasExactSession)
                                 status.setText("Черновик проверен. Предыдущий сохранённый просмотр не открыт.");
                         }
                     }catch(RuntimeException unavailable){status.setText("Черновик проверен. Сохранённый просмотр недоступен.");}
-                    reviewedPlan=exactContext;
-                    openFact.setEnabled(true);
+                    reviewedPlan=hasExactSession?exactContext:null;
+                    openFact.setEnabled(hasExactSession);
                     var heading=line(review,"Данные перед расчётом");
                     heading.setTextSize(19);
                     if(resumed)heading.setContentDescription("Данные перед расчётом. Сохранённый просмотр восстановлен.");
