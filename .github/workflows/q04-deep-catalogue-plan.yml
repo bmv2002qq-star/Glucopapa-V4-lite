@@ -1,0 +1,298 @@
+name: V4 Android16 Q04 deep catalogue to draft
+on:
+  push:
+    branches: [test/v4-q04-deep-catalogue-plan]
+    paths:
+      - '.github/workflows/public-v4-reference-catalogue.yml'
+      - 'tests/public-unified-core/reference-catalogue-probe.py'
+      - 'core/working/app/org/glukopapa/v4/lite/working/ReferenceFoodCatalogue.java'
+      - 'core/working/app/org/glukopapa/v4/lite/working/CorePlateActivity.java'
+permissions:
+  contents: read
+concurrency:
+  group: v4-q04-deep-catalogue-plan
+  cancel-in-progress: false
+jobs:
+  synthetic-lab:
+    if: "github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.event.repository.private == false && github.ref == 'refs/heads/test/v4-q04-deep-catalogue-plan'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Check out sanitized public candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reserve disk for a clean Android 16 AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h "$HOME/.android"
+          available_kib="$(df -Pk "$HOME/.android" | awk 'END {print $4}')"
+          test "$available_kib" -ge 10485760
+      - name: Prepare the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'platforms;android-36' 'build-tools;34.0.0' 'platform-tools' 'emulator'
+          printf 'ANDROID_SDK_ROOT=%s\nANDROID_HOME=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+      - name: Build disposable CORE with generated synthetic catalogue
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          teamtmp="$(mktemp -d)"
+          trap 'rm -rf "$teamtmp"' EXIT
+          mkdir -p "$RUNNER_TEMP/v4-reference-qa"
+          export WORK_UNSIGNED_CORE=true WORK_LEDGER_V2_FUNCTIONAL=true WORK_CORE_VERSION_CODE=1025
+          bash tools/build-work-pair.sh "$teamtmp/ordinary" core
+          mapfile -t apks < <(find "$teamtmp/ordinary" -maxdepth 1 -type f -name '*.apk')
+          [[ ${#apks[@]} -eq 1 ]]
+          python3 - "$teamtmp/fixture.json" <<'PY'
+          import json,sys
+          rev = "0b52de6722c36e957dd096fcf4dbf1f86ac4f33b498f8c3fb1cfba89746c4b50"
+          base = dict(category="QACategory", source="Synthetic UI only", note="No nutrition data",
+                      catalogRevision=rev, verificationStatus="reference_unverified",
+                      ownerCatalogApproval="APPROVED", allergens=None, basis="per_100g", unit="г",
+                      protein=None, fat=None, carbs=None, kcal=None, fiber=None, glycemicIndex=None,
+                      glycemicIndexStatus="not_applicable_no_carbohydrates")
+          product = dict(base,id="qa-product",name="RefQaProduct",kind="product",
+                         venueId=None,nutritionStatus="legacy_reference")
+          menu = dict(base,id="qa-menu",name="RefQaMenu",kind="venue_item",
+                      venueId="qa-venue",nutritionStatus="menu_named_estimated_macros")
+          with open(sys.argv[1],"x",encoding="utf8") as f:
+              json.dump(dict(version=rev,venues=[dict(id="qa-venue",name="QaVenue")],
+                             items=[dict(product,id=f'qa-deep-{i:02}',name=f'RefDeepRow{i:02}') for i in range(1,25)]+[menu]),f,ensure_ascii=False)
+          PY
+          python3 tools/verify-reference-catalog.py "$teamtmp/fixture.json"
+          cp "${apks[0]}" "$teamtmp/qa-only.apk"
+          python3 - "$teamtmp/qa-only.apk" "$teamtmp/fixture.json" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1],"a") as z:
+              assert "assets/reference-catalog.json" not in z.namelist()
+              z.write(sys.argv[2],"assets/reference-catalog.json",zipfile.ZIP_DEFLATED)
+          PY
+          export QA_TEMP_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$teamtmp/ephemeral.p12" \
+            -storepass:env QA_TEMP_PASS -keypass:env QA_TEMP_PASS -alias synthetic \
+            -keyalg RSA -keysize 2048 -dname 'CN=Disposable Android reference QA' -validity 2
+          sdk="$ANDROID_SDK_ROOT/build-tools/34.0.0"
+          "$sdk/zipalign" -f 4 "$teamtmp/qa-only.apk" "$teamtmp/aligned.apk"
+          "$sdk/apksigner" sign --ks "$teamtmp/ephemeral.p12" --ks-key-alias synthetic \
+            --ks-pass env:QA_TEMP_PASS --key-pass env:QA_TEMP_PASS \
+            --out "$RUNNER_TEMP/v4-reference-qa/core.apk" "$teamtmp/aligned.apk"
+          "$sdk/apksigner" verify "$RUNNER_TEMP/v4-reference-qa/core.apk"
+      - name: Enable KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=15
+          for attempt in {1..12}; do
+            if [[ -r /dev/kvm && -w /dev/kvm ]]; then exit 0; fi
+            sleep 1
+          done
+          ls -l /dev/kvm || true
+          exit 1
+      - name: Materialize disposable navigation probe
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/q04-deep-probe.py" <<'PYTHON'
+          """Android 16 emulator only; read-only reference flow using generated QA labels."""
+          import hashlib, os, pathlib, re, subprocess, sys, time
+          from xml.etree import ElementTree as ET
+          
+          out = pathlib.Path(sys.argv[1]).resolve()
+          serial = sys.argv[2]
+          pkg = "org.glukopapa.v4.lite.core"
+          main = pkg + "/org.glukopapa.v4.lite.working.WorkCoreActivity"
+          def adb(*args):
+              return subprocess.run(["adb","-s",serial,*args],check=True,timeout=90,stdout=subprocess.PIPE).stdout
+          def shell(*args): return adb("shell",*args).decode().strip()
+          def need(ok,message):
+              if not ok: raise RuntimeError(message)
+          def tap(find, timeout=45, scroll=False, document=False, exact=False, edit_field=False):
+              until=time.monotonic()+timeout
+              scrolled=0
+              while time.monotonic()<until:
+                  try:
+                      shell("rm","-f","/sdcard/gp162-probe-ui.xml")
+                      shell("uiautomator","dump","/sdcard/gp162-probe-ui.xml")
+                      root=ET.fromstring(adb("exec-out","cat","/sdcard/gp162-probe-ui.xml").strip())
+                      for n in root.iter("node"):
+                          labels=[n.get(k,"") for k in ("text","content-desc")]
+                          match=find.casefold() in [label.casefold() for label in labels] if exact else find in labels if document else any(find in label for label in labels)
+                          if match and (not document or "documentsui" in n.get("package","")):
+                              if edit_field and (n.get("class")!="android.widget.EditText" or n.get("package")!=pkg): continue
+                              x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
+                              if x2<=x1 or y2<=y1 or (find=="Создать локальный профиль" and y2-y1<30): continue
+                              shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                              return
+                      if scroll and scrolled < 4:
+                          for n in root.iter("node"):
+                              if n.get("scrollable")=="true":
+                                  x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
+                                  x=(x1+x2)//2
+                                  shell("input","swipe",str(x),str(y1+(y2-y1)*4//5),str(x),str(y1+(y2-y1)//5),"400")
+                                  scrolled+=1
+                                  break
+                  except (ET.ParseError, subprocess.SubprocessError): pass
+                  time.sleep(.4)
+              try:
+                  print("GP162 last tap UI:",[(n.get("package"),n.get("text"),n.get("content-desc")) for n in root.iter("node") if n.get("text") or n.get("content-desc")],flush=True)
+              except NameError: pass
+              raise RuntimeError("Not found: "+find)
+          def show(find,timeout=45,package_contains="",enabled=None,focused_edit=False):
+              until=time.monotonic()+timeout
+              while time.monotonic()<until:
+                  try:
+                      shell("rm","-f","/sdcard/gp162-probe-ui.xml")
+                      shell("uiautomator","dump","/sdcard/gp162-probe-ui.xml")
+                      root=ET.fromstring(adb("exec-out","cat","/sdcard/gp162-probe-ui.xml").strip())
+                      if any(package_contains in n.get("package","") and (enabled is None or n.get("enabled")==enabled) and (not focused_edit or (n.get("class")=="android.widget.EditText" and n.get("focused")=="true")) and any(find in n.get(k,"") for k in ("text","content-desc")) for n in root.iter("node")):return
+                  except (ET.ParseError, subprocess.SubprocessError): pass
+                  time.sleep(.4)
+              try:
+                  print("GP162 last UI:",[(n.get("package"),n.get("text"),n.get("content-desc")) for n in root.iter("node") if n.get("text") or n.get("content-desc")],flush=True)
+              except NameError: pass
+              try: print(adb("logcat","-d","-s","PlanSummary","AndroidRuntime").decode()[-7000:],flush=True)
+              except subprocess.SubprocessError: pass
+              raise RuntimeError("Not visible: "+find)
+          def start(): shell("am","start","-W","-f","0x10008000","-n",main)
+          def hide_ime():
+              ime=""
+              for _ in range(3):
+                  try: ime=shell("dumpsys","input_method");break
+                  except subprocess.CalledProcessError: time.sleep(.3)
+              if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:shell("input","keyevent","BACK")
+          
+          def enter(name,value):
+              tap(name,exact=True,scroll=True,edit_field=True)
+              show(name,timeout=12,package_contains=pkg,focused_edit=True)
+              shell("input","text",value)
+              show(value,timeout=12,package_contains=pkg,focused_edit=True)
+          
+          def visible_plan_row(expected):
+              last=[]
+              for i in range(6):
+                  shell("rm","-f","/sdcard/gp164-plan.xml")
+                  shell("uiautomator","dump","/sdcard/gp164-plan.xml")
+                  root=ET.fromstring(adb("exec-out","cat","/sdcard/gp164-plan.xml").strip())
+                  nodes=[n for n in root.iter("node") if n.get("package")==pkg]
+                  last=[n.get("text") for n in nodes if n.get("text")]
+                  if any(n.get("text")==expected for n in nodes):return
+                  panel=next((n for n in nodes if n.get("scrollable")=="true"),None)
+                  if panel is not None:
+                      x1,y1,x2,y2=map(int,re.findall(r"\d+",panel.get("bounds","")))
+                      x=(x1+x2)//2
+                      ybottom,ytop=y1+4*(y2-y1)//5,y1+(y2-y1)//4
+                      bottom,top=(ybottom,ytop) if i<3 else (ytop,ybottom)
+                      shell("input","swipe",str(x),str(bottom),str(x),str(top),"400")
+                  time.sleep(.35)
+              raise RuntimeError("Expected saved plan row "+expected+"; last UI: "+repr(last))
+          def add(label,amount,unit):
+              tap("Добавить в план",exact=True,scroll=True)
+              show("Строка плана",package_contains=pkg)
+              enter("Название в плане",label)
+              enter("Количество в плане",amount)
+              show("Строка плана",timeout=12,package_contains=pkg)
+              tap("Единица плана",exact=True,scroll=True);tap(unit,exact=True)
+              tap("Сохранить в план",exact=True,scroll=True)
+              visible_plan_row(label+" · "+amount+(" г" if unit=="Граммы" else " мл"))
+          
+          def visible_app_text():
+              dump="/sdcard/gp-reference-test.xml"
+              shell("rm","-f",dump)
+              shell("uiautomator","dump",dump)
+              return [n.attrib.get("text","") for n in ET.fromstring(adb("exec-out","cat",dump)).iter("node")
+                      if n.get("package")==pkg]
+          
+          def fresh_search(hint,value,expected,excluded):
+              enter(hint,value)
+              hide_ime()
+              tap("Найти в справочнике",exact=True,scroll=True)
+              show(expected,package_contains=pkg)
+              texts=visible_app_text()
+              need(expected in texts and excluded not in texts,"Reference tabs did not stay separate")
+          
+          need(serial.startswith("emulator-"),"Emulator serial required")
+          for prop,val in {"ro.build.version.sdk":"36","ro.hardware":"ranchu","ro.kernel.qemu":"1","sys.boot_completed":"1"}.items():
+              need(shell("getprop",prop)==val,"Wrong Android/emulator state")
+          need(shell("am","get-current-user")=="0","Fresh emulator user required")
+          need(not shell("pm","list","packages","org.glukopapa.v4.lite."),"Fresh emulator required")
+          need("Success" in adb("install",str(out/"core.apk")).decode(),"Single QA CORE failed to install")
+          def identity():
+              need(shell("pm","list","packages","org.glukopapa.v4.lite.").splitlines()==["package:"+pkg],"Unexpected companion")
+              paths=shell("pm","path",pkg).splitlines()
+              need(len(paths)==1 and paths[0].startswith("package:"),"Expected one installed APK")
+              info=shell("dumpsys","package",pkg)
+              first=re.search(r"(?m)^\s*firstInstallTime=([^\r\n]+)",info)
+              need(first is not None,"Missing first install time")
+              digest=shell("sha256sum",paths[0].removeprefix("package:")).split()[0]
+              need(digest==hashlib.sha256((out/"core.apk").read_bytes()).hexdigest(),"Wrong installed APK")
+              return digest,first.group(1)
+          
+          before=identity()
+          shell("settings","put","secure","show_ime_with_hard_keyboard","0")
+          shell("wm","size","720x1550")
+          shell("wm","density","180")
+          shell("input","keyevent","82")
+          start()
+          tap("Создать локальный профиль",exact=True,scroll=True)
+          show("Открыть журнал",package_contains=pkg)
+          start();tap("План еды",exact=True,scroll=True)
+          add("ReferenceQaDraft","12","Граммы")
+          add("ReferenceQaSecond","19","Миллилитры")
+          start();tap("Моя тарелка",exact=True,scroll=True)
+          show("Только просмотр",package_contains=pkg)
+          enter("Название или категория","RefDeepRow")
+          hide_ime()
+          tap("Найти в справочнике",exact=True,scroll=True)
+          show("RefDeepRow01",package_contains=pkg)
+          need("ReferenceQaDraft · 12 г" not in visible_app_text(),"Catalogue setup did not enter reference tab")
+          deep=False
+          for attempt in range(8):
+              texts=visible_app_text()
+              if not any("RefDeepRow01" in x for x in texts) and any(re.search(r"RefDeepRow(?:1[2-9]|20)",x) for x in texts):
+                  deep=True
+                  break
+              shell("input","swipe","350","1310","350","440","440")
+          need(deep,"Did not reach deep catalogue")
+          need("Составить план еды" in visible_app_text(),"Plan entry was not always reachable")
+          tap("Составить план еды",exact=True,scroll=False)
+          show("ReferenceQaDraft · 12 г",package_contains=pkg)
+          top=visible_app_text()
+          need("ReferenceQaDraft · 12 г" in top,"Opening the plan did not show its first row")
+          visible_plan_row("ReferenceQaSecond · 19 мл")
+          shell("am","force-stop",pkg)
+          start();tap("План еды",exact=True,scroll=True)
+          visible_plan_row("ReferenceQaDraft · 12 г")
+          visible_plan_row("ReferenceQaSecond · 19 мл")
+          need(identity()==before,"Navigation changed installation")
+          print("Q04 NATIVE DEEP CATALOGUE TO FIRST DRAFT ROW API36 PASS",flush=True)
+          PYTHON
+          python3 -m py_compile "$RUNNER_TEMP/q04-deep-probe.py"
+      - name: Verify deep catalogue opens first saved draft row
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash -lc 'set -euo pipefail; serial="$(adb -e get-serialno)"; python3 "$RUNNER_TEMP/q04-deep-probe.py" "$RUNNER_TEMP/v4-reference-qa" "$serial"'
