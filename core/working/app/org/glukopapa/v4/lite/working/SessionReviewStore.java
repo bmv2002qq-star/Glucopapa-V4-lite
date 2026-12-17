@@ -39,12 +39,17 @@ final class SessionReviewStore {
         return String.join("|","1",p.profile(),Long.toString(p.epoch()),Long.toString(p.revision()),p.digest(),
             r.session().toString(),r.request().toString());
     }
-    /** Call only on a fresh, explicit action. Refuse replacing a different pending review. */
-    Review begin(Plan plan){
+    /** Call only after explicit action and verification against the current CORE plan. */
+    Review beginVerified(Plan plan){
         Objects.requireNonNull(plan);
         synchronized(LOCK){
             Review existing=read();
-            if(existing!=null)return existing.plan().equals(plan)?existing:null;
+            if(existing!=null){
+                Plan earlier=existing.plan();
+                if(earlier.equals(plan))return existing;
+                if(!earlier.profile().equals(plan.profile())||plan.epoch()<earlier.epoch()
+                    ||(plan.epoch()==earlier.epoch()&&plan.revision()<=earlier.revision()))return null;
+            }
             Review created=new Review(plan,UUID.randomUUID(),UUID.randomUUID());
             if(!preferences.edit().putString(KEY,encode(created)).commit())throw new IllegalStateException("Review not saved");
             return created;
