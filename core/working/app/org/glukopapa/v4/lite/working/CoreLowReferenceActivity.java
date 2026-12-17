@@ -12,7 +12,7 @@ import org.glukopapa.v4.lite.plate.ManualCatalog;
 import org.glukopapa.v4.lite.plate.PortionLedger.Unit;
 import org.glukopapa.v4.lite.plate.PrivateManualCatalog;
 
-/** Non-calculating LOW entry: exact declared composition, no CGM reads and no fact writes. */
+/** Non-calculating LOW entry: exact declared composition, no CGM reads; an explicit owner-confirmed portion can be recorded. */
 public final class CoreLowReferenceActivity extends Activity {
     private final java.util.concurrent.ExecutorService io=Executors.newSingleThreadExecutor();
     private TextView info;
@@ -21,13 +21,21 @@ public final class CoreLowReferenceActivity extends Activity {
     private TextView portion;
     private ManualCatalog.Version selected;
     private AlertDialog products;
-    private boolean foreground;
-    private long generation;
+    private volatile boolean foreground;
+    private volatile long generation;
+    private Button record, reset;
+    private TextView outcome;
+    private boolean busy;
+    private OwnerMealSubmission.LowOutcome state=OwnerMealSubmission.LowOutcome.UNKNOWN;
+    private BigDecimal reviewed;
+    private java.time.Instant reviewWall;
+    private long reviewElapsed, reviewEpoch;
 
     private boolean ready(){return foreground&&!isFinishing()&&!isDestroyed()&&
         WorkLedgerMode.canStart(this)&&new WorkingOwnerState(this).ready();}
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         var body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         int pad=Math.round(16*getResources().getDisplayMetrics().density);
         body.setOnApplyWindowInsetsListener((v,i)->{
@@ -48,24 +56,27 @@ public final class CoreLowReferenceActivity extends Activity {
         showPortion=new Button(this);showPortion.setText("Показать углеводы в указанной порции");body.addView(showPortion);
         showPortion.setOnClickListener(v->readPortion());
         portion=line(body,"");
+        record=protectedButton(body,"Дал еду — записать в журнал",this::submit);
+        reset=protectedButton(body,"Новая запись",()->readReceipt(true));
+        outcome=line(body,"");
         amount.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){
-                if(selected!=null){generation++;portion.setText("");showPortion.setEnabled(!s.toString().isBlank());}
+                if(selected!=null){generation++;invalidate();portion.setText("");showPortion.setEnabled(!s.toString().isBlank());}
             }
             public void afterTextChanged(android.text.Editable e){}
         });
         clearPortion();
-        line(body,"Прогноз сахара недоступен. Подбор количества и запись в журнал с этого экрана не выполняются.");
+        line(body,"Прогноз сахара недоступен. Подбор количества недоступен. В журнал попадёт только указанная порция.");
         var scroll=new ScrollView(this);scroll.addView(body);setContentView(scroll);body.requestApplyInsets();
     }
     @Override protected void onResume(){
         super.onResume();foreground=true;
         if(!ready()){finish();return;}
-        choose.setEnabled(true);
+        clearPortion();readReceipt(false);
     }
     private void readProducts(){
-        if(!ready()||products!=null&&products.isShowing())return;
+        if(!ready()||busy||products!=null&&products.isShowing())return;
         long token=++generation;choose.setEnabled(false);
         io.execute(()->{
             try(var db=new PrivateManualCatalog(this,WorkingOwnerState.PROFILE)){
@@ -122,7 +133,7 @@ public final class CoreLowReferenceActivity extends Activity {
     }
     private void readPortion(){
         var expected=selected;
-        if(!ready()||expected==null)return;
+        if(!ready()||busy||expected==null)return;
         String raw=amount.getText().toString().strip().replace(',','.');
         final BigDecimal quantity;
         try{
@@ -131,8 +142,11 @@ public final class CoreLowReferenceActivity extends Activity {
             if(quantity.signum()<=0)throw new IllegalArgumentException();
         }catch(IllegalArgumentException invalid){portion.setText("Укажите положительное количество порции.");return;}
         long token=++generation;
-        portion.setText("");
+        invalidate();portion.setText("");
+        var wall=java.time.Instant.now();
+        long elapsed=android.os.SystemClock.elapsedRealtime();
         io.execute(()->{
+            long epoch=WorkLedgerMode.functional()?CoreMealWorkflowActivity.activeEpoch(this):-1;
             String result="Карточка изменилась или скрыта. Выберите продукт снова.";
             try(var db=new PrivateManualCatalog(this,WorkingOwnerState.PROFILE)){
                 for(var p:db.visible()){
@@ -145,19 +159,78 @@ public final class CoreLowReferenceActivity extends Activity {
                 }
             }catch(RuntimeException unavailable){result="Состав порции недоступен.";}
             String value=result;
-            runOnUiThread(()->{if(ready()&&token==generation&&selected==expected)portion.setText(value);});
+            runOnUiThread(()->{
+                if(!ready()||token!=generation||selected!=expected)return;
+                portion.setText(value);
+                if(epoch>=0&&value.startsWith("Углеводы в указанной порции:")){
+                    reviewed=quantity;reviewWall=wall;reviewElapsed=elapsed;reviewEpoch=epoch;
+                    record.setEnabled(state==OwnerMealSubmission.LowOutcome.EMPTY);
+                }
+            });
         });
     }
     private void clearPortion(){
-        selected=null;amount.setText("");amount.setVisibility(android.view.View.GONE);
+        invalidate();selected=null;amount.setText("");amount.setVisibility(android.view.View.GONE);
         showPortion.setVisibility(android.view.View.GONE);showPortion.setEnabled(false);portion.setText("");
     }
-    @Override protected void onStop(){
+    @Override protected void onPause(){
         foreground=false;generation++;
         if(products!=null)products.dismiss();
         if(amount!=null)clearPortion();
         if(info!=null)info.setText("Выберите свой продукт, чтобы посмотреть указанный состав.");
-        super.onStop();
+        super.onPause();
+    }
+    private Button protectedButton(LinearLayout body,String label,Runnable yes){
+        var b=new Button(this);b.setText(label);b.setEnabled(false);b.setFilterTouchesWhenObscured(true);
+        b.setOnTouchListener((v,e)->(e.getFlags()&(android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED
+            |android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0);
+        b.setOnClickListener(v->{if(ready()&&!busy&&hasWindowFocus())yes.run();});
+        body.addView(b);return b;
+    }
+    private void invalidate(){reviewed=null;if(record!=null)record.setEnabled(false);}
+    private boolean canWrite(long ticket){
+        return ticket==generation&&foreground&&WorkLedgerMode.functional()&&WorkLedgerMode.canStart(this)
+            &&new WorkingOwnerState(this).ready();
+    }
+    private void begin(){
+        busy=true;choose.setEnabled(false);amount.setEnabled(false);showPortion.setEnabled(false);
+        reset.setEnabled(false);invalidate();
+    }
+    private void submit(){
+        var card=selected;var quantity=reviewed;long epoch=reviewEpoch;
+        if(state!=OwnerMealSubmission.LowOutcome.EMPTY||card==null||quantity==null)return;
+        final java.time.Instant now;
+        try{now=LocalMealConfirmationClock.checked(reviewWall,reviewElapsed,java.time.Instant.now(),
+            android.os.SystemClock.elapsedRealtime());}
+        catch(IllegalArgumentException expired){invalidate();outcome.setText("Проверьте порцию заново.");return;}
+        long ticket=++generation;begin();
+        io.execute(()->{
+            var result=OwnerMealSubmission.submitLow(this,epoch,card,quantity,now,now,()->canWrite(ticket));
+            runOnUiThread(()->{if(ticket==generation&&ready())displayRecord(result);});
+        });
+    }
+    private void readReceipt(boolean clear){
+        long ticket=++generation;begin();
+        io.execute(()->{
+            var result=canWrite(ticket)?OwnerMealSubmission.readLow(this,clear):OwnerMealSubmission.LowOutcome.UNKNOWN;
+            runOnUiThread(()->{if(ticket==generation&&ready()){
+                if(clear)clearPortion();
+                displayRecord(result);
+            }});
+        });
+    }
+    private void displayRecord(OwnerMealSubmission.LowOutcome result){
+        busy=false;state=result;choose.setEnabled(true);amount.setEnabled(true);
+        showPortion.setEnabled(selected!=null&&!amount.getText().toString().isBlank());
+        reset.setEnabled(result==OwnerMealSubmission.LowOutcome.SAVED||
+            result==OwnerMealSubmission.LowOutcome.UNRECORDED||result==OwnerMealSubmission.LowOutcome.STALE);
+        outcome.setText(switch(result){
+            case EMPTY -> "";
+            case SAVED -> "Запись сохранена в журнале.";
+            case UNRECORDED -> "Порция не записана. Для новой попытки проверьте порцию заново.";
+            case STALE -> "Каталог или журнал изменился. Проверьте порцию заново.";
+            case UNKNOWN -> "Не удалось подтвердить состояние записи. Проверьте журнал.";
+        });
     }
     @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
     private TextView line(LinearLayout owner,String value){var v=new TextView(this);v.setText(value);owner.addView(v);return v;}
