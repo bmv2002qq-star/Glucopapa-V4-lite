@@ -1,0 +1,21 @@
+name: V4 Q17 isolated receipt identity
+on:
+  push:
+    branches: [migration/public-v4-q17-receipt-fence]
+permissions:
+  contents: read
+jobs:
+  receipt:
+    if: github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.event.repository.private == false && github.ref == 'refs/heads/migration/public-v4-q17-receipt-fence'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test pure receipt attribution (no APK, data, or keys)
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/q17"
+          javac --release 17 -d "$RUNNER_TEMP/q17" tests/q17-receipt-fence/*.java
+          java -cp "$RUNNER_TEMP/q17" org.glukopapa.v4.lite.working.SessionReceiptFenceTest
