@@ -40,16 +40,18 @@ public final class CoreHighContextActivity extends Activity {
         values.removeAllViews();
         long ticket=++generation;
         io.execute(()->{
+            Object stamp=OwnerContextRestoreFence.capture();
             WorkOwnerParameterNotes.HighContext loaded=null;
-            try{loaded=WorkOwnerParameterNotes.readHighContext(this);}
+            try{if(stamp!=null)loaded=WorkOwnerParameterNotes.readHighContext(this);}
             catch(IOException|RuntimeException ignored){}
             var context=loaded;
             runOnUiThread(()->{
                 if(ticket!=generation||!ready())return;
-                if(context==null){line(values,"Сохранённые настройки недоступны.");return;}
+                if(context==null||!OwnerContextRestoreFence.publish(stamp,()->{
                 line(values,"Цель владельца: "+(context.ownerTarget().isEmpty()?"не указана":context.ownerTarget()+" ммоль/л"));
                 line(values,context.illness());
                 line(values,context.activityLevel());
+                }))line(values,"Сохранённые настройки недоступны.");
             });
         });
     }
