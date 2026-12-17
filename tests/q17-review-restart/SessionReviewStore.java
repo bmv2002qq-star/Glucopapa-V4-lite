@@ -60,7 +60,8 @@ final class SessionReviewStore {
     boolean cancel(Review expected){
         Objects.requireNonNull(expected);
         synchronized(LOCK){
-            if(!expected.equals(read()))return false;
+            Review existing=read();
+            if(existing==null||!expected.equals(existing))return false;
             if(!preferences.edit().remove(KEY).commit())throw new IllegalStateException("Cancellation not saved");
             return true;
         }
