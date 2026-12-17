@@ -47,6 +47,16 @@ public final class CoreLocalMealActivity extends Activity {
             if(sessionReview!=null&&(planLink==null||!sessionReview.matches("[a-f0-9-]{36}:[a-f0-9-]{36}")))
                 throw new IllegalArgumentException("Invalid review scope");
         }
+        String ledgerRequest(){
+            if(sessionReview==null)return id;
+            // The ledger receipt and its archive now carry the session and the operation atomically.
+            // The review's second UUID is authority fencing, not the per-meal operation ID.
+            String session=sessionReview.substring(0,36);
+            String operation=UUID.fromString(id).toString();
+            if(!UUID.fromString(session).toString().equals(session)||!operation.equals(id))
+                throw new IllegalArgumentException("Noncanonical Q17 operation");
+            return "q17:"+session+":"+operation;
+        }
         FactCodec.Meal meal(){
             var unknown=new FactCodec.Nutrients(null,null,null,null);
             return new FactCodec.Meal(List.of(new FactCodec.MealLine("local-row",food,"manual-record","1",
@@ -114,7 +124,7 @@ public final class CoreLocalMealActivity extends Activity {
     private CoreFactLedger.Status readState(CoreFactLedger ledger,Attempt a){
         var head=ledger.head(WorkingOwnerState.PROFILE);
         if(head==null || head.epoch()!=a.epoch())return CoreFactLedger.Status.STALE_EPOCH;
-        return ledger.lookup(new CoreFactLedger.Scope(WorkingOwnerState.PROFILE,"M02",a.epoch(),a.id())).status();
+        return ledger.lookup(new CoreFactLedger.Scope(WorkingOwnerState.PROFILE,"M02",a.epoch(),a.ledgerRequest())).status();
     }
     private boolean currentQ17(String scope,String link,long epoch){
         if(scope==null)return true;
@@ -221,7 +231,7 @@ public final class CoreLocalMealActivity extends Activity {
                                 && store(a)))){
                             if(ticket==generation&&foreground&&ownerReady()){
                                 var scope=new ConfirmedFactWriter.VerifiedScope(WorkingOwnerState.PROFILE,a.epoch(),ConfirmedFactWriter.Role.M02);
-                                new ConfirmedFactWriter(ledger).confirmMeal(scope,a.id(),a.at(),a.confirmed(),a.meal());
+                                new ConfirmedFactWriter(ledger).confirmMeal(scope,a.ledgerRequest(),a.at(),a.confirmed(),a.meal());
                             }
                         }
                     }catch(RuntimeException refused){}
