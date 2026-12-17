@@ -271,4 +271,71 @@ final class OwnerMealSubmission {
             }
         }
     }
+
+    enum LowOutcome { EMPTY, SAVED, UNRECORDED, STALE, UNKNOWN }
+    private static android.content.SharedPreferences lowPending(android.content.Context context){
+        return context.getSharedPreferences("private-low-meal-attempt",android.content.Context.MODE_PRIVATE);
+    }
+    private static LowOutcome lowOutcome(CoreFactLedger ledger,android.content.SharedPreferences pending){
+        if(!pending.contains("request"))return LowOutcome.EMPTY;
+        var request=pending.getString("request","");
+        long epoch=pending.getLong("epoch",-1);
+        var digest=pending.getString("digest","");
+        if(!request.matches("low:[a-f0-9-]{36}")||epoch<0||!digest.matches("[a-f0-9]{64}"))
+            return LowOutcome.UNKNOWN;
+        var receipt=ledger.lookup(new CoreFactLedger.Scope(WorkingOwnerState.PROFILE,"M02",epoch,request));
+        return switch(receipt.status()){
+            case COMMITTED -> digest.equals(receipt.digest())?LowOutcome.SAVED:LowOutcome.UNKNOWN;
+            case NOT_FOUND -> LowOutcome.UNRECORDED;
+            case STALE_EPOCH -> LowOutcome.STALE;
+            default -> LowOutcome.UNKNOWN;
+        };
+    }
+    static LowOutcome readLow(android.content.Context context,boolean clearResolved){
+        synchronized(PENDING_LOCK){
+            try(var ledger=new CoreFactLedger(context)){
+                var pending=lowPending(context);
+                var outcome=lowOutcome(ledger,pending);
+                if(clearResolved&&(outcome==LowOutcome.SAVED||outcome==LowOutcome.UNRECORDED||outcome==LowOutcome.STALE))
+                    return pending.edit().clear().commit()?LowOutcome.EMPTY:LowOutcome.UNKNOWN;
+                return outcome;
+            }catch(RuntimeException unavailable){return LowOutcome.UNKNOWN;}
+        }
+    }
+    static LowOutcome submitLow(android.content.Context context,long epoch,
+        org.glukopapa.v4.lite.plate.ManualCatalog.Version selected,BigDecimal portion,Instant at,Instant confirmed,
+        java.util.function.BooleanSupplier current){
+        synchronized(PENDING_LOCK){
+            synchronized(WorkingOwnerState.RECORD_GRANTS_LOCK){
+                var pending=lowPending(context);
+                try(var ledger=new CoreFactLedger(context);
+                    var catalog=new org.glukopapa.v4.lite.plate.PrivateManualCatalog(context,WorkingOwnerState.PROFILE)){
+                    var previous=lowOutcome(ledger,pending);
+                    if(previous!=LowOutcome.EMPTY)return previous;
+                    var head=ledger.head(WorkingOwnerState.PROFILE);
+                    if(head==null||head.epoch()!=epoch||!current.getAsBoolean())return LowOutcome.STALE;
+                    // No plan or Q17 authority. Do not acquire FACT_CONTEXT_FENCE before catalogue.
+                    catalog.commitWhileVisible(selected.id(),selected.revision(),()->{
+                        if(!current.getAsBoolean())return false;
+                        var unit=selected.product().basis()==org.glukopapa.v4.lite.plate.PortionLedger.Unit.G
+                            ?FactCodec.Unit.G:FactCodec.Unit.ML;
+                        var unknown=new FactCodec.Nutrients(null,null,null,null);
+                        var meal=new FactCodec.Meal(List.of(new FactCodec.MealLine(selected.id(),selected.displayName(),
+                            selected.declaredSource(),Long.toString(selected.revision()),unit,portion,unknown)),null);
+                        var scope=new ConfirmedFactWriter.VerifiedScope(WorkingOwnerState.PROFILE,epoch,ConfirmedFactWriter.Role.M02);
+                        String request="low:"+UUID.randomUUID();
+                        var command=new CoreFactLedger.Command(scope.key(request),CoreFactLedger.Kind.MEAL,at,confirmed,null,
+                            WorkingFactPayload.encode(new WorkingFactPayload.MealFact(meal)));
+                        if(pending.edit().putString("request",request).putLong("epoch",epoch)
+                            .putString("digest",CoreFactLedger.digest(command)).commit()&&current.getAsBoolean())
+                            new ConfirmedFactWriter(ledger).confirmMeal(scope,request,at,confirmed,meal);
+                        return true;
+                    });
+                }catch(RuntimeException refused){}
+                // A catalogue exception cannot roll back CORE; never infer failure from it.
+                var readBack=readLow(context,false);
+                return readBack==LowOutcome.EMPTY?LowOutcome.STALE:readBack;
+            }
+        }
+    }
 }
