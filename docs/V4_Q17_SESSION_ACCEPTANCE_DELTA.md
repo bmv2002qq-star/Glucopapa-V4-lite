@@ -18,3 +18,7 @@ The current payload labels a source plan by epoch, revision and digest. Its pend
 4. Check cancellation and stale context at the relevant boundaries: no accidental fact, no automatic matching, no duplicate; confirmed prior facts are never removed by cancelling a later step.
 
 The requirement does not prescribe an ID encoding, receipt count/format, or a new DB schema. Use synthetic fixtures only. A successful partial proof does not validate LOW/HIGH/M06, establish a timer, or close the full five-stage Q17 flow.
+
+## Partial Android evidence
+
+[Android 16 run 49956365089](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49956365089) at `05a810a73c67d625781691f74411e34b2994eb4d` compiled the existing CORE ledger/writer into an isolated instrumentation APK. It seeded two distinct same-time meal requests and reopened SQLite. Attribution refused the alternate committed receipt and a missing request, recovered the exact receipt twice and left both facts and head unchanged. This is not process-death recovery, a session store or wiring into the owner app. Do not rerun this unchanged receipt case as a substitute for session persistence.
