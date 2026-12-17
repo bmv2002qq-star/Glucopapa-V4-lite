@@ -22,3 +22,7 @@ The requirement does not prescribe an ID encoding, receipt count/format, or a ne
 ## Partial Android evidence
 
 [Android 16 run 49956365089](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49956365089) at `05a810a73c67d625781691f74411e34b2994eb4d` compiled the existing CORE ledger/writer into an isolated instrumentation APK. It seeded two distinct same-time meal requests and reopened SQLite. Attribution refused the alternate committed receipt and a missing request, recovered the exact receipt twice and left both facts and head unchanged. This is not process-death recovery, a session store or wiring into the owner app. Do not rerun this unchanged receipt case as a substitute for session persistence.
+
+## User-entry proof
+
+[Android 16 run 49973207530](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49973207530) at `5c210df33fd06e432d87b866d1f6b7bfd282634c`: fixed the stale prior review blocking a newer verified plan. The ordinary disposable APK verified explicit reopening, durable cancellation, a fresh review for edited plan, retained draft and empty journal. Only the two byte-identical application files were promoted to release prep. Exact session-to-factual-operation attachment remains open; this proof does not change recording authority, enable computation/timer or sign an owner APK. Unsigned CORE 1029 predates this source and is not its APK.
