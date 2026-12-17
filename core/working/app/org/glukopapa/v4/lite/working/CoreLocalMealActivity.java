@@ -20,7 +20,7 @@ import org.glukopapa.v4.lite.contract.FactCodec;
 
 /** A local owner explicitly records a measured meal. No plan, dose, or estimate enters this route. */
 public final class CoreLocalMealActivity extends Activity {
-    private static final Object PENDING_LOCK=new Object();
+    private static final Object PENDING_LOCK=OwnerMealSubmission.PENDING_LOCK;
     private final java.util.concurrent.ExecutorService io=Executors.newSingleThreadExecutor();
     private android.content.SharedPreferences pending;
     private TextView status;
@@ -218,9 +218,7 @@ public final class CoreLocalMealActivity extends Activity {
     private void submit(Attempt a,boolean retrying){
         long ticket=++generation;busy=true;controls(false,false,false);status.setText("Проверяю запись…");
         io.execute(()->{
-            synchronized(PENDING_LOCK){
-                synchronized(WorkingOwnerState.RECORD_GRANTS_LOCK){
-                  synchronized(PrivateMealPlan.FACT_CONTEXT_FENCE){
+            OwnerMealSubmission.planScoped(()->{
                     try(var ledger=new CoreFactLedger(this)){
                         var present=loadPending();
                         if(ticket==generation&&foreground&&ownerReady()&&readState(ledger,a)==CoreFactLedger.Status.NOT_FOUND
@@ -235,9 +233,7 @@ public final class CoreLocalMealActivity extends Activity {
                             }
                         }
                     }catch(RuntimeException refused){}
-                  }
-                }
-            }
+            });
             runOnUiThread(()->{if(ticket==generation&&foreground&&!isFinishing())readLatest();});
         });
     }
@@ -261,5 +257,18 @@ public final class CoreLocalMealActivity extends Activity {
                 name.setText("");amount.setText("");unit.setSelection(0);readLatest();
             }});
         });
+    }
+}
+
+/** Shared serialization for explicit owner meal submissions. Does not grant UI authority. */
+final class OwnerMealSubmission {
+    static final Object PENDING_LOCK=new Object();
+    private OwnerMealSubmission(){}
+    static void planScoped(Runnable action){
+        synchronized(PENDING_LOCK){
+            synchronized(WorkingOwnerState.RECORD_GRANTS_LOCK){
+                synchronized(PrivateMealPlan.FACT_CONTEXT_FENCE){action.run();}
+            }
+        }
     }
 }
