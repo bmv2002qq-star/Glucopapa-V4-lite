@@ -78,6 +78,29 @@ public final class PrivateManualCatalog extends SQLiteOpenHelper {
             return c.moveToFirst()?Optional.of(parse(c)):Optional.empty();
         }
     }
+    /** Run a narrow synchronous operation on the exact current visible version.
+     *  Writer reservation prevents a competing catalogue change until the operation returns.
+     *  The callback must not write this catalogue or acquire a lock in reverse catalogue order. */
+    public <T> Optional<T> whileCurrentVisible(String product,long revision,java.util.function.Function<Version,T> operation) {
+        id(product);
+        if(revision<1 || revision>9007199254740991L)throw new IllegalArgumentException("Version");
+        java.util.Objects.requireNonNull(operation);
+        var db=getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            var head=head(db,product);
+            if(head==null||head.hidden()||head.revision()!=revision)return Optional.empty();
+            Version found;
+            try(var c=db.rawQuery("SELECT id,rev,name,source,basis,carbs,protein,fat,kcal FROM product_version WHERE profile=? AND id=? AND rev=?",
+                    new String[]{profile,product,Long.toString(revision)})){
+                if(!c.moveToFirst())return Optional.empty();
+                found=parse(c);
+            }
+            var result=java.util.Objects.requireNonNull(operation.apply(found));
+            db.setTransactionSuccessful();
+            return Optional.of(result);
+        }finally{db.endTransaction();}
+    }
     public List<Version> visible() { return byVisibility(false); }
     public List<Version> hidden() { return byVisibility(true); }
     public void changeVisibility(String product,long expectedRevision,boolean toHidden) {

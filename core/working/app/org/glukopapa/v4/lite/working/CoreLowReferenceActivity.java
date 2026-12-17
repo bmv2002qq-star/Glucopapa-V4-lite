@@ -135,14 +135,12 @@ public final class CoreLowReferenceActivity extends Activity {
         io.execute(()->{
             String result="Карточка изменилась или скрыта. Выберите продукт снова.";
             try(var db=new PrivateManualCatalog(this,WorkingOwnerState.PROFILE)){
-                for(var p:db.visible()){
-                    if(!expected.id().equals(p.id())||expected.revision()!=p.revision())continue;
+                result=db.whileCurrentVisible(expected.id(),expected.revision(),p->{
                     var part=new org.glukopapa.v4.lite.plate.PortionLedger.Portion("reference",p.product(),p.product().basis(),quantity);
                     var total=org.glukopapa.v4.lite.plate.PortionLedger.nutrition(java.util.List.of(part)).carbsG();
-                    result="Углеводы в указанной порции: "+(total.unknownCount()!=0||total.knownSum()==null
+                    return "Углеводы в указанной порции: "+(total.unknownCount()!=0||total.knownSum()==null
                         ?"не указаны":total.knownSum().stripTrailingZeros().toPlainString()+" г");
-                    break;
-                }
+                }).orElse(result);
             }catch(RuntimeException unavailable){result="Состав порции недоступен.";}
             String value=result;
             runOnUiThread(()->{if(ready()&&token==generation&&selected==expected)portion.setText(value);});
