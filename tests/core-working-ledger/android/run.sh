@@ -8,7 +8,7 @@ api="$sdk/platforms/android-35/android.jar"
 mode="${1:-build}"
 out="${2:-artifacts}"
 runner="${3:-LedgerInstrument}"
-case "$runner" in LedgerInstrument|TypedWriterInstrument|JournalReadInstrument|JournalNutritionCapInstrument|JournalPortInstrument|FactIntakeInstrument|FactReviewInstrument|FactInboxInstrument|CatalogStoreInstrument|LedgerBackupInstrument|LedgerReceiptProjectionInstrument|LedgerRestoreInstrument|ProtectedOriginalInstrument|ArchiveCompareInstrument|LedgerRollbackInstrument|LedgerLateReceiptRollbackInstrument|NativeRestoreReceiptInstrument|CgmStoreInstrument|CgmBatchInstrument|CgmProjectionInstrument|CgmHistoryViewInstrument|CgmArchiveIsolationInstrument|Q17ReceiptFenceInstrument|CorrectionPreviewInstrument|CorrectionMigrationInstrument|CorrectionAppendInstrument|CorrectionArchiveInstrument|CorrectionRestoreInstrument|CorrectionRestoreRollbackInstrument|CorrectionLegacyArchiveInstrument|CorrectionProjectionInstrument|CorrectionNativeInstrument|CorrectionFilesInstrument) ;; *) exit 2 ;; esac
+case "$runner" in LedgerInstrument|TypedWriterInstrument|JournalReadInstrument|JournalNutritionCapInstrument|JournalPortInstrument|FactIntakeInstrument|FactReviewInstrument|FactInboxInstrument|CatalogStoreInstrument|LedgerBackupInstrument|LedgerReceiptProjectionInstrument|LedgerRestoreInstrument|ProtectedOriginalInstrument|ArchiveCompareInstrument|LedgerRollbackInstrument|LedgerLateReceiptRollbackInstrument|NativeRestoreReceiptInstrument|CgmStoreInstrument|CgmBatchInstrument|CgmProjectionInstrument|CgmHistoryViewInstrument|CgmArchiveIsolationInstrument|Q17ReceiptFenceInstrument|Q17ReviewRestartInstrument|CorrectionPreviewInstrument|CorrectionMigrationInstrument|CorrectionAppendInstrument|CorrectionArchiveInstrument|CorrectionRestoreInstrument|CorrectionRestoreRollbackInstrument|CorrectionLegacyArchiveInstrument|CorrectionProjectionInstrument|CorrectionNativeInstrument|CorrectionFilesInstrument) ;; *) exit 2 ;; esac
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 testdir=tests/core-working-ledger/android
 if [[ "$mode" == build ]]; then
@@ -25,6 +25,10 @@ if [[ "$mode" == build ]]; then
       core/working/app/org/glukopapa/v4/lite/working/WorkWebHistoryArchive.java)
     sed '/<\/manifest>/i\    <instrumentation android:name="org.glukopapa.v4.lite.working.CgmArchiveIsolationInstrument" android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />' "$manifest" > "$tmp/archive-manifest.xml"
     manifest="$tmp/archive-manifest.xml"
+  elif [[ "$runner" == Q17ReviewRestartInstrument ]]; then
+    qa_args=(tests/q17-review-restart/SessionReviewStore.java tests/q17-review-restart/Q17ReviewRestartInstrument.java)
+    sed '/<\/manifest>/i\    <instrumentation android:name="org.glukopapa.v4.lite.working.Q17ReviewRestartInstrument" android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />' "$manifest" > "$tmp/q17-review-manifest.xml"
+    manifest="$tmp/q17-review-manifest.xml"
   elif [[ "$runner" == Q17ReceiptFenceInstrument ]]; then
     qa_args=(tests/q17-receipt-fence/SessionReceiptFence.java tests/q17-receipt-fence/Q17ReceiptFenceInstrument.java)
     sed '/<\/manifest>/i\    <instrumentation android:name="org.glukopapa.v4.lite.working.Q17ReceiptFenceInstrument" android:targetPackage="org.glukopapa.v4.lite.core.ledgerprobe" />' "$manifest" > "$tmp/q17-receipt-manifest.xml"
