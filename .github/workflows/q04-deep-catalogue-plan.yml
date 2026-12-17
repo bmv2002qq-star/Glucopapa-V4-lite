@@ -2,11 +2,6 @@ name: V4 Android16 Q04 deep catalogue to draft
 on:
   push:
     branches: [test/v4-q04-deep-catalogue-plan]
-    paths:
-      - '.github/workflows/public-v4-reference-catalogue.yml'
-      - 'tests/public-unified-core/reference-catalogue-probe.py'
-      - 'core/working/app/org/glukopapa/v4/lite/working/ReferenceFoodCatalogue.java'
-      - 'core/working/app/org/glukopapa/v4/lite/working/CorePlateActivity.java'
 permissions:
   contents: read
 concurrency:
