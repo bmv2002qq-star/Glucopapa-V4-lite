@@ -147,6 +147,7 @@ final class WorkingCorrectionRestore {
 
     private void replace(SQLiteDatabase source,Review review,long epoch)throws IOException {
         var profile=review.profile;
+        try(var publication=OwnerContextRestoreFence.begin()) {
         db.beginTransaction();
         try{
             if(!owned(profile)||!review.current.equals(stamp(profile)))throw new IOException("Stale review");
@@ -182,6 +183,7 @@ final class WorkingCorrectionRestore {
             db.setTransactionSuccessful();
         }catch(android.database.sqlite.SQLiteException e){throw new IOException("V2 restore rolled back",e);}
         finally{db.endTransaction();}
+        }
     }
 
     private long copy(SQLiteDatabase source,Table table,String profile)throws IOException {
