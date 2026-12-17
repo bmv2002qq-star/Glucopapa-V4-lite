@@ -95,6 +95,7 @@ final class WorkingLedgerRestore {
                     long epoch=high+1;
                     var path=protectOriginal(review,password);
                     var live=ledger.getWritableDatabase();
+                    try(var publication=OwnerContextRestoreFence.begin()) {
                     live.beginTransaction();
                     try {
                         if(!matches(review.live,headInTransaction(live,review.profile))) throw new IOException("Review is stale");
@@ -113,6 +114,7 @@ final class WorkingLedgerRestore {
                         live.setTransactionSuccessful();
                     } catch(android.database.sqlite.SQLiteException e) { throw new IOException("Restore rolled back",e); }
                     finally {live.endTransaction();}
+                    }
                     return new Result(review.archived.revision(),epoch,path.getFileName().toString());
                 }
             } finally { Arrays.fill(archive,(byte)0); }
