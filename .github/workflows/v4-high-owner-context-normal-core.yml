@@ -1,0 +1,185 @@
+name: V4 Android16 normal HIGH and restore entries
+on:
+  push:
+    branches: [test/v4-high-owner-context-normal-core]
+permissions:
+  contents: read
+concurrency:
+  group: v4-high-owner-context-normal-core
+  cancel-in-progress: false
+jobs:
+  synthetic-lab:
+    if: "github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.event.repository.private == false && github.ref == 'refs/heads/test/v4-high-owner-context-normal-core'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Check out sanitized public candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reserve disk for a clean Android 16 AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h "$HOME/.android"
+          available_kib="$(df -Pk "$HOME/.android" | awk 'END {print $4}')"
+          test "$available_kib" -ge 10485760
+      - name: Prepare the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'platforms;android-36' 'build-tools;34.0.0' 'platform-tools' 'emulator'
+          printf 'ANDROID_SDK_ROOT=%s\nANDROID_HOME=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+      - name: Build a disposable certificate-pinned standalone CORE
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v4-restore-entry-qa"
+          bash tests/public-unified-core/build-pinned-restore-proof.sh "$RUNNER_TEMP/v4-restore-entry-qa"
+      - name: Assert production fence linked and stage native smoke
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/v4-restore-entry-qa/pinned-restore.apk" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
+          for klass in ("OwnerContextRestoreFence","CoreHighContextActivity","WorkingCorrectionRestore"):
+              assert ("Lorg/glukopapa/v4/lite/working/"+klass+";").encode() in dex,klass
+          PY
+          cat > "$RUNNER_TEMP/high-native-smoke.py" <<'PYTHON'
+          """Verify the standalone pinned restore entry from Settings on a disposable Android 16 install."""
+          import hashlib, os, pathlib, re, subprocess, sys, time
+          from xml.etree import ElementTree as ET
+          
+          out = pathlib.Path(sys.argv[1]).resolve()
+          serial = sys.argv[2]
+          pkg = "org.glukopapa.v4.lite.core"
+          main = pkg + "/org.glukopapa.v4.lite.working.WorkCoreActivity"
+          def adb(*args):
+              return subprocess.run(["adb","-s",serial,*args],check=True,timeout=90,stdout=subprocess.PIPE).stdout
+          def shell(*args): return adb("shell",*args).decode().strip()
+          def need(ok,message):
+              if not ok: raise RuntimeError(message)
+          def tap(find, timeout=45, scroll=False, document=False, exact=False, edit_field=False):
+              until=time.monotonic()+timeout
+              scrolled=0
+              while time.monotonic()<until:
+                  try:
+                      shell("rm","-f","/sdcard/pinned-restore-entry-probe-ui.xml")
+                      shell("uiautomator","dump","/sdcard/pinned-restore-entry-probe-ui.xml")
+                      root=ET.fromstring(adb("exec-out","cat","/sdcard/pinned-restore-entry-probe-ui.xml").strip())
+                      for n in root.iter("node"):
+                          labels=[n.get(k,"") for k in ("text","content-desc")]
+                          match=find.casefold() in [label.casefold() for label in labels] if exact else find in labels if document else any(find in label for label in labels)
+                          if match and (not document or "documentsui" in n.get("package","")):
+                              if edit_field and (n.get("class")!="android.widget.EditText" or n.get("package")!=pkg): continue
+                              x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
+                              if x2<=x1 or y2<=y1 or (find=="Создать локальный профиль" and y2-y1<30): continue
+                              shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                              return
+                      if scroll and scrolled < 4:
+                          for n in root.iter("node"):
+                              if n.get("scrollable")=="true":
+                                  x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
+                                  x=(x1+x2)//2
+                                  shell("input","swipe",str(x),str(y1+(y2-y1)*4//5),str(x),str(y1+(y2-y1)//5),"400")
+                                  scrolled+=1
+                                  break
+                  except (ET.ParseError, subprocess.SubprocessError): pass
+                  time.sleep(.4)
+              try:
+                  print("GP162 last tap UI:",[(n.get("package"),n.get("text"),n.get("content-desc")) for n in root.iter("node") if n.get("text") or n.get("content-desc")],flush=True)
+              except NameError: pass
+              raise RuntimeError("Not found: "+find)
+          def show(find,timeout=45,package_contains="",enabled=None,focused_edit=False):
+              until=time.monotonic()+timeout
+              while time.monotonic()<until:
+                  try:
+                      shell("rm","-f","/sdcard/pinned-restore-entry-probe-ui.xml")
+                      shell("uiautomator","dump","/sdcard/pinned-restore-entry-probe-ui.xml")
+                      root=ET.fromstring(adb("exec-out","cat","/sdcard/pinned-restore-entry-probe-ui.xml").strip())
+                      if any(package_contains in n.get("package","") and (enabled is None or n.get("enabled")==enabled) and (not focused_edit or (n.get("class")=="android.widget.EditText" and n.get("focused")=="true")) and any(find in n.get(k,"") for k in ("text","content-desc")) for n in root.iter("node")):return
+                  except (ET.ParseError, subprocess.SubprocessError): pass
+                  time.sleep(.4)
+              try:
+                  print("GP162 last UI:",[(n.get("package"),n.get("text"),n.get("content-desc")) for n in root.iter("node") if n.get("text") or n.get("content-desc")],flush=True)
+              except NameError: pass
+              try: print(adb("logcat","-d","-s","PlanSummary","AndroidRuntime").decode()[-7000:],flush=True)
+              except subprocess.SubprocessError: pass
+              raise RuntimeError("Not visible: "+find)
+          def start(): shell("am","start","-W","-f","0x10008000","-n",main)
+          
+          need(serial.startswith("emulator-"),"Emulator serial required")
+          for prop,val in {"ro.build.version.sdk":"36","ro.hardware":"ranchu","ro.kernel.qemu":"1","sys.boot_completed":"1"}.items():
+              need(shell("getprop",prop)==val,"Wrong Android/emulator state")
+          need(shell("am","get-current-user")=="0","Fresh emulator user required")
+          need(not shell("pm","list","packages","org.glukopapa.v4.lite."),"Fresh emulator required")
+          need("Success" in adb("install",str(out/"pinned-restore.apk")).decode(),"Install failed")
+          shell("wm","size","720x1550")
+          shell("wm","density","180")
+          shell("input","keyevent","82")
+          start();tap("Создать локальный профиль",exact=True,scroll=True)
+          show("Открыть журнал",package_contains=pkg)
+          tap("Настройки",exact=True,scroll=True)
+          tap("Ручные настройки",exact=True,scroll=True)
+          tap("Цель, ммоль/л",exact=True,scroll=True,edit_field=True)
+          shell("input","text","7.25")
+          show("7.25",package_contains=pkg,focused_edit=True)
+          ime=shell("dumpsys","input_method")
+          if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:shell("input","keyevent","BACK")
+          tap("Сохранить",exact=True,scroll=True)
+          show("Сохранено как запись, без расчётов.",package_contains=pkg)
+          start()
+          tap("Высокий сахар",exact=True,scroll=True)
+          show("Цель владельца: 7.25",package_contains=pkg)
+          show("Расчёт коррекции и прогноз недоступны.",package_contains=pkg)
+          start()
+          tap("Настройки",exact=True,scroll=True)
+          tap("Восстановить из копии",exact=True,scroll=True)
+          show("Выбрать копию V2",package_contains=pkg)
+          shell("input","keyevent","BACK")
+          show("Ручные настройки",package_contains=pkg)
+          start()
+          tap("Открыть журнал",exact=True,scroll=True)
+          show("нет записей.",package_contains=pkg)
+          need(shell("pm","list","packages","org.glukopapa.v4.lite.")=="package:"+pkg,"Unexpected companion")
+          print("V4 HIGH/RESTORE NATIVE API36 PASS: reached from Settings, cancelled without importing, journal unchanged")
+          PYTHON
+          python3 -m py_compile "$RUNNER_TEMP/high-native-smoke.py"
+      - name: Enable KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=15
+          for attempt in {1..12}; do
+            if [[ -r /dev/kvm && -w /dev/kvm ]]; then exit 0; fi
+            sleep 1
+          done
+          ls -l /dev/kvm || true
+          exit 1
+      - name: Open and cancel the pinned restore entry
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash -lc 'set -euo pipefail; serial="$(adb -e get-serialno)"; python3 "$RUNNER_TEMP/high-native-smoke.py" "$RUNNER_TEMP/v4-restore-entry-qa" "$serial"'
