@@ -143,7 +143,7 @@ final class CoreFactLedger extends SQLiteOpenHelper {
         d.beginTransactionNonExclusive();
         try {
             var h=head(d,profile);
-            if(!matchesMealFence(d,profile,h,fence))return refusedSessionMeals();
+            if(h==null||!matchesMealFence(d,profile,h,fence))return refusedSessionMeals();
             String base="q17:"+session;
             String prefix=base+":";
             var meals=new java.util.ArrayList<SessionMeal>();
