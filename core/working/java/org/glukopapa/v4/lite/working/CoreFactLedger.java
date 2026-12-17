@@ -146,13 +146,7 @@ final class CoreFactLedger extends SQLiteOpenHelper {
         }
     }
     Receipt append(Command cmd) {return append(cmd,null);}
-    Receipt append(Command cmd,MealLinkFence fence) {return append(cmd,fence,null);}
-    Receipt appendMealAtHead(Command cmd,Head expected){
-        if(cmd.kind()!=Kind.MEAL||expected==null||expected.epoch()!=cmd.scope().epoch())
-            throw new IllegalArgumentException("Expected scoped meal head");
-        return append(cmd,null,expected);
-    }
-    private Receipt append(Command cmd,MealLinkFence fence,Head expected) {
+    Receipt append(Command cmd,MealLinkFence fence) {
         var k = cmd.scope();
         var hash = digest(cmd);
         var d = getWritableDatabase();
@@ -164,7 +158,6 @@ final class CoreFactLedger extends SQLiteOpenHelper {
             var prior = find(d, k);
             if (prior.status() == Status.COMMITTED)
                 return prior.digest().equals(hash) ? prior : Receipt.absent(Status.CONFLICT);
-            if(expected!=null && h.revision()!=expected.revision())return Receipt.absent(Status.CONFLICT);
             if(fence!=null && (cmd.mealFactId()==null || !matchesMealFence(d,k.profile(),h,fence)))
                 return Receipt.absent(Status.INVALID_MEAL_LINK);
             if (cmd.mealFactId() != null) {
