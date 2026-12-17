@@ -129,6 +129,44 @@ final class CoreFactLedger extends SQLiteOpenHelper {
                                   : Receipt.absent(Status.NOT_FOUND);
         }
     }
+    enum SessionMealStatus { ZERO, ONE, MULTIPLE, REFUSED }
+    record SessionMeal(String requestId, Receipt receipt) {}
+    record SessionMeals(SessionMealStatus status, java.util.List<SessionMeal> meals) {}
+    private static SessionMeals refusedSessionMeals(){
+        return new SessionMeals(SessionMealStatus.REFUSED, java.util.List.of());
+    }
+    /** Query only the fenced current snapshot. Never infer a relationship from order or time. */
+    SessionMeals readSessionMeals(String profile, java.util.UUID session, MealLinkFence fence){
+        id(profile);
+        if(session==null||fence==null||fence.head()==null||fence.head().epoch()<0)return refusedSessionMeals();
+        var d=getReadableDatabase();
+        d.beginTransactionNonExclusive();
+        try {
+            var h=head(d,profile);
+            if(!matchesMealFence(d,profile,h,fence))return refusedSessionMeals();
+            String base="q17:"+session;
+            String prefix=base+":";
+            var meals=new java.util.ArrayList<SessionMeal>();
+            var ids=new java.util.HashSet<String>();
+            try(var q=d.rawQuery(
+                "SELECT request_id FROM core_fact WHERE profile_id=? AND epoch=? AND owner='M02' AND kind='MEAL' "+
+                "AND request_id>=? AND request_id<? ORDER BY request_id LIMIT 33",
+                new String[]{profile,Long.toString(h.epoch()),prefix,base+";"})){
+                while(q.moveToNext()){
+                    String request=q.getString(0);
+                    if(meals.size()==32||request==null||!request.startsWith(prefix)||!uuid(request.substring(prefix.length())))
+                        return refusedSessionMeals();
+                    var receipt=find(d,new Scope(profile,"M02",h.epoch(),request));
+                    if(receipt.status()!=Status.COMMITTED||receipt.factId()==null||!uuid(receipt.factId())||
+                        receipt.revision()<1||receipt.revision()>h.revision()||receipt.digest()==null||
+                        !receipt.digest().matches("[0-9a-f]{64}")||!ids.add(receipt.factId()))return refusedSessionMeals();
+                    meals.add(new SessionMeal(request,receipt));
+                }
+            }
+            return new SessionMeals(meals.isEmpty()?SessionMealStatus.ZERO:
+                meals.size()==1?SessionMealStatus.ONE:SessionMealStatus.MULTIPLE,java.util.List.copyOf(meals));
+        }finally{d.endTransaction();}
+    }
     record MealLinkFence(Head head,long sequence) {}
     boolean mealLinkStillCurrent(String profile,String id,MealLinkFence fence){
         var d=getReadableDatabase();d.beginTransactionNonExclusive();
