@@ -26,3 +26,8 @@ The requirement does not prescribe an ID encoding, receipt count/format, or a ne
 ## User-entry proof
 
 [Android 16 run 49973207530](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49973207530) at `5c210df33fd06e432d87b866d1f6b7bfd282634c`: fixed the stale prior review blocking a newer verified plan. The ordinary disposable APK verified explicit reopening, durable cancellation, a fresh review for edited plan, retained draft and empty journal. Only the two byte-identical application files were promoted to release prep. Exact session-to-factual-operation attachment remains open; this proof does not change recording authority, enable computation/timer or sign an owner APK. Unsigned CORE 1029 predates this source and is not its APK.
+
+
+## Stale pending meal retry
+
+[Android 16 native Q17 proof](https://github.com/bmv2002qq-star/Glucopapa-V4-lite/actions/runs/49981424488), exact `401f41ec4467972011295992e3c31c057774b082`: the disposable fixture seeds an otherwise valid Q17 attempt with an absent journal receipt. Retry is offered while the exact saved review is current. After explicit cancellation and process restart, the independent native meal entry no longer offers retry and the journal remains empty. This tests cancellation with synthetic state, not historical session-to-committed-fact linkage, production signing, or dose behavior. The candidate reuses the exact two tested runtime source blobs; the test workflow stays out of the preparation branch.

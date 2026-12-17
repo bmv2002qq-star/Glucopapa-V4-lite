@@ -74,10 +74,12 @@ public final class CoreMealWorkflowActivity extends Activity {
         clearSelection.setEnabled(false);
         clearSelection.setOnClickListener(v->{
             try{
+                synchronized(PrivateMealPlan.FACT_CONTEXT_FENCE){
                 if(selectedReviewPlan!=null){
                     var store=new SessionReviewStore(this);
                     var saved=store.reopen(selectedReviewPlan);
                     if(saved!=null&&!store.cancel(saved))throw new IllegalStateException("Review changed");
+                }
                 }
             }catch(RuntimeException failed){status.setText("Не удалось отменить сохранённый просмотр.");return;}
             clearChosenDraft();
@@ -94,7 +96,17 @@ public final class CoreMealWorkflowActivity extends Activity {
         openFact.setEnabled(false);
         openFact.setOnClickListener(v->{
             var context=reviewedPlan;
-            if(hasWindowFocus() && context!=null && activeEpoch(this)==context.epoch())startActivity(context.launch(this));
+            if(!hasWindowFocus() || context==null)return;
+            try{
+                synchronized(PrivateMealPlan.FACT_CONTEXT_FENCE){
+                    if(!context.matches(this))return;
+                    var pinned=new SessionReviewStore(this).reopen(new SessionReviewStore.Plan(
+                        WorkingOwnerState.PROFILE,context.epoch(),context.revision(),context.digest()));
+                    if(pinned!=null)startActivity(context.launch(this).putExtra("q17-review",
+                        pinned.session().toString()+":"+pinned.request()));
+                    else status.setText("Сохранённый просмотр недоступен. Проверьте план заново.");
+                }
+            }catch(RuntimeException refused){status.setText("Не удалось открыть сохранённый просмотр.");}
         });
         box.addView(openFact);
         review=new LinearLayout(this);review.setOrientation(LinearLayout.VERTICAL);box.addView(review);
