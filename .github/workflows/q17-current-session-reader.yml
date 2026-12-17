@@ -1,0 +1,150 @@
+name: V4 Android16 Q17 current session reader
+on:
+  push:
+    branches: [test/q17-current-session-receipt-reader]
+permissions:
+  contents: read
+concurrency:
+  group: v4-q17-current-session-reader
+  cancel-in-progress: false
+jobs:
+  synthetic-lab:
+    if: "github.repository == 'bmv2002qq-star/Glucopapa-V4-lite' && github.event.repository.private == false && github.ref == 'refs/heads/test/q17-current-session-receipt-reader'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Check out sanitized public candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reserve disk for a clean Android 16 AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h "$HOME/.android"
+          available_kib="$(df -Pk "$HOME/.android" | awk 'END {print $4}')"
+          test "$available_kib" -ge 10485760
+      - name: Prepare the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sm="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print | sort -V | tail -1)"
+          test -x "$sm"
+          set +o pipefail
+          yes | "$sm" --licenses >/dev/null
+          set -o pipefail
+          "$sm" 'platforms;android-35' 'platforms;android-36' 'build-tools;34.0.0' 'platform-tools' 'emulator'
+          printf 'ANDROID_SDK_ROOT=%s\nANDROID_HOME=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+      - name: Set up disposable instrumentation source
+        shell: bash
+        run: |
+          cat > tests/core-working-ledger/android/CorrectionAppendInstrument.java <<'JAVA'
+          package org.glukopapa.v4.lite.working;
+          
+          import android.app.Activity;
+          import android.app.Instrumentation;
+          import android.os.Bundle;
+          import java.math.BigDecimal;
+          import java.time.Instant;
+          import java.util.List;
+          import java.util.Set;
+          import java.util.UUID;
+          import java.util.stream.Collectors;
+          import org.glukopapa.v4.lite.contract.FactCodec;
+          
+          public final class CorrectionAppendInstrument extends Instrumentation {
+              private static final String PROFILE="q17-receipt-synthetic";
+              private static final Instant AT=Instant.parse("2026-06-01T00:00:00Z");
+              private static final UUID REQUEST_A=new UUID(0,1),REQUEST_B=new UUID(0,2),SESSION=new UUID(0,3);
+              @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+              private static void need(boolean ok,String why){if(!ok)throw new AssertionError(why);}
+              private static ConfirmedFactWriter.VerifiedScope scope(){
+                  return new ConfirmedFactWriter.VerifiedScope(PROFILE,0,ConfirmedFactWriter.Role.M02);
+              }
+              private static FactCodec.Meal meal(){
+                  return new FactCodec.Meal(List.of(new FactCodec.MealLine("row","synthetic-only","manual","v1",
+                      FactCodec.Unit.G,BigDecimal.ONE,new FactCodec.Nutrients(null,null,null,null))),null);
+              }
+              private static String key(UUID session,UUID operation){return "q17:"+session+":"+operation;}
+              @Override public void onStart(){
+                  var ctx=getTargetContext();var out=new Bundle();
+                  try {
+                      need("org.glukopapa.v4.lite.core.ledgerprobe".equals(ctx.getPackageName())
+                          && android.os.Build.VERSION.SDK_INT==36 && "ranchu".equals(android.os.Build.HARDWARE),
+                          "Isolated Android 16 only");
+                      need(!ctx.getDatabasePath(CoreFactLedger.DB).exists(),"Refusing existing DB");
+                      CoreFactLedger.registerFreshFunctionalV2((c,d)->{
+                          try(var in=c.getAssets().open(WorkingCorrectionMigration.ASSET)){
+                              WorkingCorrectionMigration.apply(d,in);
+                          }
+                      });
+                      var missing=new UUID(0,99);
+                      var decoySession=new UUID(0,50);
+                      try(var ledger=new CoreFactLedger(ctx)){
+                          need(ledger.initializeProfile(PROFILE),"Fixture initialization");
+                          var writer=new ConfirmedFactWriter(ledger);
+                          var a=writer.confirmMeal(scope(),key(SESSION,REQUEST_A),AT,AT,meal());
+                          var decoy=writer.confirmMeal(scope(),key(decoySession,REQUEST_A),AT,AT,meal());
+                          var head=ledger.head(PROFILE);
+                          var fence=new CoreFactLedger.MealLinkFence(head,0);
+                          var one=ledger.readSessionMeals(PROFILE,SESSION,fence);
+                          need(one.status()==CoreFactLedger.SessionMealStatus.ONE&&one.meals().size()==1&&
+                               one.meals().get(0).receipt().equals(a)&&!a.factId().equals(decoy.factId()),"Same-time decoy");
+                          need(ledger.readSessionMeals(PROFILE,missing,fence).status()==CoreFactLedger.SessionMealStatus.ZERO,"Empty");
+                          var b=writer.confirmMeal(scope(),key(SESSION,REQUEST_B),AT,AT,meal());
+                          head=ledger.head(PROFILE);
+                          var fresh=new CoreFactLedger.MealLinkFence(head,0);
+                          var many=ledger.readSessionMeals(PROFILE,SESSION,fresh);
+                          need(many.status()==CoreFactLedger.SessionMealStatus.MULTIPLE&&many.meals().size()==2&&
+                              many.meals().stream().map(CoreFactLedger.SessionMeal::receipt).collect(Collectors.toSet()).equals(Set.of(a,b)),
+                              "Exact distinct matches");
+                          need(ledger.readSessionMeals(PROFILE,SESSION,new CoreFactLedger.MealLinkFence(
+                              new CoreFactLedger.Head(head.epoch()+1,head.revision()),0)).status()==CoreFactLedger.SessionMealStatus.REFUSED,"Wrong epoch");
+                          need(ledger.readSessionMeals(PROFILE,SESSION,fence).status()==CoreFactLedger.SessionMealStatus.REFUSED,"Stale revision");
+                          need(ledger.readSessionMeals(PROFILE,SESSION,new CoreFactLedger.MealLinkFence(head,1))
+                              .status()==CoreFactLedger.SessionMealStatus.REFUSED,"Wrong sequence");
+                          need(ledger.readSessionMeals("other-profile",SESSION,fresh).status()==CoreFactLedger.SessionMealStatus.REFUSED,"Other profile");
+                          need(head.equals(ledger.head(PROFILE)),"Reader changed journal");
+                      }
+                      out.putString("result","PASS");
+                      out.putString("evidence","Q17 current receipt reader: ZERO ONE MULTIPLE wrong epoch stale revision wrong sequence other profile same-time decoy unchanged head");
+                      finish(Activity.RESULT_OK,out);
+                  }catch(Exception|AssertionError e){out.putString("result","FAIL");out.putString("reason",android.util.Log.getStackTraceString(e));finish(Activity.RESULT_CANCELED,out);}
+              }
+          }
+          JAVA
+      - name: Build isolated Q17 receipt instrumentation
+        shell: bash
+        run: bash tests/core-working-ledger/android/run.sh build "$RUNNER_TEMP/v4-q17-receipt-qa" CorrectionAppendInstrument
+      - name: Enable KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=15
+          for attempt in {1..12}; do
+            if [[ -r /dev/kvm && -w /dev/kvm ]]; then exit 0; fi
+            sleep 1
+          done
+          ls -l /dev/kvm || true
+          exit 1
+      - name: Verify correct receipt using the actual SQLite ledger
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash -lc 'set -euo pipefail; export ANDROID_SERIAL="$(adb -e get-serialno)"; test -z "$(adb shell pm list packages org.glukopapa.v4.lite.core | tr -d "\r")"; bash tests/core-working-ledger/android/run.sh test "$RUNNER_TEMP/v4-q17-receipt-qa" CorrectionAppendInstrument'
